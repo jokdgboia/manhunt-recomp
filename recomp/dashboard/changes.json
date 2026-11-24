@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-24T20:49:00+01:00",
+   "area": "Speed",
+   "change": "Lazy VU1 flag commits and out-of-line rare paths in the translated code",
+   "effect": "Checked (50.3 million blocks). Later gameplay stretches 85-86% to 90-102% of real speed"
+  },
+  {
    "when": "2026-11-24T20:28:00+01:00",
    "area": "Speed",
    "change": "VU1 math on four lanes at once (NEON), inline store commits, in-function idle skip, real-time pacing without catch-up bursts",
@@ -110,7 +116,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-24T19:28:13Z"
+   "value": "2026-11-24T19:49:35Z"
   }
  ]
 }

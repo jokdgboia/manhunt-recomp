@@ -2,8 +2,8 @@
  "about": "Kept by Claude while working: the current task's sub-steps and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json and changes.json.",
  "current": {
   "task": "Speed: get Manhunt to full speed",
-  "why": "VU1 is translated ahead of time and vectorized, and wait loops no longer burn time; gameplay runs at 76-87% of real speed on the test route.",
-  "updated": "2026-11-24T20:28:00+01:00",
+  "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
+  "updated": "2026-11-24T20:49:00+01:00",
   "steps": [
    {
     "step": "Profile gameplay to find the bottleneck",
@@ -91,9 +91,19 @@
     "detail": "play_manhunt.command runs recomp/play/ps2EntryRunner, refreshed only with checked builds, so test runs and rebuilds no longer disturb a game you are playing"
    },
    {
-    "step": "Next: the rest of VU1 and the I/O processor",
-    "status": "to do",
-    "detail": "VU1 is still the largest part of the game thread; the I/O processor interpreter is next"
+    "step": "Lazy VU1 flags, compact hot code",
+    "status": "done",
+    "detail": "Flag results are applied when read or at block end instead of every cycle; rare exact paths moved out of line (a 30-pair block was ~24,600 machine instructions). Checked: 50.3 million blocks, no difference. Gameplay 79-102% of real speed"
+   },
+   {
+    "step": "Git record of the process",
+    "status": "done",
+    "detail": "Main repo (tools, notes, data, engine patch) and the engine's own branch manhunt-recomp; game content stays out"
+   },
+   {
+    "step": "Next: what remains in heavy scenes",
+    "status": "running",
+    "detail": "Profile again: translated VU1 code, the I/O processor interpreter, VIF processing"
    }
   ]
  },
@@ -193,6 +203,12 @@
    "area": "Speed",
    "change": "VU1 math on four lanes at once (NEON), inline store commits, in-function idle skip, real-time pacing without catch-up bursts",
    "effect": "Checked against the interpreter (51.5 million blocks). Gameplay 76-87% of real speed (35-41% this morning)"
+  },
+  {
+   "when": "2026-11-24T20:49:00+01:00",
+   "area": "Speed",
+   "change": "Lazy VU1 flag commits and out-of-line rare paths in the translated code",
+   "effect": "Checked (50.3 million blocks). Later gameplay stretches 85-86% to 90-102% of real speed"
   }
  ]
 }

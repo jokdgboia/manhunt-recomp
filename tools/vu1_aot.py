@@ -578,6 +578,8 @@ def emit_upper(e, p):
         e(f'A::store4<{hx(dest)}>({dst}, r4);', 5)
         e('}', 4)
         e('else', 4)
+        # The exact scalar path is rare: out of line, so the hot code stays small.
+        e('A::cold([&]() __attribute__((always_inline))', 4)
         sub = Emitter()
         vector_done = True
     else:
@@ -655,6 +657,7 @@ def emit_upper(e, p):
     out('}', 3)
     if vector_done:
         e.lines.extend(['    ' + line for line in sub.lines])
+        e(');', 4)
         e('}', 3)
     return writes_vf0
 
@@ -677,6 +680,11 @@ def emit_lower(e, p):
 
     def addr_reg(base):
         return f'(static_cast<uint32_t>(static_cast<uint16_t>(s.vi[{base}])) * 16u) & {hx(DATA_MASK)}'
+
+    # Lazy flags (ps2_vu1_aot.h): instructions that read MAC, status or clip
+    # flags first apply the flag entries whose latency has passed.
+    if op in (0x10, 0x12, 0x13, 0x14, 0x16, 0x17, 0x18, 0x1A, 0x1B, 0x1C):
+        e('A::popReadyFlags(vu);', 3)
 
     def load_vf(target, addr):
         if target == 0 or dest == 0:
@@ -806,6 +814,7 @@ def emit_lower(e, p):
                 pass  # WAITP
             else:
                 # RNEXT/RGET/RINIT/RXOR, EFU: the interpreter's own code.
+                e('A::popReadyFlags(vu);', 3)
                 e(f'A::lowerSlow(vu, {hx(lo)}, {hx(p.upper)});', 3)
                 return True  # may write vf0 (reset afterwards, as each pair does)
     else:
@@ -992,6 +1001,7 @@ def emit_block(e, blk, name):
         e('vu.m_viBranchBackupValue = ov;', 1)
     else:
         e('vu.m_viBranchBackupValid = false;', 1)
+    e('A::blockEnd(vu);', 1)
     if blk.kind == 'branch':
         bop = (blk.pairs[-2].lower >> 25) & 0x7F
         if bop in (0x20, 0x21, 0x24, 0x25):

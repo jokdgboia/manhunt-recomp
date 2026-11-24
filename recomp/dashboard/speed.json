@@ -1151,6 +1151,22 @@
    "phase": "level",
    "drawn": true,
    "last_vsync": 11033
+  },
+  {
+   "run": "boot_chk5",
+   "at": "2026-11-24T19:44:57Z",
+   "speed_pct": 62.2,
+   "phase": "level",
+   "drawn": false,
+   "last_vsync": 8765
+  },
+  {
+   "run": "boot_lazy1",
+   "at": "2026-11-24T19:49:00Z",
+   "speed_pct": 92.5,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 11261
   }
  ],
  "meta": [
@@ -1166,7 +1182,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-24T19:28:13Z"
+   "value": "2026-11-24T19:49:35Z"
   }
  ]
 }

@@ -1,40 +1,40 @@
 {
  "rows": [
   {
-   "profile": "gameplay_2026-11-24_neon",
+   "profile": "gameplay_2026-11-24_lazyflags",
    "part": "Vector unit (VU1)",
-   "samples": 2468,
-   "share_pct": 53.1
+   "samples": 1600,
+   "share_pct": 35.5
   },
   {
-   "profile": "gameplay_2026-11-24_neon",
-   "part": "Waiting",
-   "samples": 636,
-   "share_pct": 13.7
-  },
-  {
-   "profile": "gameplay_2026-11-24_neon",
-   "part": "Game code (translated)",
-   "samples": 605,
-   "share_pct": 13.0
-  },
-  {
-   "profile": "gameplay_2026-11-24_neon",
+   "profile": "gameplay_2026-11-24_lazyflags",
    "part": "Other runtime",
-   "samples": 516,
-   "share_pct": 11.1
+   "samples": 1042,
+   "share_pct": 23.1
   },
   {
-   "profile": "gameplay_2026-11-24_neon",
+   "profile": "gameplay_2026-11-24_lazyflags",
+   "part": "Game code (translated)",
+   "samples": 749,
+   "share_pct": 16.6
+  },
+  {
+   "profile": "gameplay_2026-11-24_lazyflags",
+   "part": "Waiting",
+   "samples": 579,
+   "share_pct": 12.9
+  },
+  {
+   "profile": "gameplay_2026-11-24_lazyflags",
    "part": "I/O processor (IOP)",
-   "samples": 376,
-   "share_pct": 8.1
+   "samples": 465,
+   "share_pct": 10.3
   },
   {
-   "profile": "gameplay_2026-11-24_neon",
+   "profile": "gameplay_2026-11-24_lazyflags",
    "part": "CPU scheduler",
-   "samples": 48,
-   "share_pct": 1.0
+   "samples": 69,
+   "share_pct": 1.5
   }
  ],
  "meta": [
@@ -50,7 +50,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-24T19:28:13Z"
+   "value": "2026-11-24T19:49:35Z"
   }
  ]
 }
