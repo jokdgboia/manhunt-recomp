@@ -1,0 +1,321 @@
+# PS2 static recompilation: reusable learnings
+
+Notes from recompiling **Manhunt (NTSC-U, SLUS-20827)** with
+[PS2Recomp](https://github.com/ran-j/ps2recomp) to run natively on an Apple
+Silicon Mac (M4, macOS). Written so the next game goes faster. Start with
+"Quick start for a new game", then use "Symptom → cause" while debugging.
+The file is updated as the work goes on; the newest learnings are at the end of
+each section.
+
+---
+
+## 1. Quick start for a new game
+
+1. **Reuse the patched engine, not a fresh clone.** The local `PS2Recomp/` tree
+   has many fixes to the translator and runtime (section 3). Either copy the
+   whole tree or export the patches:
+   ```sh
+   cd PS2Recomp
+   git diff e563698 -- . ':(exclude)ps2xRuntime/src/runner' \
+       ':(exclude)ps2xRuntime/include/ps2_recompiled_functions.h' \
+       ':(exclude)ps2xRuntime/include/ps2_recompiled_stubs.h' > engine.patch
+   git ls-files --others --exclude-standard | grep -v src/runner   # new engine files (copy them too)
+   ```
+   Then drop the game-specific parts (`src/runner/manhunt_overrides.cpp`, `lgaud.cpp` if
+   the new game doesn't use a USB headset).
+2. **Get the ELF off the disc.** `tools/iso9660.py IMAGE cat /SYSTEM.CNF` names the boot ELF;
+   `tools/iso9660.py IMAGE extract /SLUS_xxx.xx OUTDIR`. Extract the whole disc into
+   `recomp/game/` too (the runner reads files relative to its working directory).
+3. **Function map with Ghidra (headless).** Ghidra 12.2 + a JDK (Temurin 25), from the
+   official sites. Run `analyzeHeadless` with PS2Recomp's
+   `ps2xRecomp/tools/ghidra/ExportPS2Functions.java` → functions CSV + TOML.
+   Ghidra's function boundaries beat the built-in analyzer, but it names few library
+   functions: merge in the analyzer's SDK matches (`tools/merge_stubs.py` does this,
+   and caps overrunning function ends / adds code Ghidra left undecoded).
+4. **Translate:** `ps2xRecomp/.../ps2_recomp CONFIG.toml > recomp.log`, then
+   `sh tools/sync_runner.sh` (copies only changed files with `rsync --checksum`, so
+   the build doesn't recompile all ~2,400 unity batches).
+5. **Build:** `cmake --build out/build --target ps2EntryRunner -j8` (Release, ThinLTO,
+   unity batches of 32). A **full rebuild takes ~7 min** and happens whenever a header
+   included by generated code changes: `ps2_runtime.h`, `ps2_runtime_macros.h`,
+   `runtime/ps2_vu1.h` (included by `ps2_runtime.h`). Batch header edits; prefer opaque
+   pointers / `.cpp`-local state so later iterations only rebuild one file.
+6. **Run:** `python3 tools/run_boot.py SECONDS LOG [--skip-movies]` (see section 5).
+
+Policy that worked well with this user: **never install anything without asking**
+(and only official builds: Homebrew for ffmpeg, vendor downloads for Ghidra/JDK).
+Game runs need the sandbox disabled (window, GPU, audio).
+
+---
+
+## 2. Pipeline facts worth knowing
+
+- The translator emits one C++ function per guest function; **tail calls (`j func`)
+  become direct C++ calls**, so a hook on the callee's entry wrapper won't see them.
+  Hook the callers' helpers or patch at the call site instead.
+- Game-specific fixes belong in an override file registered with
+  `PS2_REGISTER_GAME_OVERRIDE("Name", "SLUS_xxx.xx", 0, 0, &apply)` in
+  `ps2xRuntime/src/runner/` (runner sources are globbed, so a new file links automatically).
+  Functions declared there that other TUs use must be at **global scope**, not in an
+  anonymous namespace (link error otherwise).
+- `sync_runner.sh` never deletes files, so hand-written files in `src/runner/` survive.
+- The runner target is a unity build with a precompiled header: generated
+  helper code placed in `src/runner/` must use unique symbol names.
+
+---
+
+## 3. Engine bugs found (generic: check/port these for every game)
+
+### Translator (EE R5900 → C++)
+| Instruction(s) | Bug | Fix |
+|---|---|---|
+| `SQRT.S` | EE reads the operand from **ft**, not fs (unlike MIPS docs) | `FPU_SQRT_S(ctx->f[ft])` — wrong value → NaN camera matrix → black 3D |
+| `CVT.W.S` | must **truncate and saturate** (EE FPU has no Inf/NaN) | `ps2_cvt_w_s()` |
+| MMI permutes `PEXEW PEXCW PROT3W PEXEH PEXCH PREVH PCPYUD PINTH PINTEH` | wrong lane shuffles | rewritten from the EE manual / PCSX2 |
+| `PSLLVW PSRLVW PSRAVW` | wrong | `ps2_pshiftvw` |
+| `PABSW PABSH` | must saturate (0x80000000 → 0x7FFFFFFF) | `ps2_pabsw/h` |
+| `PADDUH PSUBUH` | unsigned saturation | `_mm_adds_epu16/_mm_subs_epu16` |
+| `PMFHL PMTHL PMULTW/H PDIVW PDIVBW PMADD*` | HI/LO lane handling | context helpers in `ps2_runtime_macros.h` |
+| VU0 macro `VDIV VSQRT VRSQRT` | x/0 → 0 (should be ±max), sqrt uses max(0,x) (should be \|x\|), RSQRT ignores fs | **not fixed yet** (Manhunt doesn't use them) |
+
+Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
+(RenderWare packs vertex data with MMI).
+
+### Runtime
+- **GIF PATH3 masking:** after `MSKPATH3` unmask, release **exactly one GIF packet**
+  (up to EOP), not everything held. RenderWare puts all of a frame's texture uploads in
+  one GIF DMA chain with an unmask/mask pair per texture. Releasing all at once uploads
+  textures before the models that use them → "rainbow noise" textures.
+- **GS on its own thread** (async worker, sync before every privileged GS register access
+  and before GS-reading kernel stubs) was a large speed win, and it was not the cause
+  of the rendering bugs it was briefly suspected of.
+- **Texture sampling:** read texels straight from VRAM; the old per-page snapshot copied
+  8 KB per page miss and dominated the CPU renderer.
+- **Rasterizer:** large primitives drawn in parallel 16-row bands (bands never share a
+  VRAM word); 4-bit targets drawn serially.
+- **EE performance counter (COP0 r25):** games use `MFPC` for timing (Manhunt's ms clock
+  divides it by 294912). Make `cop0_perf` count EE cycles.
+- **Spinning threads:** a thread that yields in a loop (e.g. `RotateThreadReadyQueue`
+  until vblank) must be charged EE time, else the PS2 clock runs ~12× slow.
+- **IOP batching:** stepping the IOP on every EE checkpoint (~32 cycles) cost 25% of the
+  game thread; step it in ~4096-cycle batches (RPC/yields still catch it up).
+- **SIF RPC:** run IOP handlers on the server's own thread (they may block on CD reads,
+  vblanks or the EE); the EE caller blocks until completion. Bind-retry loops need a
+  ~1 ms wait per attempt.
+- **CDVD:** answer `sceCdSearchFile` from the image's own ISO9660 directory so EE and IOP
+  agree on sector numbers. CD DMA writes whole sectors (Manhunt's sound driver reads past
+  its module end on purpose).
+- **libmpeg movies:** Sony's libmpeg calls the game's "no data" callback from inside
+  `sceMpegGetPicture`; games that only feed the bitstream from there hang unless the
+  stub makes that call. Treat the PSS program end code as EOF.
+- **USB headset (lgaud.irx):** the real module unloads (no USB controller) and the game
+  retries `sceSifBindRpc` forever. A stand-in server that reports "driver 1.9.2, no
+  devices" fixes it.
+- **Heap:** `SetupHeap(-1)` means "up to the main thread's stack".
+- **VU1 interpreter:** the cycle-accurate model is right but slow. "Fast mode" (commit
+  VF/VI/ACC results at once) is exact, because the VU stalls on every read of a pending
+  result. Flags, Q, P, stores and XGKICK keep their delayed pipelines.
+
+---
+
+## 4. Symptom → likely cause
+
+| Symptom | Where to look first |
+|---|---|
+| Pink/black screen at boot | GS init / display registers (PMODE, DISPFB, DISPLAY) in the run:tick log line |
+| Hang on a loading screen with no errors | an IOP RPC that never returns (USB/headset, sound, streaming), `sceSifBindRpc` retry loops; trace with `PS2X_RPC_TRACE` |
+| Movie never ends / hangs | libmpeg callback (section 3); `PS2X_SKIP_MOVIES=1` to get past them |
+| Menus fine, 3D exploded | MMI translations |
+| 3D black, HUD visible, no crash | NaN in matrices: a single FPU instruction (SQRT.S here). Peek the camera matrix with `PS2X_PEEK` |
+| Rainbow / noise textures | PATH3 mask ordering (texture uploads vs geometry) |
+| White sheet / missing textures | the game's texture cache or VRAM allocator starving (RenderWare raster locks) |
+| Game runs at a fraction of real time but GS thread idle | VU1 interpreter / EE scheduler; profile (section 6) |
+| Clock-dependent logic too slow/fast | COP0 perf counter, spinning-thread time charging |
+| Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
+
+---
+
+## 5. Test harness and switches (all `PS2X_*` env vars)
+
+- `tools/run_boot.py SECONDS LOG --skip-movies`: runs under a **pseudo-terminal** (C++
+  streams are line-buffered only on a TTY, so the log survives a kill), wakes the display
+  with `caffeinate -u` (with the display asleep macOS has no screen and the window
+  can't open), caps the log at 200 MB.
+- **Input scripting:** `PS2X_AUTOPRESS="15:X,18:X,215:LU:25"` = press X at 15 s, …, hold
+  left-stick-up from 215 s for 25 s. Names: buttons, `L2/R2`, sticks `LU LD LL LR RU RD RL RR`.
+  Gets through menus deterministically. Keyboard: WASD = left stick, arrows = D-pad,
+  IJKL = right stick, X/Space = ✕, C/Esc = ○, Z = □, V = △, Q/E = L1/R1,
+  Shift = L2/R2, Enter = Start, Tab = Select.
+- **Screenshots:** `PS2X_SHOTS=1 PS2X_SHOT_EVERY=N` → `frame_N.png`;
+  `PS2X_SHOT_VSYNC="4700,4900"` → `vsync_N.png` at exact game vsyncs (use for A/B).
+  Tile them with `sips` + a small Python script for side-by-side review.
+- **Memory:** `PS2X_PEEK="secs:addr,…"`, `PS2X_FINDWORD="secs:word,…"`,
+  `PS2X_WRITEWATCH=addr,secs` (reports the guest PC of writes), `PS2X_RAMDUMP`.
+- **GS:** `PS2X_PROBE=x,y,secs` (which primitives cover a pixel and their state),
+  `PS2X_TEXDUMP=psm,secs` (BMPs of textures as sampled), `PS2X_TBPTRACE`,
+  `PS2X_UPLOADPROBE=lo,hi`, `PS2X_GIFSTATS`, `PS2X_PATH3TRACE`, `PS2X_GS_ASYNC=0`,
+  `PS2X_ASPECT=raw` (no 4:3 correction).
+- **VU1:** `PS2X_VU1STATS` (pairs/cycles/stall%/budget hits every 2 s), `PS2X_VU1OPSTATS`
+  (opcode histogram), `PS2X_VU1TRACE=secs`, `PS2X_DUMPXGKICK=secs`, `PS2X_DUMPPRIM=hexprim`,
+  `PS2X_MPGSTATS` (distinct microcode uploads), `PS2X_VU1_EXACT=1` (slow exact model).
+- **IOP/EE:** `PS2X_RPC_TRACE=sid,…`, `PS2X_DEBUGPRINT=addr` (route the game's stripped
+  debug print to the log), `PS2X_CALLPROFILE`.
+- Disassembly helpers: `tools/dis.py ADDR` (annotated, from the generated C++ comments),
+  `tools/irxdis.py` (IOP modules).
+
+---
+
+## 6. Performance
+
+- Profile with macOS `sample <pid> 10 -file out.txt` while the game is in the scene
+  you care about (start it in the background, sample after N seconds). Compute
+  **self time per function per thread**; inclusive counts double-count inlined frames.
+- Manhunt gameplay (before the VU1 translator): game thread 100% busy — **VU1 interpreter
+  ~67%**, EE scheduler ~10%, IOP ~4%, game code small; GS worker ~23% busy. Speed
+  ~20–25 of 60 vsync/s. VU1 workload ≈ 1M instruction pairs per frame (60M/s at full
+  speed); the interpreter ran ~46 ns/pair.
+- Microcode is re-uploaded constantly (RenderWare swaps pipelines: hundreds of `MPG`
+  uploads per second, ~15 distinct programs at 0x1000–0x3FFF), so anything keyed on
+  "code generation" must re-identify code cheaply (hash the block, not 16 KB).
+
+---
+
+## 7. macOS / environment gotchas
+
+- The display going to sleep makes window creation fail → `caffeinate -u -t 2` before
+  launch, `caffeinate -d -w PID` during the run. The Mac can run with the screen off
+  only if it doesn't sleep.
+- Keep shell globs quoted under zsh (`no matches found` aborts the command).
+- Never `rm -f $VAR/*` in scripts (blocked by the safety check, and dangerous when empty):
+  use `"${VAR:?}"/*` or fresh directories.
+
+---
+
+## 8. Manhunt-specific notes (useful for other RenderWare PS2 games)
+
+- RenderWare's texture cache at `0x526c00` is a ring buffer whose lock entries sit at
+  the top of the cache region; locking the full-screen effects render target each frame
+  starved it. Fix (game override): give the effects target (512×448×32, raster
+  `0x9bdb68`) a fake lock entry on a private allocation and point it at VRAM directly.
+- Video mode 76 = 512×448×32 interlaced, reserving FBP 0–111.
+- Gameplay starts around vsync 4500–4700 when menus are auto-pressed; the intro
+  length varies between runs, so compare at fixed vsyncs.
+
+---
+
+## 9. VU1 ahead-of-time translation (reusable for any game)
+
+The EE code is translated ahead of time by PS2Recomp, but VU1 microcode is uploaded
+at run time and was interpreted. The same idea works for it:
+
+1. **Capture:** `PS2X_VU1CAPTURE=recomp/vu1capture` makes the runner save every distinct
+   16 KB micro-memory image a program runs in (`img_<hash>.bin`) plus the entry points it
+   saw (`entries.txt`: program starts, resumes, JR/JALR targets). Play through the parts of
+   the game you care about once. Manhunt: 60 images, but only **1,858 distinct blocks /
+   15,040 instruction pairs**. The level added no new blocks after the intro, so coverage
+   converges fast.
+2. **Generate:** `python3 tools/vu1_aot.py recomp/vu1capture PS2Recomp/ps2xRuntime/src/lib/vu/aot --parts 16`
+   finds every block reachable through static branches (a block ends after the delay slot
+   of the first branch or E bit, max 256 pairs) and writes C++ (~17 MB for Manhunt; compiles
+   in seconds per file, most of the time is the LTO link).
+3. **Run:** blocks are found by `(pc, pairs, FNV-1a hash of the code bytes)`, cached per
+   pc until the micro memory changes (RenderWare re-uploads microcode hundreds of times
+   a second, so the cache must re-identify cheaply). Anything not translated (new code,
+   D/T bits, branch in a delay slot) falls back to the interpreter, so it's always correct.
+4. **Check:** `PS2X_VU1AOT_CHECK=N` runs every Nth block translated, undoes it (state
+   snapshot + store undo log), runs the same pairs in the interpreter, and compares
+   registers, flags, pipelines, memory writes and GIF packets; it keeps the
+   interpreter's result. `PS2X_VU1AOT=0` turns translation off.
+
+Design rules that made it tractable:
+- Generated code mirrors the interpreter's **fast mode** exactly: same stall computation,
+  flag pipeline, Q/P, store and XGKICK timing, VI-branch backup and operand shadowing.
+  Only the decoding moved ahead of time. Rare ops (EFU, RNEXT…) call the interpreter's
+  own handlers.
+- Port the decoder tables (`decodeUpperUsage/decodeLowerUsage`) one to one into the
+  generator and keep them in step; the checker catches drift.
+- Generated functions are members of `template<int> struct Vu1AotPart` befriended by
+  `VU1Interpreter`, so they reach its private state without a public API.
+- Use the same compiler flags as the interpreter (FMA contraction must match:
+  write the same expression shapes, e.g. `acc + a * b`).
+
+Result for Manhunt: the first check run compared **87.3 million translated blocks** with
+the interpreter (boot into the intro's 3D) and found **no difference**. That's what
+porting the decoder 1:1 buys. Checking every block is slow (each check snapshots the
+in-flight XGKICK packet); use `PS2X_VU1AOT_CHECK=16` for long runs (a run into
+gameplay checked 49.9 million blocks that way, again with no difference).
+
+Speed (same scripted route, same 245 s): intro 27–39% → 56–68% of real speed,
+gameplay 35–41% → 62%. After translation the profile showed the interpreter's
+per-cycle `commitReadyPipelines` (13%) and the exact flag path for zero results (8%)
+as the next VU1 costs; both are now inline in the translated code.
+
+## 10. Idle polling loops: let the EE clock skip ahead
+
+**Symptom:** the game runs below real time even though profiles show plenty of
+"scheduler" time and little game code. `PS2X_DISPATCHSTATS=1` (dispatches per second and
+the most-dispatched guest addresses) showed Manhunt making **11–14 million dispatches a
+second, ~100% of them four addresses of one loop**: RenderWare's DMA-flush wait
+(`0x4329a8` in FUN_004328d0, waiting for its packet queue to drain and a busy byte,
+both set by interrupt handlers).
+
+**Why it hurts:** each dispatch charges only `kGuestDispatchCycles` (8) EE cycles, so
+spinning in the loop advanced the emulated clock at ~60% of real time: the game could
+not even *wait* for the next vblank at full speed.
+
+**Fix (generic hook, game-specific registration):** `runtime/ps2_idle_loops.h`:
+`ps2xRegisterIdleLoop(pc, stillWaiting)`. When the scheduler is about to dispatch `pc`
+and `stillWaiting(ctx, rdram)` says another pass would change nothing (no wait
+callback set and the condition still true), it charges cycles up to the next scheduled
+event (≤ 1 ms, never past an EE timer interrupt). That is what spinning would have done,
+and host pacing still holds vblanks to real time. Register the loop in the game override
+(`manhunt_overrides.cpp`); `PS2X_MANHUNT_IDLE=0` turns it off.
+
+**For another game:** run with `PS2X_DISPATCHSTATS=1`; if a handful of addresses dominate,
+disassemble them (`tools/dis.py`). If it's a pure poll of memory that interrupt handlers
+change, register it the same way. Any RenderWare game will have this same flush loop
+(find it by its shape: D_STAT/VIF1 status check, `bc0f` loop, then a loop comparing
+two gp-relative pointers and a byte, with an optional callback).
+
+Two follow-ups that mattered:
+- **The loop also spins inside its own translated function.** Backward branches in
+  generated code call `eeCheckpointDue()` with `ctx->pc` already set to the branch
+  target, so the scheduler's `checkpointDue` applies the same idle test (via the
+  running context) — otherwise the skip only happens once the checkpoint finally
+  returns to the dispatcher.
+- **Pace vblanks without a debt.** Vblank host deadlines were `previous + 16.67 ms`;
+  after minutes below real time the schedule lay far in the past, so once the game got
+  fast enough it ran at 120–130% to "catch up" (fast-forward). Restart the schedule from
+  now when it is more than ~6 frames behind (`EeScheduler.cpp`, VBlankStart).
+
+## 11. VU1 math four lanes at once (NEON)
+
+After translation the hottest VU1 blocks were matrix transforms (MULA/MADDA/MADD with
+loads). Per instruction the scalar code normalised 9–12 operand values, checked flags
+lane by lane and computed product sticky bits lane by lane. The generator now emits a
+NEON fast path (`A::N4`, `madd4`, `flags4`, `sticky4`, `store4` in `ps2_vu1_aot.h`)
+for add/sub/mul/madd/msub with any operand form, and keeps the exact scalar code as
+the fallback when any lane is zero/denormal/inf/±FLT_MAX or a product needs the exact
+path. `vfmaq_f32`/`vfmsq_f32` give the same bits as clang's contracted scalar
+`acc + a * b` (both fused, same rounding mode). Checked: 51.5 million blocks, no
+difference. Gameplay went from 61–84% to 76–87% of real speed.
+
+Small things worth copying: commit stores inline (not through the interpreter's
+generic commit), gate per-lane stall checks on the register's max ready cycle (the
+interpreter's own shortcut), never zero ring entries you are about to overwrite.
+
+## 12. Working alongside a player
+
+- Test runs and rebuilds while the user plays make the game laggy (two copies share the
+  CPU) and can crash it (the linker rewrites the running binary). Keep a separate
+  play copy: `cp -c` (APFS clone, no extra disk space) of the last *checked* build into
+  `recomp/play/`, and a double-clickable `play_manhunt.command` that runs it.
+- Leave checker runs out of speed statistics (they run every checked block twice).
+
+## 13. In progress / open
+
+- Remaining cost in gameplay (2026-11-24, 76–87% of real speed): VU1 ~53% of the game
+  thread, game code ~13%, I/O processor interpreter ~8%. Next: VU1 flags/commit
+  bookkeeping, VU1 on its own thread, the IOP.
+- VU1 "budget hit" loops during level loading (degenerate batches) slow loading.
+- VU0 macro VDIV/VSQRT/VRSQRT (section 3).

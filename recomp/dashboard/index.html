@@ -1,0 +1,464 @@
+<meta name="dash-one-writer">
+<style>
+  .mh { display: grid; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+  .mh-head { display: grid; gap: var(--cds-gap-xs); }
+  .mh-title { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0; text-wrap: balance; }
+  .mh-lede { margin: 0; color: var(--color-fg-muted); max-width: 65ch; }
+  .mh-lede b, .mh-text b { color: var(--color-fg); font-weight: var(--cds-font-weight-medium); font-variant-numeric: tabular-nums; }
+  .mh-section { display: grid; gap: var(--cds-gap-md); min-width: 0; }
+  .mh-h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; text-wrap: balance; }
+  .mh-text { margin: 0; max-width: 65ch; line-height: 1.55; }
+  .mh-note { margin: 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); max-width: 65ch; }
+  .mh code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.92em; }
+
+  .mh-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--cds-gap-md); }
+  .mh-tile { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-xs); align-content: start; min-width: 0; }
+  .mh-tile-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .mh-tile-value { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; line-height: 1.1; }
+
+  .mh-steps { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--color-border-line); }
+  .mh-step { display: grid; grid-template-columns: 1.75rem 8rem minmax(0, 1fr); gap: var(--cds-gap-sm); align-items: baseline; padding-block: var(--cds-pad-sm); border-bottom: 1px solid var(--color-border-line); }
+  .mh-step-num { color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+  .mh-chip { justify-self: start; font-size: var(--cds-font-size-caption); line-height: 1.6; padding: 0 0.6em; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+  .mh-chip[data-state="done"], .mh-chip[data-level="native"] { color: var(--color-ok); }
+  .mh-chip[data-state="running"], .mh-chip[data-level="partial"] { color: var(--color-warn); }
+  .mh-chip[data-state="failed"] { color: var(--color-bad); }
+  .mh-chip[data-state="waiting"], .mh-chip[data-state="to do"], .mh-chip[data-level="off"] { color: var(--color-fg-muted); }
+  .mh-step-detail { display: block; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  @media (max-width: 30rem) {
+    .mh-step { grid-template-columns: 1.5rem minmax(0, 1fr); }
+    .mh-chip, .mh-step-name { grid-column: 2; }
+  }
+
+  .mh-flow { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--cds-gap-md); }
+  .mh-flow-item { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--cds-gap-md); }
+  .mh-flow-num { width: 2rem; height: 2rem; border-radius: 50%; border: 1px solid var(--color-border-line); display: grid; place-items: center; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+  .mh-flow-body { display: grid; gap: var(--cds-gap-xs); padding-bottom: var(--cds-pad-md); border-bottom: 1px solid var(--color-border-line); min-width: 0; }
+  .mh-flow-title { margin: 0; font-weight: var(--cds-font-weight-medium); padding-top: 0.3rem; }
+  .mh-flow-tool { margin: 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+
+  .mh-code-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--cds-gap-md); }
+  .mh-code { margin: 0; display: grid; gap: var(--cds-gap-xs); align-content: start; min-width: 0; }
+  .mh-code figcaption { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .mh-code pre { margin: 0; overflow-x: auto; background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-md); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--cds-font-size-caption); line-height: 1.7; }
+
+  .mh-hw { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--cds-gap-md); }
+  .mh-hw-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-sm); align-content: start; min-width: 0; }
+  .mh-hw-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--cds-gap-sm); }
+  .mh-hw-name { margin: 0; font-weight: var(--cds-font-weight-medium); }
+  .mh-hw-card p { margin: 0; font-size: var(--cds-font-size-caption); line-height: 1.55; color: var(--color-fg-muted); }
+
+  .mh-table-wrap { overflow-x: auto; min-width: 0; }
+  .mh-table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  .mh-table th, .mh-table td { padding: var(--cds-pad-sm) var(--cds-pad-md); border-bottom: 1px solid var(--color-border-line); text-align: left; vertical-align: bottom; }
+  .mh-table th { font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); }
+  .mh-table .mh-num { text-align: right; white-space: nowrap; }
+  .mh-table th.mh-num { white-space: normal; }
+  .mh-glossary summary { cursor: pointer; font-weight: var(--cds-font-weight-medium); }
+  .mh-glossary dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--cds-gap-sm) var(--cds-gap-lg); margin: var(--cds-gap-md) 0 0; max-width: 75ch; }
+  .mh-glossary dt { font-weight: var(--cds-font-weight-medium); }
+  .mh-glossary dd { margin: 0; color: var(--color-fg-muted); line-height: 1.5; }
+  @media (max-width: 30rem) {
+    .mh-glossary dl { grid-template-columns: minmax(0, 1fr); gap: var(--cds-gap-xs); }
+    .mh-glossary dd { margin-bottom: var(--cds-gap-sm); }
+  }
+
+  .mh-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .mh-legend-item { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .mh-swatch { width: 0.7rem; height: 0.7rem; border-radius: 2px; background: var(--cds-chart-muted); }
+  .mh-chart { position: relative; display: grid; gap: var(--cds-gap-sm); min-height: 16rem; align-content: start; }
+  .mh-bar-row { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) 4rem; gap: var(--cds-gap-sm); align-items: center; border-radius: 4px; cursor: default; }
+  .mh-bar-row:focus-visible { outline: 2px solid var(--cds-chart-reference); outline-offset: 2px; }
+  .mh-bar-label { font-size: var(--cds-font-size-caption); color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+  .mh-bar-track { height: 0.85rem; }
+  .mh-bar { height: 100%; border-radius: 2px; min-width: 2px; }
+  .mh-bar-val { font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; text-align: right; }
+  @media (max-width: 30rem) {
+    .mh-bar-row { grid-template-columns: minmax(0, 1fr) 4rem; }
+    .mh-bar-label { grid-column: 1 / -1; }
+  }
+  .mh-tip { position: absolute; z-index: 2; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: var(--cds-pad-sm); font-size: var(--cds-font-size-caption); max-width: 17rem; display: grid; gap: 0.15rem; }
+  .mh-tip-muted { color: var(--cds-text-secondary); }
+</style>
+
+<div class="mh">
+  <header class="mh-head" id="summary">
+    <h1 class="mh-title">Manhunt PS2 recomp</h1>
+    <p class="mh-lede"><b data-draw="progress" data-source="progress" data-field="done" data-row="0">—</b> of <b data-draw="progress" data-source="progress" data-field="total" data-row="0">—</b> steps done. Next up: <b data-draw="progress" data-source="progress" data-field="next" data-row="0">—</b>.</p>
+  </header>
+
+  <section class="mh-section" id="steps">
+    <h2 class="mh-h2">Steps</h2>
+    <ol class="mh-steps" data-draw="steps" data-source="stages" aria-label="Recomp steps and their status"></ol>
+  </section>
+
+  <section class="mh-section" id="how">
+    <h2 class="mh-h2">How a static recomp works</h2>
+    <p class="mh-text">An emulator such as PCSX2 translates the PS2's code while the game runs. A static recompiler translates all of it ahead of time into C++, and an ordinary compiler then turns that C++ into a native Mac program. You get a real Apple Silicon app that can be patched and sped up like any other. The catch is that every piece of code has to be found and translated before the game starts, and anything missed stops the game.</p>
+    <ol class="mh-flow">
+      <li class="mh-flow-item" id="how-disc">
+        <span class="mh-flow-num">1</span>
+        <div class="mh-flow-body">
+          <p class="mh-flow-title">Read the disc</p>
+          <p class="mh-text">A PS2 boots whatever program the disc's <code>SYSTEM.CNF</code> names. For Manhunt that is <code>SLUS_208.27</code>, a <b data-draw="metric" data-source="metrics" data-field="program_mb" data-row="0" data-format="dec1">—</b> MB file of machine code for the Emotion Engine, the PS2's main processor. The rest of the disc, <b data-draw="metric" data-source="metrics" data-field="disc_files" data-row="0">—</b> files and <b data-draw="metric" data-source="metrics" data-field="disc_gb" data-row="0" data-format="dec2">—</b> GB in all, is levels, audio and textures that the program loads while it runs. Only the program gets recompiled; the data files are used as they are.</p>
+          <p class="mh-flow-tool">Tools: our disc reader, <code>tools/iso9660.py</code></p>
+        </div>
+      </li>
+      <li class="mh-flow-item" id="how-functions">
+        <span class="mh-flow-num">2</span>
+        <div class="mh-flow-body">
+          <p class="mh-flow-title">Find every function</p>
+          <p class="mh-text">The function names were removed before the game shipped, so the tools have to work out where each function starts and ends. The quick scan collects the target of every call instruction (<code>JAL</code>) and treats each one as a function start. It found <b data-draw="metric" data-source="metrics" data-field="quick_functions" data-row="0">—</b>, but it can't tell where a function ends, or where code gives way to data stored alongside it. Ghidra follows each function's actual branches, separates code from data, and finds functions that are only reached through pointers. It found <b data-draw="metric" data-source="metrics" data-field="ghidra_functions" data-row="0">—</b> functions and <b data-draw="metric" data-source="metrics" data-field="ghidra_labels" data-row="0">—</b> jump targets inside them.</p>
+          <p class="mh-flow-tool">Tools: PS2Recomp analyzer for the quick scan, then Ghidra with the PS2 extension and PS2Recomp's export script</p>
+        </div>
+      </li>
+      <li class="mh-flow-item" id="how-library">
+        <span class="mh-flow-num">3</span>
+        <div class="mh-flow-body">
+          <p class="mh-flow-title">Recognise Sony's library code</p>
+          <p class="mh-text">Every PS2 game includes Sony's development libraries for reading the disc, controllers, memory cards and the system kernel. The analyzer compares functions against a database of known library code and recognised <b data-draw="metric" data-source="metrics" data-field="library_total" data-row="0">—</b> of them. Where the runtime has a stand-in (a stub) written for the Mac, the library function is replaced instead of translated, because the original talks to PS2 hardware that doesn't exist here. The config now binds <b data-draw="metric" data-source="metrics" data-field="library_stubs" data-row="0">—</b> functions to stand-ins: <b data-draw="metric" data-source="metrics" data-field="stubs_from_analyzer" data-row="0">—</b> matched by the analyzer and <b data-draw="metric" data-source="metrics" data-field="stubs_from_ghidra" data-row="0">—</b> kernel calls that Ghidra's export recognised. Another <b data-draw="metric" data-source="metrics" data-field="library_unhandled" data-row="0">—</b> library functions have no stand-in yet, so for now they are translated like the rest of the game's code.</p>
+          <p class="mh-flow-tool">Tools: PS2Recomp analyzer and its library database, the Ghidra export, <code>tools/merge_stubs.py</code></p>
+        </div>
+      </li>
+      <li class="mh-flow-item" id="how-translate">
+        <span class="mh-flow-num">4</span>
+        <div class="mh-flow-body">
+          <p class="mh-flow-title">Translate each instruction to C++</p>
+          <p class="mh-text">Each machine instruction becomes one C++ statement that updates a software copy of the processor's registers and the PS2's memory. The result does exactly what the PS2 code did, step by step. It is not readable source code, and it isn't meant to be. For Manhunt the recompiler translated Ghidra's <b data-draw="metric" data-source="metrics" data-field="ghidra_functions" data-row="0">—</b> functions, plus an entry point for each of the <b data-draw="metric" data-source="metrics" data-field="ghidra_labels" data-row="0">—</b> jump targets, into <b data-draw="metric" data-source="metrics" data-field="cpp_files" data-row="0">—</b> C++ files. Instructions the translator doesn't recognise are listed further down.</p>
+          <p class="mh-flow-tool">Tools: PS2Recomp recompiler</p>
+        </div>
+      </li>
+      <li class="mh-flow-item" id="how-compile">
+        <span class="mh-flow-num">5</span>
+        <div class="mh-flow-body">
+          <p class="mh-flow-title">Compile it with the runtime</p>
+          <p class="mh-text">The generated C++ is compiled together with PS2Recomp's runtime, a C++ library that stands in for the rest of the PS2: its memory, kernel, graphics chip, vector units and second processor. Apple's compiler turns the whole thing into one native Apple Silicon program, the runner. To keep build times down, thousands of small files are merged into a few large batches, and the largest of those batches take many minutes each.</p>
+          <p class="mh-flow-tool">Tools: CMake, clang, the PS2Recomp runtime</p>
+        </div>
+      </li>
+      <li class="mh-flow-item" id="how-boot">
+        <span class="mh-flow-num">6</span>
+        <div class="mh-flow-body">
+          <p class="mh-flow-title">Boot, see where it stops, fix, repeat</p>
+          <p class="mh-text">The runner loads the extracted disc files and starts at the program's first instruction. Early runs stop at whatever is missing: a function nobody found, a kernel call with no handler, or hardware the runtime doesn't emulate yet. Each fix gets the game a little further. This loop is where most of the work in any recomp happens, and it is measured in weeks and months rather than hours.</p>
+          <p class="mh-flow-tool">Tools: the runner, its logs and debug panel</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="mh-section" id="example">
+    <h2 class="mh-h2">One instruction at a time</h2>
+    <p class="mh-text">Three instructions you would find at the start of many functions, and the C++ that PS2Recomp writes for them.</p>
+    <div class="mh-code-pair">
+      <figure class="mh-code">
+        <figcaption>PS2 machine code (MIPS)</figcaption>
+<pre>addiu  $sp, $sp, -16   # make room on the stack
+sw     $ra, 12($sp)    # save the return address
+lw     $v0, 8($a0)     # read a field from a struct</pre>
+      </figure>
+      <figure class="mh-code">
+        <figcaption>C++ written by the recompiler</figcaption>
+<pre>SET_GPR_S32(ctx, 29, (int32_t)ADD32(GPR_U32(ctx, 29), -16));
+WRITE32(ADD32(GPR_U32(ctx, 29), 12), GPR_U32(ctx, 31));
+SET_GPR_S32(ctx, 2, (int32_t)READ32(ADD32(GPR_U32(ctx, 4), 8)));</pre>
+      </figure>
+    </div>
+    <p class="mh-text">Each register becomes a numbered slot in <code>ctx</code>, the software copy of the processor: <code>$sp</code> is 29, <code>$ra</code> is 31, <code>$v0</code> is 2 and <code>$a0</code> is 4. Memory goes through <code>READ32</code> and <code>WRITE32</code>, so the runtime can map PS2 addresses onto the Mac's memory. A call to another function becomes a direct C++ call when that function was found, and a lookup by address while the game runs when it wasn't.</p>
+    <p class="mh-note">This example was written for this page, not taken from Manhunt. The C++ is exactly what PS2Recomp emits for these three instructions.</p>
+  </section>
+
+  <section class="mh-section" id="figures">
+    <h2 class="mh-h2">Where the code stands</h2>
+    <div class="mh-tiles">
+      <div class="mh-tile" id="tile-functions">
+        <span class="mh-tile-label">Functions in Ghidra's map</span>
+        <b class="mh-tile-value" data-draw="metric" data-source="metrics" data-field="ghidra_functions" data-row="0">—</b>
+      </div>
+      <div class="mh-tile" id="tile-labels">
+        <span class="mh-tile-label">Jump targets inside functions</span>
+        <b class="mh-tile-value" data-draw="metric" data-source="metrics" data-field="ghidra_labels" data-row="0">—</b>
+      </div>
+      <div class="mh-tile" id="tile-stubs">
+        <span class="mh-tile-label">Library functions with a runtime stand-in</span>
+        <b class="mh-tile-value" data-draw="metric" data-source="metrics" data-field="library_stubs" data-row="0">—</b>
+      </div>
+      <div class="mh-tile" id="tile-uncovered">
+        <span class="mh-tile-label">Library functions with no stand-in yet</span>
+        <b class="mh-tile-value" data-draw="metric" data-source="metrics" data-field="library_unhandled" data-row="0">—</b>
+      </div>
+      <div class="mh-tile" id="tile-unhandled">
+        <span class="mh-tile-label">Untranslatable instructions</span>
+        <b class="mh-tile-value" data-draw="metric" data-source="metrics" data-field="unhandled_instructions" data-row="0">—</b>
+      </div>
+      <div class="mh-tile" id="tile-cpp">
+        <span class="mh-tile-label">C++ files generated</span>
+        <b class="mh-tile-value" data-draw="metric" data-source="metrics" data-field="cpp_files" data-row="0">—</b>
+      </div>
+    </div>
+    <p class="mh-note">These figures use Ghidra's function map. The quick scan's figures are in the comparison below.</p>
+  </section>
+
+  <section class="mh-section" id="maps">
+    <h2 class="mh-h2">Quick scan vs Ghidra</h2>
+    <p class="mh-text">The same program, recompiled from each function map.</p>
+    <div class="mh-table-wrap">
+      <table class="mh-table" data-source="maps" data-row-key="map">
+        <thead>
+          <tr>
+            <th scope="col" data-field="map">Function map</th>
+            <th scope="col" class="mh-num" data-field="functions">Functions</th>
+            <th scope="col" class="mh-num" data-field="unhandled_instructions">Untranslatable instructions</th>
+            <th scope="col" class="mh-num" data-field="functions_with_errors">Functions with errors</th>
+            <th scope="col" class="mh-num" data-field="largest_mb">Largest C++ function (MB)</th>
+            <th scope="col" class="mh-num" data-field="cpp_files">C++ files</th>
+          </tr>
+        </thead>
+        <tbody data-draw="maps"></tbody>
+      </table>
+    </div>
+    <p class="mh-text">Ghidra's map gets rid of almost all the untranslatable instructions, and of the oversized functions that stalled the first build. It needed one fix first. Ghidra gave a few functions a split body with a stray piece far away, so a tiny function appeared to run on for megabytes and the recompiler translated everything in between. Each function is now capped at the start of the next one. There are many more C++ files because Ghidra also lists the jump targets inside functions, and each gets its own small entry point.</p>
+  </section>
+
+  <section class="mh-section" id="unhandled">
+    <h2 class="mh-h2">Instructions the recompiler couldn't translate</h2>
+    <p class="mh-text">The recompiler stopped on <b data-draw="metric" data-source="metrics" data-field="unhandled_instructions" data-row="0">—</b> instructions. <b data-draw="split" data-source="errorSplit" data-field="share_pct" data-where="key=invalid">—</b> of them are encodings the PS2's main processor doesn't have, so the translator is reading data or vector-unit code as if it were game code. The other <b data-draw="split" data-source="errorSplit" data-field="count" data-where="key=review">—</b> need a closer look.</p>
+    <p class="mh-text">PS2 games often keep lookup tables and small programs for the vector units right next to their main code. With the quick scan, most errors came from a handful of oversized "functions" that had run on into that data. Ghidra's map removes those. What's left sits in <b data-draw="metric" data-source="metrics" data-field="functions_with_errors" data-row="0">—</b> entry points that data in the program points to. Their contents look like vector-unit programs, which the game hands to the vector units instead of running on the main processor, so they shouldn't matter when the game runs.</p>
+    <div class="mh-legend" aria-hidden="true">
+      <span class="mh-legend-item"><span class="mh-swatch" data-series="0"></span>Not a PS2 instruction</span>
+      <span class="mh-legend-item"><span class="mh-swatch" data-series="1"></span>Needs a look</span>
+    </div>
+    <div class="mh-chart" id="unhandled-chart" data-draw="errchart" data-source="errors" role="img" aria-label="Bar chart of the ten most common kinds of instruction the recompiler could not translate, with their counts">—</div>
+    <p class="mh-note">The ten most common kinds are shown. Point at a bar for details.</p>
+  </section>
+
+  <section class="mh-section" id="hardware">
+    <h2 class="mh-h2">What the runtime has to stand in for</h2>
+    <p class="mh-text">Translating the main processor's code is only part of the job. The PS2 has several other chips the game depends on, and the runtime has to imitate each one in software.</p>
+    <div class="mh-hw">
+      <div class="mh-hw-card" id="hw-ee">
+        <div class="mh-hw-head"><p class="mh-hw-name">Main processor (Emotion Engine)</p><span class="mh-chip" data-level="native">Translated</span></div>
+        <p>A MIPS processor with extra 128-bit instructions for multimedia. Its code becomes C++ that runs natively on the M4. The 128-bit instructions map onto the M4's own vector instructions through a compatibility library (sse2neon).</p>
+      </div>
+      <div class="mh-hw-card" id="hw-memory">
+        <div class="mh-hw-head"><p class="mh-hw-name">Memory</p><span class="mh-chip" data-level="native">Emulated</span></div>
+        <p>32 MB of main memory plus a 16 KB scratchpad. The runtime keeps them in one block that the translated code reads and writes through <code>READ32</code> and <code>WRITE32</code>.</p>
+      </div>
+      <div class="mh-hw-card" id="hw-kernel">
+        <div class="mh-hw-head"><p class="mh-hw-name">System kernel</p><span class="mh-chip" data-level="partial">Partial</span></div>
+        <p>When the game asks the PS2's kernel for threads, timers or memory, the runtime answers instead. Common requests are handled; unknown ones are logged so they can be added.</p>
+      </div>
+      <div class="mh-hw-card" id="hw-vu">
+        <div class="mh-hw-head"><p class="mh-hw-name">Vector units (VU0, VU1)</p><span class="mh-chip" data-level="partial">Partial</span></div>
+        <p>Two small coprocessors for 3D maths. VU0 instructions inside game code are translated directly. Programs that run on the units themselves rely on the runtime, which the PS2Recomp README describes as very slow for now.</p>
+      </div>
+      <div class="mh-hw-card" id="hw-gs">
+        <div class="mh-hw-head"><p class="mh-hw-name">Graphics chip (Graphics Synthesizer)</p><span class="mh-chip" data-level="partial">Partial</span></div>
+        <p>The game sends this chip raw drawing commands. The runtime has to turn them into Mac graphics. The README also calls this part very slow for now, so expect a low frame rate even once the game draws.</p>
+      </div>
+      <div class="mh-hw-card" id="hw-iop">
+        <div class="mh-hw-head"><p class="mh-hw-name">I/O processor (IOP)</p><span class="mh-chip" data-level="partial">Partial</span></div>
+        <p>A second processor, the same one the PS1 used, that handles sound, disc reads, controllers and memory cards. PS2Recomp runs the game's original IOP modules and fills gaps with generic stand-ins.</p>
+      </div>
+      <div class="mh-hw-card" id="hw-video">
+        <div class="mh-hw-head"><p class="mh-hw-name">Video cutscenes (MPEG)</p><span class="mh-chip" data-level="off">Off in this build</span></div>
+        <p>Decoding the game's video files needs FFmpeg, which isn't installed. Cutscenes will show placeholder frames until it is.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="mh-section" id="glossary">
+    <details class="mh-glossary">
+      <summary>Glossary</summary>
+      <dl>
+        <dt>ELF</dt><dd>The file format of the PS2 program. It holds the machine code and data and says where in memory each part loads.</dd>
+        <dt>MIPS, R5900</dt><dd>The instruction set of the PS2's main processor, and that processor's model number.</dd>
+        <dt>Stripped</dt><dd>A program whose function names were removed before release, as in almost every shipped game.</dd>
+        <dt>Function boundary</dt><dd>Where a function starts and ends. Getting these right is the hardest part of recompiling a stripped game.</dd>
+        <dt>JAL</dt><dd>"Jump and link", the MIPS instruction for calling a function. The quick scan finds functions by collecting JAL targets.</dd>
+        <dt>Jump table</dt><dd>A list of addresses that a switch statement jumps through. The analyzer has to find these so every case gets translated.</dd>
+        <dt>Stub, stand-in</dt><dd>Mac code that replaces a PS2 library function, such as reading a file from the disc.</dd>
+        <dt>Runtime</dt><dd>The C++ library that fakes the PS2's hardware for the translated code.</dd>
+        <dt>Runner</dt><dd>The finished Mac program: translated game code plus the runtime.</dd>
+        <dt>Unity build</dt><dd>Merging many source files into a few large ones before compiling, which cuts total build time.</dd>
+        <dt>Ghidra</dt><dd>A free reverse-engineering tool from the NSA, used here to map the program's functions accurately.</dd>
+      </dl>
+    </details>
+  </section>
+</div>
+
+<script>
+  const VERDICT_INVALID = 'Not a PS2 instruction';
+  const STATUS_LABEL = { done: 'Done', running: 'Running', failed: 'Failed', waiting: 'Waiting on you', 'to do': 'To do' };
+  const FORMATS = { dec1: d3.format(',.1f'), dec2: d3.format(',.2f'), int: d3.format(',') };
+  const fmtInt = FORMATS.int;
+
+  dash.calc('progress', {
+    title: 'Steps done',
+    description: 'Counts the steps marked done and names the first one that is not.',
+    inputs: ['stages'],
+    fn: (stages) => {
+      const done = stages.filter((s) => s.status === 'done').length;
+      const next = stages.find((s) => s.status !== 'done');
+      return [{ done, total: stages.length, next: next ? next.stage : 'nothing, all steps are done' }];
+    },
+  });
+
+  dash.calc('errorSplit', {
+    title: 'Unhandled instructions by verdict',
+    description: 'Adds up unhandled instructions by whether the encoding exists on the PS2 main CPU.',
+    inputs: ['errors'],
+    fn: (errors) => {
+      const total = d3.sum(errors, (e) => +e.count);
+      return [['invalid', VERDICT_INVALID], ['review', 'Needs a look']].map(([key, verdict]) => {
+        const count = d3.sum(errors.filter((e) => e.verdict === verdict), (e) => +e.count);
+        return { key, verdict, count, share_pct: total ? Math.round((count / total) * 1000) / 10 : 0 };
+      });
+    },
+  });
+
+  document.querySelectorAll('.mh-swatch[data-series]').forEach((s) => {
+    s.style.background = dash.colors[+s.dataset.series] || 'var(--cds-chart-muted)';
+  });
+
+  dash.draw('progress', (el) => {
+    const d = dash.data('progress');
+    const row = d.status === 'ok' && d.data && d.data[0];
+    if (!row) { el.textContent = '—'; return; }
+    const v = row[el.dataset.field];
+    el.textContent = typeof v === 'number' ? fmtInt(v) : String(v);
+  });
+
+  dash.draw('metric', (el) => {
+    const d = dash.data('metrics');
+    const row = d.status === 'ok' && d.data && d.data[0];
+    if (!row || row[el.dataset.field] == null) { el.textContent = '—'; return; }
+    el.textContent = (FORMATS[el.dataset.format] || fmtInt)(+row[el.dataset.field]);
+  });
+
+  dash.draw('split', (el) => {
+    const d = dash.data('errorSplit');
+    const key = (el.dataset.where || '').split('=')[1];
+    const row = d.status === 'ok' && d.data && d.data.find((r) => r.key === key);
+    if (!row) { el.textContent = '—'; return; }
+    el.textContent = el.dataset.field === 'share_pct' ? `${FORMATS.dec1(row.share_pct)}%` : fmtInt(row.count);
+  });
+
+  dash.draw('maps', (tbody) => {
+    const d = dash.data('maps');
+    const cols = ['map', 'functions', 'unhandled_instructions', 'functions_with_errors', 'largest_mb', 'cpp_files'];
+    if (d.status !== 'ok') {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = cols.length;
+      td.textContent = d.status === 'error' ? 'The comparison could not be loaded.' : '—';
+      tr.append(td);
+      tbody.replaceChildren(tr);
+      return;
+    }
+    tbody.replaceChildren(...d.data.map((r) => {
+      const tr = document.createElement('tr');
+      cols.forEach((c) => {
+        const td = document.createElement('td');
+        if (c === 'map') {
+          td.textContent = String(r.map);
+        } else {
+          td.className = 'mh-num';
+          td.textContent = r[c] == null ? '—' : (c === 'largest_mb' ? FORMATS.dec1(+r[c]) : fmtInt(+r[c]));
+        }
+        tr.append(td);
+      });
+      return tr;
+    }));
+  });
+
+  dash.draw('steps', (ol) => {
+    const d = dash.data('stages');
+    if (d.status === 'error') {
+      const li = document.createElement('li');
+      li.className = 'mh-note';
+      li.textContent = 'The step list could not be loaded.';
+      ol.replaceChildren(li);
+      return;
+    }
+    if (d.status !== 'ok') { ol.replaceChildren(); return; }
+    ol.replaceChildren(...d.data.map((s) => {
+      const li = document.createElement('li');
+      li.className = 'mh-step';
+      const num = document.createElement('span');
+      num.className = 'mh-step-num';
+      num.textContent = s.step;
+      const chip = document.createElement('span');
+      chip.className = 'mh-chip';
+      chip.dataset.state = s.status;
+      chip.dataset.source = 'stages';
+      chip.dataset.field = 'status';
+      chip.dataset.where = `step=${s.step}`;
+      chip.textContent = STATUS_LABEL[s.status] || s.status;
+      const name = document.createElement('span');
+      name.className = 'mh-step-name';
+      name.textContent = s.stage;
+      const detail = document.createElement('span');
+      detail.className = 'mh-step-detail';
+      detail.textContent = s.detail;
+      name.append(detail);
+      li.append(num, chip, name);
+      return li;
+    }));
+  });
+
+  dash.draw('errchart', (box) => {
+    const d = dash.data('errors');
+    if (d.status === 'error') { box.textContent = 'The instruction counts could not be loaded.'; return; }
+    if (d.status !== 'ok') { box.textContent = '—'; return; }
+    const rows = d.data.slice().sort((a, b) => +b.count - +a.count).slice(0, 10);
+    const max = d3.max(rows, (r) => +r.count) || 1;
+    const tip = document.createElement('div');
+    tip.className = 'mh-tip';
+    tip.hidden = true;
+    const tipKind = document.createElement('b');
+    const tipCount = document.createElement('span');
+    const tipVerdict = document.createElement('span');
+    tipVerdict.className = 'mh-tip-muted';
+    tip.append(tipKind, tipCount, tipVerdict);
+
+    const bars = rows.map((r) => {
+      const row = document.createElement('div');
+      row.className = 'mh-bar-row';
+      row.tabIndex = 0;
+      const label = document.createElement('div');
+      label.className = 'mh-bar-label';
+      label.textContent = String(r.kind).replace(/^Unhandled /, '');
+      const track = document.createElement('div');
+      track.className = 'mh-bar-track';
+      const bar = document.createElement('div');
+      bar.className = 'mh-bar';
+      bar.style.width = `${(+r.count / max) * 100}%`;
+      bar.style.background = r.verdict === VERDICT_INVALID ? dash.colors[0] : dash.colors[1];
+      track.append(bar);
+      const val = document.createElement('div');
+      val.className = 'mh-bar-val';
+      val.textContent = fmtInt(+r.count);
+      row.append(label, track, val);
+      const show = () => {
+        tipKind.textContent = String(r.kind);
+        tipCount.textContent = `${fmtInt(+r.count)} instructions`;
+        tipVerdict.textContent = r.verdict === VERDICT_INVALID
+          ? 'Not a PS2 instruction: data read as code'
+          : 'Needs a look: may be a real gap in the recompiler';
+        tip.hidden = false;
+        const top = row.offsetTop + row.offsetHeight + 4;
+        const left = Math.max(0, Math.min(track.offsetLeft, box.clientWidth - tip.offsetWidth));
+        tip.style.top = `${top}px`;
+        tip.style.left = `${left}px`;
+      };
+      const hide = () => { tip.hidden = true; };
+      row.addEventListener('pointerenter', show);
+      row.addEventListener('pointerleave', hide);
+      row.addEventListener('focus', show);
+      row.addEventListener('blur', hide);
+      return row;
+    });
+    box.replaceChildren(...bars, tip);
+  });
+</script>

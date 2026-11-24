@@ -1,0 +1,22 @@
+# Game content: the disc image and everything extracted or generated from it.
+*.iso
+extracted/
+recomp/game/
+recomp/output/
+recomp/ghidra/output/
+recomp/ghidra/project/
+recomp/vu1capture/
+recomp/play/
+# Ghidra's function maps: large and regenerable (see RECOMP_LEARNINGS.md).
+recomp/ghidra/*.csv
+# Downloaded tools (Ghidra, JDK).
+third_party/
+# The engine is its own git checkout (branch manhunt-recomp); patches/ holds its diff.
+PS2Recomp/
+# Logs and scratch output.
+*.log
+recomp/calls_*.txt
+recomp/ghidra/headless.out
+__pycache__/
+*.pyc
+.DS_Store

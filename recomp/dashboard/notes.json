@@ -1,0 +1,198 @@
+{
+ "about": "Kept by Claude while working: the current task's sub-steps and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json and changes.json.",
+ "current": {
+  "task": "Speed: get Manhunt to full speed",
+  "why": "VU1 is translated ahead of time and vectorized, and wait loops no longer burn time; gameplay runs at 76-87% of real speed on the test route.",
+  "updated": "2026-11-24T20:28:00+01:00",
+  "steps": [
+   {
+    "step": "Profile gameplay to find the bottleneck",
+    "status": "done",
+    "detail": "VU1 interpreter 67% of the game thread, EE scheduler 10%; the drawing thread is only 23% busy"
+   },
+   {
+    "step": "Capture mode in the runner",
+    "status": "done",
+    "detail": "Saves each distinct VU1 program image (16 KB) and the addresses programs start at"
+   },
+   {
+    "step": "Translator (tools/vu1_aot.py)",
+    "status": "done",
+    "detail": "Decodes VU1 code exactly like the interpreter and writes C++ for every reachable block"
+   },
+   {
+    "step": "Hook translated blocks into the runtime",
+    "status": "done",
+    "detail": "Blocks are matched by address and a hash of their code; anything else falls back to the interpreter"
+   },
+   {
+    "step": "Block checker",
+    "status": "done",
+    "detail": "Runs a block both ways from the same state and compares registers, flags, memory writes and graphics packets"
+   },
+   {
+    "step": "Capture run through the intro and level",
+    "status": "done",
+    "detail": "60 program images, 188 entry points: 1,858 blocks (15,040 instruction pairs). The level needed no new blocks beyond the intro."
+   },
+   {
+    "step": "Check run: translated vs interpreter in real gameplay",
+    "status": "done",
+    "detail": "87.3 million translated blocks run both ways from boot into the intro: no difference in any register, flag, memory write or graphics packet"
+   },
+   {
+    "step": "Speed run",
+    "status": "done",
+    "detail": "Same route and time: speed roughly doubled in every phase. Intro 27-39% to 56-68% of real speed, gameplay 35-41% to 62%"
+   },
+   {
+    "step": "Trim per-cycle bookkeeping (flags, commits)",
+    "status": "done",
+    "detail": "Commit and exact flags inline in the translated code, checked through gameplay: gameplay 62% to 65% of real speed. Translated VU1 code is now 41% of the game thread, about 14 ns per instruction pair (46 ns interpreted)"
+   },
+   {
+    "step": "Check run through gameplay (every 16th block)",
+    "status": "done",
+    "detail": "Every 16th block checked through frame 9,964 of gameplay (49.9 million checks): no difference, including the new inline commit and flag code"
+   },
+   {
+    "step": "Cheaper CPU scheduler checkpoints",
+    "status": "done",
+    "detail": "Fast path for the event check (runs twice per dispatched function) and no environment lookup per VU1 constant upload: gameplay 65% to 69-70%"
+   },
+   {
+    "step": "Find what the remaining dispatches are",
+    "status": "done",
+    "detail": "A new counter showed 11-14 million scheduler dispatches a second, almost all four addresses of RenderWare's frame-flush wait loop. Each charges only 8 emulated cycles, so waiting itself ran slower than real time"
+   },
+   {
+    "step": "Let the clock skip ahead in idle wait loops",
+    "status": "done",
+    "detail": "Generic hook (game override names the loop and a 'still waiting' test); dispatches fell from 11-14 million to about 150 thousand a second. Gameplay 69% to 89%, intro up to 102%, later scenes up to 120%"
+   },
+   {
+    "step": "Pace vblanks without a catch-up debt",
+    "status": "done",
+    "detail": "Vblanks held to real time; the schedule restarts from the present when more than 6 frames (100 ms) behind, so short hiccups are made up but long slow stretches never turn into fast-forward"
+   },
+   {
+    "step": "Idle skip inside generated code too",
+    "status": "done",
+    "detail": "RenderWare's wait loop also spins inside its own translated function; the skip now applies at that loop's backward branch as well"
+   },
+   {
+    "step": "Four lanes at once for VU1 math (NEON)",
+    "status": "done",
+    "detail": "Add/subtract/multiply/multiply-add with flags and sticky bits on four lanes in one go, exact fallback for special values; stores commit inline. Checked: 51.5 million blocks, no difference. Gameplay 61-84% to 76-87% of real speed"
+   },
+   {
+    "step": "Separate play copy",
+    "status": "done",
+    "detail": "play_manhunt.command runs recomp/play/ps2EntryRunner, refreshed only with checked builds, so test runs and rebuilds no longer disturb a game you are playing"
+   },
+   {
+    "step": "Next: the rest of VU1 and the I/O processor",
+    "status": "to do",
+    "detail": "VU1 is still the largest part of the game thread; the I/O processor interpreter is next"
+   }
+  ]
+ },
+ "changes": [
+  {
+   "when": "2026-11-22T20:45:00+01:00",
+   "area": "Setup",
+   "change": "Game program extracted from the disc, functions mapped with Ghidra, translated to C++ and built as a Mac app",
+   "effect": "First boot attempt"
+  },
+  {
+   "when": "2026-11-23T03:48:00+01:00",
+   "area": "Boot",
+   "change": "Night of boot fixes: I/O processor calls on their own threads, disc sector numbers from the disc image, movie playback feeding, a stand-in for the USB headset driver, real time charged for spinning threads",
+   "effect": "Boots through the logos to the title menu"
+  },
+  {
+   "when": "2026-11-23T20:38:00+01:00",
+   "area": "Sound",
+   "change": "Sound chip (SPU2) emulation",
+   "effect": "Menu music and sound effects play"
+  },
+  {
+   "when": "2026-11-23T23:58:00+01:00",
+   "area": "Level",
+   "change": "First run into the first level",
+   "effect": "Level loads; 3D drawn wrong"
+  },
+  {
+   "when": "2026-11-24T01:35:00+01:00",
+   "area": "Speed",
+   "change": "VU1 fast mode (same results without per-result bookkeeping), faster texture reads, rasterizer split into parallel bands",
+   "effect": "Intro plays faster"
+  },
+  {
+   "when": "2026-11-24T10:22:00+01:00",
+   "area": "Graphics",
+   "change": "128-bit vector (MMI) instructions translated correctly",
+   "effect": "Level geometry correct instead of garbage"
+  },
+  {
+   "when": "2026-11-24T10:59:00+01:00",
+   "area": "Speed",
+   "change": "Drawing moved to its own thread",
+   "effect": "Game thread no longer waits for drawing"
+  },
+  {
+   "when": "2026-11-24T12:03:00+01:00",
+   "area": "Graphics",
+   "change": "Texture uploads released one packet at a time (PATH3 masking); video-memory fix for the effects render target",
+   "effect": "Textures and shadows correct, no coloured noise"
+  },
+  {
+   "when": "2026-11-24T13:02:00+01:00",
+   "area": "Gameplay",
+   "change": "Square root (SQRT.S) reads the register the PS2 uses",
+   "effect": "Gameplay draws instead of a black screen"
+  },
+  {
+   "when": "2026-11-24T13:12:00+01:00",
+   "area": "Accuracy",
+   "change": "Float-to-integer conversion truncates and saturates like the PS2",
+   "effect": "1,554 conversion sites corrected"
+  },
+  {
+   "when": "2026-11-24T13:33:00+01:00",
+   "area": "Controls",
+   "change": "Keyboard drives the analog sticks (WASD move, IJKL camera)",
+   "effect": "Cash walks through the alley"
+  },
+  {
+   "when": "2026-11-24T18:13:00+01:00",
+   "area": "Speed",
+   "change": "Gameplay profiled",
+   "effect": "VU1 67% of the game thread; 20 to 25 of 60 frames per second"
+  },
+  {
+   "when": "2026-11-24T18:48:00+01:00",
+   "area": "Speed",
+   "change": "VU1 ahead-of-time translator: capture, generator, runtime hookup, checker",
+   "effect": "87.3 million blocks checked against the interpreter with no difference; game speed roughly doubled (gameplay 35-41% to 62% of real speed)"
+  },
+  {
+   "when": "2026-11-24T19:23:00+01:00",
+   "area": "Speed",
+   "change": "Pipeline commit and exact flags inline in the translated VU1 code",
+   "effect": "Gameplay 62% to 65% of real speed; translated VU1 code about 14 ns per instruction pair"
+  },
+  {
+   "when": "2026-11-24T19:50:00+01:00",
+   "area": "Speed",
+   "change": "Scheduler fast path, then idle wait loops let the clock skip to the next event (RenderWare frame-flush loop)",
+   "effect": "Scheduler dispatches fell from 11-14 million to about 150 thousand a second; gameplay 65% to 89% of real speed"
+  },
+  {
+   "when": "2026-11-24T20:28:00+01:00",
+   "area": "Speed",
+   "change": "VU1 math on four lanes at once (NEON), inline store commits, in-function idle skip, real-time pacing without catch-up bursts",
+   "effect": "Checked against the interpreter (51.5 million blocks). Gameplay 76-87% of real speed (35-41% this morning)"
+  }
+ ]
+}
