@@ -300,6 +300,18 @@ path. `vfmaq_f32`/`vfmsq_f32` give the same bits as clang's contracted scalar
 `acc + a * b` (both fused, same rounding mode). Checked: 51.5 million blocks, no
 difference. Gameplay went from 61–84% to 76–87% of real speed.
 
+**Exact zeros are the common "special" case.** A fast path that sends every lane with
+result ±0 to the exact slow path loses most of its benefit: transform code is full of
+zeros (matrix entries, w components). A ±0 float result is certainly an exact zero for
+add/sub of normal operands (a nonzero exact sum is ≥ 2^-149) and for mul/madd/msub when
+a product operand is zero; then the flags are just Z plus the zero's sign. That removed
+the ~13% of the game thread spent in the fallback (it showed up in `sample` as
+`<deduplicated_symbol>`, the linker-folded cold functions). Gameplay 81–94% after this.
+
+**Lazy flags:** flag entries don't need to wake the per-cycle commit; apply them in
+order when an instruction reads flags, when the queue fills, before any other commit,
+and at block end (leaving exactly the interpreter's state, so the checker still holds).
+
 Small things worth copying: commit stores inline (not through the interpreter's
 generic commit), gate per-lane stall checks on the register's max ready cycle (the
 interpreter's own shortcut), never zero ring entries you are about to overwrite.
@@ -325,8 +337,9 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
 
 ## 14. In progress / open
 
-- Remaining cost in gameplay (2026-11-24, 76–87% of real speed): VU1 ~53% of the game
-  thread, game code ~13%, I/O processor interpreter ~8%. Next: VU1 flags/commit
-  bookkeeping, VU1 on its own thread, the IOP.
+- Remaining cost (2026-11-24, gameplay 81–94%, heavy intro scenes 76–78% of real
+  speed): translated VU1 code ~36% of the game thread, I/O processor interpreter ~9%,
+  idle (pacing) ~14% in light scenes. Next: VU1 on its own thread or leaner per-pair
+  bookkeeping, the IOP.
 - VU1 "budget hit" loops during level loading (degenerate batches) slow loading.
 - VU0 macro VDIV/VSQRT/VRSQRT (section 3).
