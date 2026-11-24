@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-24T21:03:00+01:00",
+   "area": "Speed",
+   "change": "Exact-zero lanes decided in the vector VU1 path",
+   "effect": "Slow exact path no longer hit for zero results (was ~13% of the game thread). Gameplay 81-94% of real speed"
+  },
+  {
    "when": "2026-11-24T20:49:00+01:00",
    "area": "Speed",
    "change": "Lazy VU1 flag commits and out-of-line rare paths in the translated code",
@@ -116,7 +122,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-24T19:49:35Z"
+   "value": "2026-11-24T20:03:38Z"
   }
  ]
 }

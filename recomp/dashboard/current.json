@@ -6,8 +6,8 @@
    "status": "done",
    "detail": "VU1 interpreter 67% of the game thread, EE scheduler 10%; the drawing thread is only 23% busy",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 2,
@@ -15,8 +15,8 @@
    "status": "done",
    "detail": "Saves each distinct VU1 program image (16 KB) and the addresses programs start at",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 3,
@@ -24,8 +24,8 @@
    "status": "done",
    "detail": "Decodes VU1 code exactly like the interpreter and writes C++ for every reachable block",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 4,
@@ -33,8 +33,8 @@
    "status": "done",
    "detail": "Blocks are matched by address and a hash of their code; anything else falls back to the interpreter",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 5,
@@ -42,8 +42,8 @@
    "status": "done",
    "detail": "Runs a block both ways from the same state and compares registers, flags, memory writes and graphics packets",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 6,
@@ -51,8 +51,8 @@
    "status": "done",
    "detail": "60 program images, 188 entry points: 1,858 blocks (15,040 instruction pairs). The level needed no new blocks beyond the intro.",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 7,
@@ -60,8 +60,8 @@
    "status": "done",
    "detail": "87.3 million translated blocks run both ways from boot into the intro: no difference in any register, flag, memory write or graphics packet",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 8,
@@ -69,8 +69,8 @@
    "status": "done",
    "detail": "Same route and time: speed roughly doubled in every phase. Intro 27-39% to 56-68% of real speed, gameplay 35-41% to 62%",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 9,
@@ -78,8 +78,8 @@
    "status": "done",
    "detail": "Commit and exact flags inline in the translated code, checked through gameplay: gameplay 62% to 65% of real speed. Translated VU1 code is now 41% of the game thread, about 14 ns per instruction pair (46 ns interpreted)",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 10,
@@ -87,8 +87,8 @@
    "status": "done",
    "detail": "Every 16th block checked through frame 9,964 of gameplay (49.9 million checks): no difference, including the new inline commit and flag code",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 11,
@@ -96,8 +96,8 @@
    "status": "done",
    "detail": "Fast path for the event check (runs twice per dispatched function) and no environment lookup per VU1 constant upload: gameplay 65% to 69-70%",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 12,
@@ -105,8 +105,8 @@
    "status": "done",
    "detail": "A new counter showed 11-14 million scheduler dispatches a second, almost all four addresses of RenderWare's frame-flush wait loop. Each charges only 8 emulated cycles, so waiting itself ran slower than real time",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 13,
@@ -114,8 +114,8 @@
    "status": "done",
    "detail": "Generic hook (game override names the loop and a 'still waiting' test); dispatches fell from 11-14 million to about 150 thousand a second. Gameplay 69% to 89%, intro up to 102%, later scenes up to 120%",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 14,
@@ -123,8 +123,8 @@
    "status": "done",
    "detail": "Vblanks held to real time; the schedule restarts from the present when more than 6 frames (100 ms) behind, so short hiccups are made up but long slow stretches never turn into fast-forward",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 15,
@@ -132,8 +132,8 @@
    "status": "done",
    "detail": "RenderWare's wait loop also spins inside its own translated function; the skip now applies at that loop's backward branch as well",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 16,
@@ -141,8 +141,8 @@
    "status": "done",
    "detail": "Add/subtract/multiply/multiply-add with flags and sticky bits on four lanes in one go, exact fallback for special values; stores commit inline. Checked: 51.5 million blocks, no difference. Gameplay 61-84% to 76-87% of real speed",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 17,
@@ -150,8 +150,8 @@
    "status": "done",
    "detail": "play_manhunt.command runs recomp/play/ps2EntryRunner, refreshed only with checked builds, so test runs and rebuilds no longer disturb a game you are playing",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 18,
@@ -159,8 +159,8 @@
    "status": "done",
    "detail": "Flag results are applied when read or at block end instead of every cycle; rare exact paths moved out of line (a 30-pair block was ~24,600 machine instructions). Checked: 50.3 million blocks, no difference. Gameplay 79-102% of real speed",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 19,
@@ -168,17 +168,26 @@
    "status": "done",
    "detail": "Main repo (tools, notes, data, engine patch) and the engine's own branch manhunt-recomp; game content stays out",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   },
   {
    "order": 20,
-   "step": "Next: what remains in heavy scenes",
-   "status": "running",
-   "detail": "Profile again: translated VU1 code, the I/O processor interpreter, VIF processing",
+   "step": "Zero results in the vector path",
+   "status": "done",
+   "detail": "Lanes that come out exactly zero (very common: matrices with zero entries) were sending whole instructions to the slow exact path, about 13% of the game thread; now decided in the vector path when the result is certainly exactly zero. Checked: 59.8 million blocks. Gameplay 81-94% of real speed",
    "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized, wait loops no longer burn time and flags are applied lazily; gameplay runs at 79-102% of real speed on the test route.",
-   "updated": "2026-11-24T20:49:00+01:00"
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
+  },
+  {
+   "order": 21,
+   "step": "Next: heavy intro scenes and the I/O processor",
+   "status": "to do",
+   "detail": "Heaviest stretches still at 76-78% of real speed; I/O processor interpreter about 9% of the game thread",
+   "task": "Speed: get Manhunt to full speed",
+   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
+   "updated": "2026-11-24T21:03:00+01:00"
   }
  ],
  "meta": [
@@ -194,7 +203,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-24T19:49:35Z"
+   "value": "2026-11-24T20:03:38Z"
   }
  ]
 }

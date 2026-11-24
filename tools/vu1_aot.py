@@ -569,7 +569,8 @@ def emit_upper(e, p):
               'madd': 'A::madd4(a4, x4, y4)', 'msub': 'A::msub4(a4, x4, y4)'}[form]
         e(f'const A::F4 r4 = {r4};', 4)
         e('uint32_t mac4 = 0u, status4 = 0u, sticky4 = 0u;', 4)
-        cond = f'A::flags4<{hx(dest)}>(r4, mac4, status4)'
+        zero_rule = 1 if form in ('add', 'sub') else 2
+        cond = f'A::flags4<{hx(dest)}, {zero_rule}>(r4, x4, y4, mac4, status4)'
         if product_sum:
             cond += f' && A::sticky4<{hx(dest)}>(x4, y4, sticky4)'
         e(f'if ({cond})', 4)

@@ -64,7 +64,7 @@
    "step": 11,
    "stage": "First boot",
    "status": "done",
-   "detail": "Run 169: 11 IOP modules loaded, drawing frames, reaches the main menu (drawn by the game), sound driver starts and loads its banks, picture on screen"
+   "detail": "Run 171: 11 IOP modules loaded, drawing frames, reaches the main menu (drawn by the game), sound driver starts and loads its banks, picture on screen"
   },
   {
    "step": 12,
@@ -104,7 +104,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-24T19:49:35Z"
+   "value": "2026-11-24T20:03:38Z"
   }
  ]
 }
