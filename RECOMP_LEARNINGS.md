@@ -312,7 +312,18 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   `recomp/play/`, and a double-clickable `play_manhunt.command` that runs it.
 - Leave checker runs out of speed statistics (they run every checked block twice).
 
-## 13. In progress / open
+## 13. Keeping the record in git
+
+- Main repo (this folder, branch `main`): tools, notes, configs, dashboard data,
+  profiles, and `patches/ps2recomp-manhunt.patch`.
+- Engine: commit on a branch inside the PS2Recomp checkout (`manhunt-recomp`).
+  Upstream's `.gitignore` already ignores `src/runner` (generated game code), so
+  hand-written overrides there need `git add -f`; mark the generated
+  `register_functions.cpp` `--skip-worktree`; exclude `src/lib/vu/aot/` in
+  `.git/info/exclude`. A clean checkout still builds (empty VU1 block table fallback).
+- Never commit the disc image or anything generated from it.
+
+## 14. In progress / open
 
 - Remaining cost in gameplay (2026-11-24, 76–87% of real speed): VU1 ~53% of the game
   thread, game code ~13%, I/O processor interpreter ~8%. Next: VU1 flags/commit
