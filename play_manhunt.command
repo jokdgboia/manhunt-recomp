@@ -11,8 +11,20 @@
 # It runs recomp/play/ps2EntryRunner: a copy of the last build Claude verified,
 # which later rebuilds don't touch (a running game can crash if its program
 # file is rebuilt underneath it). Claude updates that copy after each check.
+#
+# Each session's output is saved in recomp/sessions/ (the five newest are kept).
+# If something goes wrong, note roughly when: the log shows what the game was
+# doing then (a freeze leaves "[stall]" lines).
 ROOT=$(cd "$(dirname "$0")" && pwd)
 RUNNER="$ROOT/recomp/play/ps2EntryRunner"
 [ -x "$RUNNER" ] || RUNNER="$ROOT/PS2Recomp/out/build/ps2xRuntime/ps2EntryRunner"
 cd "$ROOT/recomp/game" || exit 1
-exec "$RUNNER" "$ROOT/recomp/game/SLUS_208.27" "$ROOT/Manhunt.iso"
+
+LOGS="$ROOT/recomp/sessions"
+mkdir -p "$LOGS"
+ls -1t "$LOGS"/play_*.log 2>/dev/null | tail -n +5 | while read -r old; do rm -f "$old"; done
+LOG="$LOGS/play_$(date +%Y%m%d_%H%M%S).log"
+echo "Build: $(cat "$ROOT/recomp/play/BUILD.txt" 2>/dev/null || echo unknown)"
+echo "Recording this session to $LOG"
+# script (part of macOS) records the output while the game still sees a terminal.
+exec /usr/bin/script -q "$LOG" "$RUNNER" "$ROOT/recomp/game/SLUS_208.27" "$ROOT/Manhunt.iso"

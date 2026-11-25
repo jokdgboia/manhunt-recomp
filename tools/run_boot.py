@@ -11,6 +11,7 @@ writes recomp/bootN.log (next free N) unless LOG is given. Caps the log at
 200 MB. Prints how the run ended and the log path.
 """
 import os
+import shutil
 import re
 import select
 import signal
@@ -39,7 +40,22 @@ def main():
         raise SystemExit(__doc__)
     seconds = float(args[0])
     log_path = os.path.abspath(args[1]) if len(args) == 2 else next_log()
-    env = dict(os.environ, PS2X_SKIP_MOVIES='1') if skip_movies else None
+    env = dict(os.environ)
+    if skip_movies:
+        env['PS2X_SKIP_MOVIES'] = '1'
+    # Test runs save to their own memory card (recomp/testcard), first made as a
+    # copy of the player's, so they never overwrite the player's progress.
+    if 'PS2X_MC_ROOT' not in env:
+        card = os.path.join(ROOT, 'recomp', 'testcard')
+        if not os.path.isdir(card):
+            os.makedirs(card)
+            for slot in ('mc0', 'mc1'):
+                source = os.path.join(GAME, slot)
+                if os.path.isdir(source):
+                    shutil.copytree(source, os.path.join(card, slot))
+                else:
+                    os.makedirs(os.path.join(card, slot))
+        env['PS2X_MC_ROOT'] = os.path.join(card, 'mc0')
 
     # With the display asleep macOS reports no screen and the window cannot
     # open, so wake it first (macOS's own caffeinate), then keep it awake

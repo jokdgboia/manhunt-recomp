@@ -369,6 +369,22 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   play copy: `cp -c` (APFS clone, no extra disk space) of the last *checked* build into
   `recomp/play/`, and a double-clickable `play_manhunt.command` that runs it.
 - Leave checker runs out of speed statistics (they run every checked block twice).
+- **Test runs must not touch the player's memory card.** Every scripted boot starts a new
+  game and the game autosaves, so it could overwrite the player's progress. `run_boot.py`
+  points `PS2X_MC_ROOT` at `recomp/testcard/mc0` (made once as a copy of the player's).
+- **Record the player's sessions:** the launcher runs the game under `script -q LOG`
+  (part of macOS: keeps a terminal for the game, so output stays line-buffered) into
+  `recomp/sessions/`, keeps the five newest, and prints which engine commit the play copy
+  is (`recomp/play/BUILD.txt`, written by `tools/update_play_copy.sh`). A stall watchdog
+  prints `[stall]` with the emulated CPU's PC when no game frame has run for a second.
+  Keep per-frame log lines out (they made logs ~15 MB/hour; now ~5).
+- **Save states vs. memory card snapshots.** A recompiled game keeps most of its state
+  in guest memory and thread contexts (this scheduler unwinds to its dispatcher on every
+  thread switch), but a real save state also needs the host-side state of every
+  subsystem: pending host callbacks in the scheduler, the IOP emulator and its modules,
+  sound, open disc files, the GS. That is a project of its own. Cheap stand-in that
+  works today: copies of the memory card at the game's own save points
+  (`tools/card.sh save/load/test`).
 
 ## 13. Keeping the record in git
 
