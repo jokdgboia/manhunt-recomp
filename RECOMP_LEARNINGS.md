@@ -112,6 +112,13 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   retries `sceSifBindRpc` forever. A stand-in server that reports "driver 1.9.2, no
   devices" fixes it.
 - **Heap:** `SetupHeap(-1)` means "up to the main thread's stack".
+- **DMA source chains have no tag limit on hardware.** Upstream's chain walker stopped
+  at 4,096 tags; Manhunt sends a whole frame as one VIF1 chain (about 8,000 tags,
+  3.6 MB, in heavy scenes), so the rest of the frame was dropped silently. Symptoms:
+  in-engine cutscenes black; VU1 batches after the cut run with the *wrong microcode*
+  (RenderWare skips an upload when its "resident code" tracker says it is already there)
+  and loop until the cycle budget → multi-second freezes. Now capped at 1M tags / 64 MB
+  only against broken chains; `PS2X_DMASTATS=1` prints each new largest chain.
 - **VU1 interpreter:** the cycle-accurate model is right but slow. "Fast mode" (commit
   VF/VI/ACC results at once) is exact, because the VU stalls on every read of a pending
   result. Flags, Q, P, stores and XGKICK keep their delayed pipelines.
@@ -131,6 +138,8 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | White sheet / missing textures | the game's texture cache or VRAM allocator starving (RenderWare raster locks) |
 | Game runs at a fraction of real time but GS thread idle | VU1 interpreter / EE scheduler; profile (section 6) |
 | Clock-dependent logic too slow/fast | COP0 perf counter, spinning-thread time charging |
+| Cutscene/effect black, or freezes of seconds with `[vu1budget]` hits (`PS2X_VU1STATS=1`) | DMA chain cut short (`[dma] chain cut` in the log; section 3), or the wrong VU1 program resident: log uploads/calls with `PS2X_VU1PROGLOG=start:secs` |
+| Black band on one side of a *screenshot* only | the game displays 512 of the 640-wide buffer; the window stretches it, so check the window before chasing it |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -151,13 +160,19 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   Tile them with `sips` + a small Python script for side-by-side review.
 - **Memory:** `PS2X_PEEK="secs:addr,…"`, `PS2X_FINDWORD="secs:word,…"`,
   `PS2X_WRITEWATCH=addr,secs` (reports the guest PC of writes), `PS2X_RAMDUMP`.
+  Recipe that found the "wrong microcode" bug: FINDWORD the address of a code packet →
+  a global holding it → WRITEWATCH that global → the function that decides uploads.
 - **GS:** `PS2X_PROBE=x,y,secs` (which primitives cover a pixel and their state),
   `PS2X_TEXDUMP=psm,secs` (BMPs of textures as sampled), `PS2X_TBPTRACE`,
   `PS2X_UPLOADPROBE=lo,hi`, `PS2X_GIFSTATS`, `PS2X_PATH3TRACE`, `PS2X_GS_ASYNC=0`,
   `PS2X_ASPECT=raw` (no 4:3 correction).
 - **VU1:** `PS2X_VU1STATS` (pairs/cycles/stall%/budget hits every 2 s), `PS2X_VU1OPSTATS`
   (opcode histogram), `PS2X_VU1TRACE=secs`, `PS2X_DUMPXGKICK=secs`, `PS2X_DUMPPRIM=hexprim`,
-  `PS2X_MPGSTATS` (distinct microcode uploads), `PS2X_VU1_EXACT=1` (slow exact model).
+  `PS2X_MPGSTATS` (distinct microcode uploads), `PS2X_VU1_EXACT=1` (slow exact model),
+  `PS2X_VU1PROGLOG=start:secs` (every MPG upload / MSCAL / DMA kick with the code word
+  at the start address: shows which program a batch really ran), `PS2X_VIFHIST`,
+  `PS2X_VU1TRACE_ITOP=n` (trace only programs started with that ITOP).
+- **DMA:** `PS2X_DMASTATS=1` (largest source chain so far: tags, bytes).
 - **IOP/EE:** `PS2X_RPC_TRACE=sid,…`, `PS2X_DEBUGPRINT=addr` (route the game's stripped
   debug print to the log), `PS2X_CALLPROFILE`.
 - Disassembly helpers: `tools/dis.py ADDR` (annotated, from the generated C++ comments),
@@ -198,6 +213,10 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   starved it. Fix (game override): give the effects target (512×448×32, raster
   `0x9bdb68`) a fake lock entry on a private allocation and point it at VRAM directly.
 - Video mode 76 = 512×448×32 interlaced, reserving FBP 0–111.
+- RenderWare's VU1 "uploaded code" tracker is the global at gp-0x5224 (`0x548a4c`):
+  each pipeline compares it with its code packet (a `RET` chain of `MPG`s) and adds a
+  `CALL` tag only when different. A dropped part of a chain therefore leaves every
+  later batch running someone else's microcode.
 - Gameplay starts around vsync 4500–4700 when menus are auto-pressed; the intro
   length varies between runs, so compare at fixed vsyncs.
 
@@ -341,5 +360,6 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   speed): translated VU1 code ~36% of the game thread, I/O processor interpreter ~9%,
   idle (pacing) ~14% in light scenes. Next: VU1 on its own thread or leaner per-pair
   bookkeeping, the IOP.
-- VU1 "budget hit" loops during level loading (degenerate batches) slow loading.
+- VU1 "budget hit" loops: the ones in cutscenes were the DMA chain cut (fixed
+  2026-11-25); none left on the test route. Recheck level loading.
 - VU0 macro VDIV/VSQRT/VRSQRT (section 3).

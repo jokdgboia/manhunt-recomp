@@ -953,14 +953,6 @@
    "last_vsync": 6234
   },
   {
-   "run": "boot_ww1",
-   "at": "2026-11-24T11:39:05Z",
-   "speed_pct": 43.6,
-   "phase": "level",
-   "drawn": false,
-   "last_vsync": 4909
-  },
-  {
    "run": "boot_sqrt1",
    "at": "2026-11-24T11:46:25Z",
    "speed_pct": 40.7,
@@ -1183,6 +1175,150 @@
    "phase": "level",
    "drawn": true,
    "last_vsync": 11465
+  },
+  {
+   "run": "boot_movie1",
+   "at": "2026-11-24T22:08:09Z",
+   "speed_pct": 85.9,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 9986
+  },
+  {
+   "run": "boot_movie2",
+   "at": "2026-11-24T22:11:29Z",
+   "speed_pct": 102.5,
+   "phase": "boot and menus",
+   "drawn": false,
+   "last_vsync": 8859
+  },
+  {
+   "run": "boot_movie3",
+   "at": "2026-11-24T22:14:39Z",
+   "speed_pct": 64.8,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 9319
+  },
+  {
+   "run": "boot_slow1",
+   "at": "2026-11-24T22:18:05Z",
+   "speed_pct": 70.4,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8591
+  },
+  {
+   "run": "boot_slow2",
+   "at": "2026-11-24T22:26:24Z",
+   "speed_pct": 90.1,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8525
+  },
+  {
+   "run": "boot_slow3",
+   "at": "2026-11-24T22:32:19Z",
+   "speed_pct": 88.7,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8507
+  },
+  {
+   "run": "boot_slow4",
+   "at": "2026-11-24T22:41:01Z",
+   "speed_pct": 91.7,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8549
+  },
+  {
+   "run": "boot_trace1",
+   "at": "2026-11-24T22:47:56Z",
+   "speed_pct": 63.2,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8041
+  },
+  {
+   "run": "boot_prog1",
+   "at": "2026-11-24T22:55:03Z",
+   "speed_pct": 100.8,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8329
+  },
+  {
+   "run": "boot_prog2",
+   "at": "2026-11-24T22:58:02Z",
+   "speed_pct": 83.1,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8543
+  },
+  {
+   "run": "boot_slow5",
+   "at": "2026-11-24T23:04:12Z",
+   "speed_pct": 88.0,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8378
+  },
+  {
+   "run": "boot_prog3",
+   "at": "2026-11-24T23:13:14Z",
+   "speed_pct": 67.8,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 5627
+  },
+  {
+   "run": "boot_prog4",
+   "at": "2026-11-24T23:22:27Z",
+   "speed_pct": 88.8,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8509
+  },
+  {
+   "run": "boot_find1",
+   "at": "2026-11-24T23:27:56Z",
+   "speed_pct": 103.3,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8365
+  },
+  {
+   "run": "boot_ww1",
+   "at": "2026-11-24T23:32:20Z",
+   "speed_pct": 103.6,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8371
+  },
+  {
+   "run": "boot_cut1",
+   "at": "2026-11-24T23:39:59Z",
+   "speed_pct": 90.8,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8539
+  },
+  {
+   "run": "boot_fix1",
+   "at": "2026-11-24T23:46:30Z",
+   "speed_pct": 88.0,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8529
+  },
+  {
+   "run": "boot_chain1",
+   "at": "2026-11-24T23:58:16Z",
+   "speed_pct": 102.2,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 11284
   }
  ],
  "meta": [
@@ -1198,7 +1334,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-24T20:03:38Z"
+   "value": "2026-11-25T00:03:26Z"
   }
  ]
 }

@@ -2,192 +2,66 @@
  "rows": [
   {
    "order": 1,
-   "step": "Profile gameplay to find the bottleneck",
+   "step": "Find what runs during a freeze",
    "status": "done",
-   "detail": "VU1 interpreter 67% of the game thread, EE scheduler 10%; the drawing thread is only 23% busy",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
+   "detail": "Camcorder-effect batches ran with RenderWare's main VU1 program loaded instead of the effect's own, looped until the 65,536-cycle safety limit, and were abandoned: every batch, every frame",
+   "task": "Fix the freezes and black cutscenes, then speed",
+   "why": "The user saw multi-second freezes with camera shake and in-engine cutscenes staying black. Both came from frames being cut short before they reached the VU1.",
+   "updated": "2026-11-25T01:05:00+01:00"
   },
   {
    "order": 2,
-   "step": "Capture mode in the runner",
+   "step": "Find why the effect program was not loaded",
    "status": "done",
-   "detail": "Saves each distinct VU1 program image (16 KB) and the addresses programs start at",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
+   "detail": "RenderWare uploads a program only when its tracker (RAM 0x548a4c) says another one is loaded. The upload was in the part of the frame that never got sent",
+   "task": "Fix the freezes and black cutscenes, then speed",
+   "why": "The user saw multi-second freezes with camera shake and in-engine cutscenes staying black. Both came from frames being cut short before they reached the VU1.",
+   "updated": "2026-11-25T01:05:00+01:00"
   },
   {
    "order": 3,
-   "step": "Translator (tools/vu1_aot.py)",
+   "step": "Find why part of the frame was not sent",
    "status": "done",
-   "detail": "Decodes VU1 code exactly like the interpreter and writes C++ for every reachable block",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
+   "detail": "The DMA chain reader stopped after 4,096 tags; heavy frames have about 8,000 (3.6 MB). Real hardware has no such limit",
+   "task": "Fix the freezes and black cutscenes, then speed",
+   "why": "The user saw multi-second freezes with camera shake and in-engine cutscenes staying black. Both came from frames being cut short before they reached the VU1.",
+   "updated": "2026-11-25T01:05:00+01:00"
   },
   {
    "order": 4,
-   "step": "Hook translated blocks into the runtime",
+   "step": "Fix and verify",
    "status": "done",
-   "detail": "Blocks are matched by address and a hash of their code; anything else falls back to the interpreter",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
+   "detail": "Limit raised to 1M tags / 64 MB (only against broken chains). Camcorder cutscene now drawn (REC overlay, scanlines), zero VU1 safety-limit hits on the whole test route, speed unchanged (83.3% before, 84.2% after over 230 s)",
+   "task": "Fix the freezes and black cutscenes, then speed",
+   "why": "The user saw multi-second freezes with camera shake and in-engine cutscenes staying black. Both came from frames being cut short before they reached the VU1.",
+   "updated": "2026-11-25T01:05:00+01:00"
   },
   {
    "order": 5,
-   "step": "Block checker",
-   "status": "done",
-   "detail": "Runs a block both ways from the same state and compares registers, flags, memory writes and graphics packets",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
+   "step": "Translate VU1 programs that only now run",
+   "status": "in progress",
+   "detail": "The effect programs used to fail; capture them so they run as translated code instead of the interpreter",
+   "task": "Fix the freezes and black cutscenes, then speed",
+   "why": "The user saw multi-second freezes with camera shake and in-engine cutscenes staying black. Both came from frames being cut short before they reached the VU1.",
+   "updated": "2026-11-25T01:05:00+01:00"
   },
   {
    "order": 6,
-   "step": "Capture run through the intro and level",
-   "status": "done",
-   "detail": "60 program images, 188 entry points: 1,858 blocks (15,040 instruction pairs). The level needed no new blocks beyond the intro.",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
+   "step": "Look for other freezes in gameplay",
+   "status": "pending",
+   "detail": "",
+   "task": "Fix the freezes and black cutscenes, then speed",
+   "why": "The user saw multi-second freezes with camera shake and in-engine cutscenes staying black. Both came from frames being cut short before they reached the VU1.",
+   "updated": "2026-11-25T01:05:00+01:00"
   },
   {
    "order": 7,
-   "step": "Check run: translated vs interpreter in real gameplay",
-   "status": "done",
-   "detail": "87.3 million translated blocks run both ways from boot into the intro: no difference in any register, flag, memory write or graphics packet",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 8,
-   "step": "Speed run",
-   "status": "done",
-   "detail": "Same route and time: speed roughly doubled in every phase. Intro 27-39% to 56-68% of real speed, gameplay 35-41% to 62%",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 9,
-   "step": "Trim per-cycle bookkeeping (flags, commits)",
-   "status": "done",
-   "detail": "Commit and exact flags inline in the translated code, checked through gameplay: gameplay 62% to 65% of real speed. Translated VU1 code is now 41% of the game thread, about 14 ns per instruction pair (46 ns interpreted)",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 10,
-   "step": "Check run through gameplay (every 16th block)",
-   "status": "done",
-   "detail": "Every 16th block checked through frame 9,964 of gameplay (49.9 million checks): no difference, including the new inline commit and flag code",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 11,
-   "step": "Cheaper CPU scheduler checkpoints",
-   "status": "done",
-   "detail": "Fast path for the event check (runs twice per dispatched function) and no environment lookup per VU1 constant upload: gameplay 65% to 69-70%",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 12,
-   "step": "Find what the remaining dispatches are",
-   "status": "done",
-   "detail": "A new counter showed 11-14 million scheduler dispatches a second, almost all four addresses of RenderWare's frame-flush wait loop. Each charges only 8 emulated cycles, so waiting itself ran slower than real time",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 13,
-   "step": "Let the clock skip ahead in idle wait loops",
-   "status": "done",
-   "detail": "Generic hook (game override names the loop and a 'still waiting' test); dispatches fell from 11-14 million to about 150 thousand a second. Gameplay 69% to 89%, intro up to 102%, later scenes up to 120%",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 14,
-   "step": "Pace vblanks without a catch-up debt",
-   "status": "done",
-   "detail": "Vblanks held to real time; the schedule restarts from the present when more than 6 frames (100 ms) behind, so short hiccups are made up but long slow stretches never turn into fast-forward",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 15,
-   "step": "Idle skip inside generated code too",
-   "status": "done",
-   "detail": "RenderWare's wait loop also spins inside its own translated function; the skip now applies at that loop's backward branch as well",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 16,
-   "step": "Four lanes at once for VU1 math (NEON)",
-   "status": "done",
-   "detail": "Add/subtract/multiply/multiply-add with flags and sticky bits on four lanes in one go, exact fallback for special values; stores commit inline. Checked: 51.5 million blocks, no difference. Gameplay 61-84% to 76-87% of real speed",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 17,
-   "step": "Separate play copy",
-   "status": "done",
-   "detail": "play_manhunt.command runs recomp/play/ps2EntryRunner, refreshed only with checked builds, so test runs and rebuilds no longer disturb a game you are playing",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 18,
-   "step": "Lazy VU1 flags, compact hot code",
-   "status": "done",
-   "detail": "Flag results are applied when read or at block end instead of every cycle; rare exact paths moved out of line (a 30-pair block was ~24,600 machine instructions). Checked: 50.3 million blocks, no difference. Gameplay 79-102% of real speed",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 19,
-   "step": "Git record of the process",
-   "status": "done",
-   "detail": "Main repo (tools, notes, data, engine patch) and the engine's own branch manhunt-recomp; game content stays out",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 20,
-   "step": "Zero results in the vector path",
-   "status": "done",
-   "detail": "Lanes that come out exactly zero (very common: matrices with zero entries) were sending whole instructions to the slow exact path, about 13% of the game thread; now decided in the vector path when the result is certainly exactly zero. Checked: 59.8 million blocks. Gameplay 81-94% of real speed",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
-  },
-  {
-   "order": 21,
-   "step": "Next: heavy intro scenes and the I/O processor",
-   "status": "to do",
-   "detail": "Heaviest stretches still at 76-78% of real speed; I/O processor interpreter about 9% of the game thread",
-   "task": "Speed: get Manhunt to full speed",
-   "why": "VU1 is translated ahead of time and vectorized; gameplay runs at 81-94% of real speed on the test route, heavy intro scenes at 76-78%.",
-   "updated": "2026-11-24T21:03:00+01:00"
+   "step": "Session log for the player's runs, then save states",
+   "status": "pending",
+   "detail": "So a bug the player hits can be replayed from a snapshot instead of from boot",
+   "task": "Fix the freezes and black cutscenes, then speed",
+   "why": "The user saw multi-second freezes with camera shake and in-engine cutscenes staying black. Both came from frames being cut short before they reached the VU1.",
+   "updated": "2026-11-25T01:05:00+01:00"
   }
  ],
  "meta": [
@@ -203,7 +77,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-24T20:03:38Z"
+   "value": "2026-11-25T00:03:26Z"
   }
  ]
 }
