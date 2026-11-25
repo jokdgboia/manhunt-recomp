@@ -369,14 +369,6 @@
    "last_vsync": 2321
   },
   {
-   "run": "boot_prof3",
-   "at": "2026-11-23T22:31:17Z",
-   "speed_pct": 109.6,
-   "phase": "boot and menus",
-   "drawn": false,
-   "last_vsync": 2200
-  },
-  {
    "run": "boot_diff1",
    "at": "2026-11-23T22:39:29Z",
    "speed_pct": 126.5,
@@ -1407,6 +1399,62 @@
    "phase": "level",
    "drawn": true,
    "last_vsync": 8735
+  },
+  {
+   "run": "boot_card1",
+   "at": "2026-11-25T01:30:26Z",
+   "speed_pct": 108.3,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 5399
+  },
+  {
+   "run": "boot_quiet1",
+   "at": "2026-11-25T01:39:49Z",
+   "speed_pct": 108.5,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 9777
+  },
+  {
+   "run": "boot_skip1",
+   "at": "2026-11-25T07:17:42Z",
+   "speed_pct": 109.4,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 6347
+  },
+  {
+   "run": "boot_prof3",
+   "at": "2026-11-25T07:20:07Z",
+   "speed_pct": 99.7,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 5963
+  },
+  {
+   "run": "boot_skip2",
+   "at": "2026-11-25T07:27:32Z",
+   "speed_pct": 92.4,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 6167
+  },
+  {
+   "run": "boot_mk_old",
+   "at": "2026-11-25T07:34:08Z",
+   "speed_pct": 103.6,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 10487
+  },
+  {
+   "run": "boot_mk_new",
+   "at": "2026-11-25T07:37:11Z",
+   "speed_pct": 100.4,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 10175
   }
  ],
  "meta": [
@@ -1422,7 +1470,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T01:23:09Z"
+   "value": "2026-11-25T07:40:54Z"
   }
  ]
 }

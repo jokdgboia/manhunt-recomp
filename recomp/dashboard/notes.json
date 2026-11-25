@@ -3,7 +3,7 @@
  "current": {
   "task": "Fix the freezes and black cutscenes, then speed",
   "why": "The user saw multi-second freezes, black in-engine cutscenes and lag. The freezes and black screens came from frames cut short before the VU1; the lag in heavy scenes from the software renderer drawing small triangles one at a time.",
-  "updated": "2026-11-25T02:30:00+01:00",
+  "updated": "2026-11-25T08:45:00+01:00",
   "steps": [
    {
     "step": "Find what runs during a freeze",
@@ -51,14 +51,29 @@
     "detail": "Same route: intro scenes 64-81% of real speed before, 100% now; gameplay 86-108% before, 100% now (100% is the cap: the game runs in real time)"
    },
    {
-    "step": "Look for other freezes in gameplay",
-    "status": "pending",
-    "detail": ""
+    "step": "Session logs and stall watchdog",
+    "status": "done",
+    "detail": "The launcher records every play session to recomp/sessions/ (five newest kept) and shows which build is playing; the game prints [stall] lines with the emulated CPU position whenever no frame runs for a second"
    },
    {
-    "step": "Session log for the player's runs, then save states",
-    "status": "pending",
-    "detail": "So a bug the player hits can be replayed from a snapshot instead of from boot"
+    "step": "Keep test runs off the player's saves",
+    "status": "done",
+    "detail": "Test runs autosave too: they now use their own memory card (recomp/testcard). The player's card was not touched since 02:19 and is also kept as a snapshot"
+   },
+   {
+    "step": "Save snapshots",
+    "status": "done",
+    "detail": "tools/card.sh save/load/test keeps copies of the memory card at the game's save points. Full save states (any moment) need every subsystem serialized: a project of its own"
+   },
+   {
+    "step": "Garbled text after skipping a movie",
+    "status": "done",
+    "detail": "No longer happens: skipping the intro movie with Cross goes straight to the level with clean subtitles (likely the same cut-short frames)"
+   },
+   {
+    "step": "Look for other freezes in gameplay",
+    "status": "in progress",
+    "detail": "No stalls on the test routes; level loading after a skipped movie still runs at 70-90% for ~10 s"
    }
   ],
   "previous": {
@@ -292,6 +307,12 @@
    "area": "Speed",
    "change": "Renderer draws batches of small triangles on all cores; CPU and renderer threads get top priority",
    "effect": "Intro scenes 64-81% to 100% of real speed, gameplay 86-108% to 100% on the test route. Output checked byte-for-byte against serial drawing (160,000 batches)"
+  },
+  {
+   "when": "2026-11-25T02:40:00+01:00",
+   "area": "Tools",
+   "change": "Session logs, stall watchdog, separate test memory card, memory card snapshots",
+   "effect": "Player's sessions are recorded for debugging; test runs can no longer overwrite the player's saves"
   }
  ]
 }

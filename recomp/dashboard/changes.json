@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-25T02:40:00+01:00",
+   "area": "Tools",
+   "change": "Session logs, stall watchdog, separate test memory card, memory card snapshots",
+   "effect": "Player's sessions are recorded for debugging; test runs can no longer overwrite the player's saves"
+  },
+  {
    "when": "2026-11-25T02:20:00+01:00",
    "area": "Speed",
    "change": "Renderer draws batches of small triangles on all cores; CPU and renderer threads get top priority",
@@ -134,7 +140,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T01:23:09Z"
+   "value": "2026-11-25T07:40:54Z"
   }
  ]
 }

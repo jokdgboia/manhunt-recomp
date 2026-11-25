@@ -64,7 +64,7 @@
    "step": 11,
    "stage": "First boot",
    "status": "done",
-   "detail": "Run 199: 11 IOP modules loaded, drawing frames, reaches the main menu (drawn by the game), sound driver starts and loads its banks, intro movie visible"
+   "detail": "Run 203: 11 IOP modules loaded, drawing frames, reaches the main menu (drawn by the game), sound driver starts and loads its banks, intro movie visible"
   },
   {
    "step": 12,
@@ -88,7 +88,7 @@
    "step": 15,
    "stage": "Run at full speed",
    "status": "running",
-   "detail": "In the level the game runs at about 48% of real PS2 speed. Drawing now runs on its own thread; the vector unit (VU1) emulation is the main cost and is being optimised (cycle-exact, so results stay identical)"
+   "detail": "In the level the game runs at about 86% of real PS2 speed. Drawing now runs on its own thread; the vector unit (VU1) emulation is the main cost and is being optimised (cycle-exact, so results stay identical)"
   }
  ],
  "meta": [
@@ -104,7 +104,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T01:23:09Z"
+   "value": "2026-11-25T07:40:54Z"
   }
  ]
 }

@@ -215,6 +215,12 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   user-interactive QoS preempted the default-QoS game thread, so parallel drawing made
   CPU-bound gameplay *slower* (104% → 88%). Run the emulated CPU and the GS worker at
   user-interactive (`pthread_set_qos_class_self_np`) and helpers at user-initiated.
+- **Let the CPU's GS sync wait for packets, not for deferred drawing.** Tried: `sync()`
+  queues a flush marker so a waiting CPU also waits for the queued triangles to be
+  drawn (and presentation stops flushing from the UI thread). Measured worse (78–98%
+  instead of 100% in the camcorder scene): the CPU loses its overlap with drawing.
+  What needs drawn pixels flushes anyway (FINISH, VRAM read-back, transfers, the
+  presentation snapshot), so the plain packet-level sync is correct and faster.
 - **`sample` slows the game** (more with more threads): don't read speed from the
   seconds a profile was being taken.
 - Compare runs at the same **game frame** (vsync), not wall time: a faster build is
