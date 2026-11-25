@@ -127,6 +127,26 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   (the game still wrote them). List by host creation time (`st_birthtimespec`; `cp -p`
   keeps it close) and skip host dot-files such as `.DS_Store`, which would shift the
   indices. The `[MC]` log now prints opened paths and the listing order.
+- **The IOP clock must not run ahead of the EE clock.** RPC bursts (the synchronous-RPC
+  wait, up to 10 ms of IOP time, and a 0.5 ms catch-up after each call) advanced IOP time
+  without advancing EE time, and every EE step then ran the IOP by its full share again.
+  With many sound and disc requests in gameplay, IOP time drifted ~10% ahead of real
+  time: the SPU2 made ~53,000 samples per real second for a 48 kHz output, the surplus
+  was thrown away (garbled sound), and IOP timers ran fast too. Now an EE step only
+  brings the IOP up to the EE clock (EE cycles / 8); bursts run ahead and are paid back;
+  leads over 50 ms (boot-time module loads) are forgiven. `[perf] iopahead=` shows it.
+- **GS pixel and texel rules.** The GS samples a pixel at its integer corner (top-left
+  fill rule), and addresses texels half a texel back, (u - 0.5), for nearest as well
+  as bilinear (nearest = floor(u - 0.5)). Upstream sampled pixel centres and used
+  floor(u) for nearest. Most drawing looks the same either way; render-to-texture
+  chains do not. Manhunt hides a light's glow behind walls by drawing a 16x16 box with
+  the depth test into the frame's alpha, averaging it 16->8->4->2->1 with bilinear reads
+  at exact texel corners, and reading the result with a nearest lookup at
+  (x + 1.0, y + 1.0). Only the GS rules line those up; with centre sampling every step
+  read the world next to the box (alpha 0x80), so glows flooded the screen through
+  buildings at ~18x. The game's own texture coordinates told the rules apart. Coverage
+  on integer points needs an exact top-left rule (edge functions in double are exact for
+  12.4 coordinates), or quads sharing a diagonal draw it twice. `PS2X_GS_PIXEL=center`.
 - **VU1 interpreter:** the cycle-accurate model is right but slow. "Fast mode" (commit
   VF/VI/ACC results at once) is exact, because the VU stalls on every read of a pending
   result. Flags, Q, P, stores and XGKICK keep their delayed pipelines.
@@ -149,6 +169,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Some scenes slow, game thread waiting in `gsAsyncSync`, GS worker ~100% busy | GS-bound: `PS2X_GSLOAD=1`, then parallelize (section 6) |
 | Cutscene/effect black, or freezes of seconds with `[vu1budget]` hits (`PS2X_VU1STATS=1`) | DMA chain cut short (`[dma] chain cut` in the log; section 3), or the wrong VU1 program resident: log uploads/calls with `PS2X_VU1PROGLOG=start:secs` |
 | Black band on one side of a *screenshot* only | the game displays 512 of the 640-wide buffer; the window stretches it, so check the window before chasing it |
+| Light glows/halos through walls, far too bright | GS pixel/texel rules (section 3); find the passes with `PS2X_PROBE=-1,0,secs,n` plus `PS2X_PROBE_ADD=1` / `PS2X_PROBE_SELF=1` / `PS2X_PROBE_ALPHA=0x48` |
+| Sound garbled or crackly although the game runs at ~100% | `[perf]`: `dropped>0` or `pitch` pinned at +5% means the SPU2 makes more than 48,000 samples/s (IOP clock ahead, section 3); `gaps` mean the game itself is slow there |
+| Frame drops or stutter at 100% speed | `[perf]`: `shown` < `gameframes`, high `getframe`/`loopmax`: the window waits for the renderer; pick frames up on their own thread (section 6) |
 | Saves exist on the card but the game's load menu shows the slots empty | `[MC] GetDir` order (`[MC]` lines list it): games expect creation order (section 3) |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
@@ -184,7 +207,14 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_VU1TRACE_ITOP=n` (trace only programs started with that ITOP).
 - **DMA:** `PS2X_DMASTATS=1` (largest source chain so far: tags, bytes).
 - **GS renderer:** `PS2X_GS_BATCH=0` (no batching), `PS2X_GS_BATCHCHECK=1` (byte-exact
-  batch checker), `PS2X_GSLOAD=1` (time per primitive kind; turns batching off).
+  batch checker), `PS2X_GSLOAD=1` (time per primitive kind; turns batching off),
+  `PS2X_GS_PIXEL=center` (old pixel-centre rules, for comparison).
+- **Window and sound:** `PS2X_PRESENTER=0` (pick frames up on the window thread),
+  `PS2X_VSYNC=0` (free-running 60 Hz window loop). Every run and player session prints a
+  `[perf]` line every 2 s: `speed`, `gameframes` (flips) vs `shown`, `vsyncs`/`skipped`
+  (picked up), `getframe` (avg/max ms per pick-up), `drew` (pick-ups that had to draw
+  queued primitives), sound `q`/`min` (queued ms), `gaps`, `silent`, `pitch` range,
+  `dropped`, and `iopahead`.
 - **IOP/EE:** `PS2X_RPC_TRACE=sid,…`, `PS2X_DEBUGPRINT=addr` (route the game's stripped
   debug print to the log), `PS2X_CALLPROFILE`.
 - Disassembly helpers: `tools/dis.py ADDR` (annotated, from the generated C++ comments),
@@ -234,6 +264,19 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   seconds a profile was being taken.
 - Compare runs at the same **game frame** (vsync), not wall time: a faster build is
   further into the game at the same second. `[run:tick]` lines carry host time `t=`.
+- **Smooth is not the same as 100%.** A run can hold 100% of real speed and still look
+  choppy. Count game flips against frames that reach the window (`[perf] gameframes`
+  vs `shown`). Here the window thread latched each frame itself: it took the
+  renderer's lock (held while a batch is drawn) and drew everything queued, including
+  the next frame for the other buffer. It fell to 40-90 Hz and lost frames. Fixes:
+  (1) draw queued primitives before presenting only if they write a displayed page;
+  (2) pick frames up on a presenter thread, so the window just uploads the newest one at
+  the display's rate. After that, every game frame reached the screen in gameplay.
+- **Sound: pull, don't push.** Filling the output from the window loop (1024-frame
+  blocks, missing samples zero-filled) turned every slowdown into crackle and every
+  window hiccup into a gap. Pull from the audio device's thread (raylib stream callback)
+  through an elastic buffer: ~50 ms target, rate steering up to +-5%, fade out/in on
+  underrun.
 
 ---
 
@@ -400,6 +443,9 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   sound, open disc files, the GS. That is a project of its own. Cheap stand-in that
   works today: copies of the memory card at the game's own save points
   (`tools/card.sh save/load/test`).
+- **Ask about the display.** A 120/144 Hz monitor shows a free-running 60 Hz loop with
+  judder; present on new frames in step with the display (vsync hint). 120 Hz shows a
+  30/60 fps game evenly; adaptive sync ("Variable" refresh) is best.
 - **Tell the player which key is which button.** Manhunt's save-point prompt is
   "Do you wish to Save? △ YES □ NO", not ✕/○; a player mashing X skips it, nothing is
   written, and it looks like saving is broken. Check the `[MC]` lines before debugging.
@@ -416,6 +462,11 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-11-25 evening: gameplay at 100% with every game frame shown and no dropped
+  sound; light glows fixed. Open: the intro camcorder cutscenes run at 81-96% (frames
+  lost, short faded sound gaps there); the opening reporter cutscene has no sound
+  (backlog); save states (backlog).
 
 - 2026-11-25: the test route (intro, then gameplay) runs at 100% of real speed from
   the intro on. Still to check: other levels, heavier fights. Next levers if needed:

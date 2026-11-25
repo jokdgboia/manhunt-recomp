@@ -220,10 +220,18 @@ def speed_status():
 
 
 def new_game_status():
-    """Menus through the autosave: the autosave file being written marks it done."""
-    name, _ = latest_boot_log()
-    text = read(p('recomp', name)) if name else ''
-    saved = 'Sync cmd=2 result=1' in text and 'Sync cmd=6 result=' in text
+    """Menus through the autosave: a save file written by one of the last 20 runs
+    marks it done. (Once the card holds an in-progress save, a new game only asks
+    to overwrite it and writes at the first save point, which short runs miss.)"""
+    logs = [f for f in os.listdir(p('recomp')) if re.fullmatch(r'boot[_a-z]*\d+\.log|play\d+\.log', f)]
+    logs.sort(key=lambda f: os.path.getmtime(p('recomp', f)))
+    saved = False
+    for name in logs[-20:]:
+        text = read(p('recomp', name))
+        # An Open (any descriptor: the game may have read its save first) and a Write.
+        if re.search(r'Sync cmd=2 result=[1-9]', text) and 'Sync cmd=6 result=' in text:
+            saved = True
+            break
     return status(saved), 'Menus, brightness, difficulty and autosave work; the save is written to the virtual memory card'
 
 
@@ -313,9 +321,15 @@ LEVEL_DRAWN_FROM = datetime.datetime(2026, 11, 24, 12, 0, tzinfo=datetime.timezo
 
 
 def run_speed(name):
-    """Game speed near the end of one run: game frames (vsyncs) per host frame (60 a second)."""
+    """Game speed near the end of one run: emulated vsyncs per second of host time
+    (59.94 = 100%). Logs since 25 Nov 2026 give the host time (t=); older ones only
+    count window frames, which then ran at 60 a second."""
     text = read(p('recomp', name))
-    ticks = [(int(t), int(v)) for t, v in re.findall(r'\[run:tick\] tick=(\d+) .*? vsync=(\d+)', text)]
+    rows = re.findall(r'\[run:tick\] tick=(\d+)(?: t=([\d.]+))? .*? vsync=(\d+)', text)
+    if rows and rows[-1][1]:
+        ticks = [(float(t) * 59.94, int(v)) for _, t, v in rows if t]
+    else:
+        ticks = [(int(n), int(v)) for n, _, v in rows]
     if len(ticks) < 8:
         return None
     tail = ticks[-max(5, len(ticks) // 5):]
