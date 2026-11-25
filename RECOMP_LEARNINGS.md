@@ -147,6 +147,12 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   buildings at ~18x. The game's own texture coordinates told the rules apart. Coverage
   on integer points needs an exact top-left rule (edge functions in double are exact for
   12.4 coordinates), or quads sharing a diagonal draw it twice. `PS2X_GS_PIXEL=center`.
+- **Deinterlacing for a progressive monitor.** Upstream presented interlaced output
+  "bob" style: each vsync only the current field's lines, doubled. Shown every vsync,
+  the whole picture moves a line up and down 60 times a second (a player called it
+  vibrating) and text loses half its vertical detail. Games that draw whole frames
+  (Manhunt: 448 lines, each frame held for two fields) should be shown as they are.
+  `PS2X_DEINTERLACE=bob` keeps the old way for games that draw single fields.
 - **VU1 interpreter:** the cycle-accurate model is right but slow. "Fast mode" (commit
   VF/VI/ACC results at once) is exact, because the VU stalls on every read of a pending
   result. Flags, Q, P, stores and XGKICK keep their delayed pipelines.
@@ -209,6 +215,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 - **GS renderer:** `PS2X_GS_BATCH=0` (no batching), `PS2X_GS_BATCHCHECK=1` (byte-exact
   batch checker), `PS2X_GSLOAD=1` (time per primitive kind; turns batching off),
   `PS2X_GS_PIXEL=center` (old pixel-centre rules, for comparison).
+- **Picture:** `PS2X_SMOOTH=0/1/2` (sharp, soft, smooth; G cycles while playing),
+  `PS2X_DEINTERLACE=bob`, `PS2X_SHOT_WINDOW=1` (with `PS2X_SHOT_VSYNC`: also save the
+  window as shown, after smoothing and scaling).
 - **Window and sound:** `PS2X_PRESENTER=0` (pick frames up on the window thread),
   `PS2X_VSYNC=0` (free-running 60 Hz window loop). Every run and player session prints a
   `[perf]` line every 2 s: `speed`, `gameframes` (flips) vs `shown`, `vsyncs`/`skipped`
@@ -272,6 +281,10 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   (1) draw queued primitives before presenting only if they write a displayed page;
   (2) pick frames up on a presenter thread, so the window just uploads the newest one at
   the display's rate. After that, every game frame reached the screen in gameplay.
+  (3) Not just the newest: a player's 60 Hz window still lost a third of the frames
+  in places, because after a slow pick-up the next one followed at once and a frame
+  was "newest" for a few ms. Queue picked-up frames (a repeat of the same buffer
+  replaces its copy, at most three wait) and show them in turn: 98-99%.
 - **Sound: pull, don't push.** Filling the output from the window loop (1024-frame
   blocks, missing samples zero-filled) turned every slowdown into crackle and every
   window hiccup into a gap. Pull from the audio device's thread (raylib stream callback)
@@ -443,6 +456,12 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   sound, open disc files, the GS. That is a project of its own. Cheap stand-in that
   works today: copies of the memory card at the game's own save points
   (`tools/card.sh save/load/test`).
+- **The PS2 look on a big monitor.** On a TV the picture was soft; scaled 4-5x the raw
+  frame shows every stair-step, and the GS's own edge antialiasing (AA1) is not used by
+  Manhunt (count it before emulating it). A small blur while scaling (four bilinear taps
+  half a source pixel apart) looks like a TV and keeps text even; FXAA alone breaks up
+  text over scanline effects, so offer it only together with the blur. Let the player
+  switch (G here) and show the mode's name on screen.
 - **Ask about the display.** A 120/144 Hz monitor shows a free-running 60 Hz loop with
   judder; present on new frames in step with the display (vsync hint). 120 Hz shows a
   30/60 fps game evenly; adaptive sync ("Variable" refresh) is best.

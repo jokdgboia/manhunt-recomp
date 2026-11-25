@@ -2,84 +2,39 @@
  "rows": [
   {
    "order": 1,
-   "step": "Find why a save could not be loaded",
+   "step": "Picture shaking, text hard to read",
    "status": "done",
-   "detail": "Manhunt reads its save slots from directory entries 5-12 and expects a real card's creation order (., .., icon.sys, icon, data file, then the slots). Our card listed names alphabetically, so MANHUNT0.SAV was entry 4 and every slot showed EMPTY",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
+   "detail": "Interlaced output had been shown 'bob' style: each vsync only the current field's lines, doubled, so the picture moved a line up and down 60 times a second and lost half its vertical detail. Whole frames are shown now: two vsyncs of the same game frame are pixel-identical",
+   "task": "Steady picture, every frame, cutscenes at full speed",
+   "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
+   "updated": "2026-11-25T21:10:00+01:00"
   },
   {
    "order": 2,
-   "step": "Fix and verify",
+   "step": "Game frames lost at full speed",
    "status": "done",
-   "detail": "Card folders now list in creation order. LOAD GAME shows slot 1 as 'BORN AGAIN (IN PROGRESS)' and loads into the scene",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
+   "detail": "The window only showed the newest picked-up frame and missed frames after a slow pick-up (38-47 of 60 at times in the player's session). Frames now wait in a short queue: 99% reach the screen in the intro and 98% in gameplay (88% and 97% before)",
+   "task": "Steady picture, every frame, cutscenes at full speed",
+   "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
+   "updated": "2026-11-25T21:10:00+01:00"
   },
   {
    "order": 3,
-   "step": "The save point",
+   "step": "Picture too sharp, no antialiasing",
    "status": "done",
-   "detail": "Nothing was written there because the prompt was skipped. It asks 'Do you wish to Save? Triangle YES, Square NO' (V on the keyboard is Triangle)",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
+   "detail": "Manhunt never uses the PS2's own edge antialiasing: on a TV the picture was simply soft. Scaled to a big monitor the raw frame showed every stair-step. New picture modes when scaling: soft (TV-like, the default), smooth (FXAA, then soft) and sharp; G cycles them. FXAA alone was left out: over the camcorder scanlines it broke up subtitle letters",
+   "task": "Steady picture, every frame, cutscenes at full speed",
+   "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
+   "updated": "2026-11-25T21:10:00+01:00"
   },
   {
    "order": 4,
-   "step": "Measure the user's session",
-   "status": "done",
-   "detail": "98.3% of real speed overall, but 33 of 151 two-second stretches under 97% (worst 74%). Whenever the game falls behind, the missing sound is filled with silence, so every slowdown is a gap in the sound",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
-  },
-  {
-   "order": 5,
-   "step": "Keep the sound smooth through short slowdowns",
-   "status": "done",
-   "detail": "The audio device's own thread now pulls the sound from a 50 ms buffer that plays up to 5% slower or faster to stay full, and fades out and back in when it runs dry, instead of leaving holes in every 21 ms block",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
-  },
-  {
-   "order": 6,
-   "step": "Sound made 10% too fast",
-   "status": "done",
-   "detail": "Requests to the I/O processor ran its clock ahead without the main CPU's clock moving, so in gameplay it drifted ~10% ahead of real time and the sound chip made too many samples; the surplus was thrown away (garbled sound). Its clock now follows the main CPU: nothing dropped",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
-  },
-  {
-   "order": 7,
-   "step": "Frame drops at full speed",
-   "status": "done",
-   "detail": "The window waited 8-17 ms per frame for the renderer and fell to 40-90 Hz, losing game frames even at 100% speed. Frames are now picked up on their own thread: in gameplay all 30 game frames a second reach the screen",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
-  },
-  {
-   "order": 8,
-   "step": "Lights through buildings, too bright",
-   "status": "done",
-   "detail": "Manhunt measures each light's visibility in the frame's alpha (a 16x16 box drawn with the depth test, averaged down to 1 pixel with bilinear reads) and weights the glow by it. Our renderer sampled pixel centres, not the PS2's pixel corners, so each step read the lit-up world next to the box: glows at ~18x strength through walls. Now the PS2's pixel and texel rules; 25 million primitives checked byte-for-byte",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
-  },
-  {
-   "order": 9,
-   "step": "Intro cutscenes below real speed",
+   "step": "Cutscenes below real speed",
    "status": "to do",
-   "detail": "The camcorder cutscenes run at 81-96% of real speed, so they lose some frames and the sound has short faded gaps there",
-   "task": "Saves, frame drops, sound and lights from the first play session",
-   "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
-   "updated": "2026-11-25T20:40:00+01:00"
+   "detail": "Intro cutscenes at 70-93% in the player's session, and 64-66% for a few seconds about two minutes in. Next: one measurement run to see whether the movie decoder, the renderer or the game's own work limits them",
+   "task": "Steady picture, every frame, cutscenes at full speed",
+   "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
+   "updated": "2026-11-25T21:10:00+01:00"
   }
  ],
  "meta": [
@@ -95,7 +50,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T19:40:28Z"
+   "value": "2026-11-25T20:09:11Z"
   }
  ]
 }

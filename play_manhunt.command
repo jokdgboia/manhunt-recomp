@@ -5,6 +5,8 @@
 # X or Space = Cross, C or Esc = Circle, Z = Square, V = Triangle,
 # Q = L1, E = R1, Left Shift = L2, Right Shift = R2, Enter = Start, Tab = Select.
 # A connected game controller works too.
+# G changes the picture: soft (like a TV, the default), smooth (strongest edge
+# smoothing), sharp. PS2X_SMOOTH=0/1/2 picks the starting one.
 #
 # PS2X_SKIP_MOVIES=1 skips the intro movies.
 #
