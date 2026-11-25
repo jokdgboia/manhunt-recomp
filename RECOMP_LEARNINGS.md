@@ -466,7 +466,10 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
 - 2026-11-25 evening: gameplay at 100% with every game frame shown and no dropped
   sound; light glows fixed. Open: the intro camcorder cutscenes run at 81-96% (frames
   lost, short faded sound gaps there); the opening reporter cutscene has no sound
-  (backlog); save states (backlog).
+  (backlog); save states (backlog). Once per run, at the menu -> new game load, the IOP
+  gets >200 ms ahead (RPC bursts through disc waits, lead forgiven past 50 ms) and
+  ~1.3 s of menu music is dropped in one jump (`[perf] dropped=`): pay leads back or
+  cap bursts while ahead.
 
 - 2026-11-25: the test route (intro, then gameplay) runs at 100% of real speed from
   the intro on. Still to check: other levels, heavier fights. Next levers if needed:
