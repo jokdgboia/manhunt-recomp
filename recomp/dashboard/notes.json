@@ -1,191 +1,46 @@
 {
- "about": "Kept by Claude while working: the current task's sub-steps and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json and changes.json.",
+ "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Fix the freezes and black cutscenes, then speed",
-  "why": "The user saw multi-second freezes, black in-engine cutscenes and lag. The freezes and black screens came from frames cut short before the VU1; the lag in heavy scenes from the software renderer drawing small triangles one at a time.",
-  "updated": "2026-11-25T08:45:00+01:00",
+  "task": "Saves, frame drops, sound and lights from the first play session",
+  "why": "The user played to the first save point: a save could not be loaded, frame drops and sound gaps remain, and lights shine through buildings and look too bright.",
+  "updated": "2026-11-25T18:50:00+01:00",
   "steps": [
    {
-    "step": "Find what runs during a freeze",
+    "step": "Find why a save could not be loaded",
     "status": "done",
-    "detail": "Camcorder-effect batches ran with RenderWare's main VU1 program loaded instead of the effect's own, looped until the 65,536-cycle safety limit, and were abandoned: every batch, every frame"
-   },
-   {
-    "step": "Find why the effect program was not loaded",
-    "status": "done",
-    "detail": "RenderWare uploads a program only when its tracker (RAM 0x548a4c) says another one is loaded. The upload was in the part of the frame that never got sent"
-   },
-   {
-    "step": "Find why part of the frame was not sent",
-    "status": "done",
-    "detail": "The DMA chain reader stopped after 4,096 tags; heavy frames have about 8,000 (3.6 MB). Real hardware has no such limit"
+    "detail": "Manhunt reads its save slots from directory entries 5-12 and expects a real card's creation order (., .., icon.sys, icon, data file, then the slots). Our card listed names alphabetically, so MANHUNT0.SAV was entry 4 and every slot showed EMPTY"
    },
    {
     "step": "Fix and verify",
     "status": "done",
-    "detail": "Limit raised to 1M tags / 64 MB (only against broken chains). Camcorder cutscene now drawn (REC overlay, scanlines), zero VU1 safety-limit hits on the whole test route, speed unchanged (83.3% before, 84.2% after over 230 s)"
+    "detail": "Card folders now list in creation order. LOAD GAME shows slot 1 as 'BORN AGAIN (IN PROGRESS)' and loads into the scene"
    },
    {
-    "step": "Translate VU1 programs that only now run",
+    "step": "The save point",
     "status": "done",
-    "detail": "Not needed: a new counter shows 0% of VU1 work running in the interpreter, the effect programs were already translated"
+    "detail": "Nothing was written there because the prompt was skipped. It asks 'Do you wish to Save? Triangle YES, Square NO' (V on the keyboard is Triangle)"
    },
    {
-    "step": "Find what limits speed in the intro scenes",
+    "step": "Measure the user's session",
     "status": "done",
-    "detail": "The renderer thread was 98% busy: about 500,000 small textured triangles a second, drawn one at a time. The game thread waited for it at every frame flip (29% of its time)"
+    "detail": "98.3% of real speed overall, but 33 of 151 two-second stretches under 97% (worst 74%). Whenever the game falls behind, the missing sound is filled with silence, so every slowdown is a gap in the sound"
    },
    {
-    "step": "Draw batches of small triangles on all cores",
-    "status": "done",
-    "detail": "Each band of 16 rows draws every queued triangle in order, so each pixel gets exactly the serial result. Checked byte-for-byte: 160,000 batches (100 million triangles) with no differing byte"
+    "step": "Keep the sound smooth through short slowdowns",
+    "status": "to do",
+    "detail": ""
    },
    {
-    "step": "Thread priorities",
-    "status": "done",
-    "detail": "The drawing helpers were preempting the emulated CPU and made gameplay slower; the CPU and renderer threads now have the highest priority, helpers one below"
+    "step": "Find what slows the game in those stretches",
+    "status": "to do",
+    "detail": ""
    },
    {
-    "step": "Speed run",
-    "status": "done",
-    "detail": "Same route: intro scenes 64-81% of real speed before, 100% now; gameplay 86-108% before, 100% now (100% is the cap: the game runs in real time)"
-   },
-   {
-    "step": "Session logs and stall watchdog",
-    "status": "done",
-    "detail": "The launcher records every play session to recomp/sessions/ (five newest kept) and shows which build is playing; the game prints [stall] lines with the emulated CPU position whenever no frame runs for a second"
-   },
-   {
-    "step": "Keep test runs off the player's saves",
-    "status": "done",
-    "detail": "Test runs autosave too: they now use their own memory card (recomp/testcard). The player's card was not touched since 02:19 and is also kept as a snapshot"
-   },
-   {
-    "step": "Save snapshots",
-    "status": "done",
-    "detail": "tools/card.sh save/load/test keeps copies of the memory card at the game's save points. Full save states (any moment) need every subsystem serialized: a project of its own"
-   },
-   {
-    "step": "Garbled text after skipping a movie",
-    "status": "done",
-    "detail": "No longer happens: skipping the intro movie with Cross goes straight to the level with clean subtitles (likely the same cut-short frames)"
-   },
-   {
-    "step": "Look for other freezes in gameplay",
-    "status": "in progress",
-    "detail": "No stalls on the test routes; level loading after a skipped movie still runs at 70-90% for ~10 s"
+    "step": "Lights through buildings, too bright",
+    "status": "to do",
+    "detail": ""
    }
-  ],
-  "previous": {
-   "task": "Speed: get Manhunt to full speed",
-   "steps": [
-    {
-     "step": "Profile gameplay to find the bottleneck",
-     "status": "done",
-     "detail": "VU1 interpreter 67% of the game thread, EE scheduler 10%; the drawing thread is only 23% busy"
-    },
-    {
-     "step": "Capture mode in the runner",
-     "status": "done",
-     "detail": "Saves each distinct VU1 program image (16 KB) and the addresses programs start at"
-    },
-    {
-     "step": "Translator (tools/vu1_aot.py)",
-     "status": "done",
-     "detail": "Decodes VU1 code exactly like the interpreter and writes C++ for every reachable block"
-    },
-    {
-     "step": "Hook translated blocks into the runtime",
-     "status": "done",
-     "detail": "Blocks are matched by address and a hash of their code; anything else falls back to the interpreter"
-    },
-    {
-     "step": "Block checker",
-     "status": "done",
-     "detail": "Runs a block both ways from the same state and compares registers, flags, memory writes and graphics packets"
-    },
-    {
-     "step": "Capture run through the intro and level",
-     "status": "done",
-     "detail": "60 program images, 188 entry points: 1,858 blocks (15,040 instruction pairs). The level needed no new blocks beyond the intro."
-    },
-    {
-     "step": "Check run: translated vs interpreter in real gameplay",
-     "status": "done",
-     "detail": "87.3 million translated blocks run both ways from boot into the intro: no difference in any register, flag, memory write or graphics packet"
-    },
-    {
-     "step": "Speed run",
-     "status": "done",
-     "detail": "Same route and time: speed roughly doubled in every phase. Intro 27-39% to 56-68% of real speed, gameplay 35-41% to 62%"
-    },
-    {
-     "step": "Trim per-cycle bookkeeping (flags, commits)",
-     "status": "done",
-     "detail": "Commit and exact flags inline in the translated code, checked through gameplay: gameplay 62% to 65% of real speed. Translated VU1 code is now 41% of the game thread, about 14 ns per instruction pair (46 ns interpreted)"
-    },
-    {
-     "step": "Check run through gameplay (every 16th block)",
-     "status": "done",
-     "detail": "Every 16th block checked through frame 9,964 of gameplay (49.9 million checks): no difference, including the new inline commit and flag code"
-    },
-    {
-     "step": "Cheaper CPU scheduler checkpoints",
-     "status": "done",
-     "detail": "Fast path for the event check (runs twice per dispatched function) and no environment lookup per VU1 constant upload: gameplay 65% to 69-70%"
-    },
-    {
-     "step": "Find what the remaining dispatches are",
-     "status": "done",
-     "detail": "A new counter showed 11-14 million scheduler dispatches a second, almost all four addresses of RenderWare's frame-flush wait loop. Each charges only 8 emulated cycles, so waiting itself ran slower than real time"
-    },
-    {
-     "step": "Let the clock skip ahead in idle wait loops",
-     "status": "done",
-     "detail": "Generic hook (game override names the loop and a 'still waiting' test); dispatches fell from 11-14 million to about 150 thousand a second. Gameplay 69% to 89%, intro up to 102%, later scenes up to 120%"
-    },
-    {
-     "step": "Pace vblanks without a catch-up debt",
-     "status": "done",
-     "detail": "Vblanks held to real time; the schedule restarts from the present when more than 6 frames (100 ms) behind, so short hiccups are made up but long slow stretches never turn into fast-forward"
-    },
-    {
-     "step": "Idle skip inside generated code too",
-     "status": "done",
-     "detail": "RenderWare's wait loop also spins inside its own translated function; the skip now applies at that loop's backward branch as well"
-    },
-    {
-     "step": "Four lanes at once for VU1 math (NEON)",
-     "status": "done",
-     "detail": "Add/subtract/multiply/multiply-add with flags and sticky bits on four lanes in one go, exact fallback for special values; stores commit inline. Checked: 51.5 million blocks, no difference. Gameplay 61-84% to 76-87% of real speed"
-    },
-    {
-     "step": "Separate play copy",
-     "status": "done",
-     "detail": "play_manhunt.command runs recomp/play/ps2EntryRunner, refreshed only with checked builds, so test runs and rebuilds no longer disturb a game you are playing"
-    },
-    {
-     "step": "Lazy VU1 flags, compact hot code",
-     "status": "done",
-     "detail": "Flag results are applied when read or at block end instead of every cycle; rare exact paths moved out of line (a 30-pair block was ~24,600 machine instructions). Checked: 50.3 million blocks, no difference. Gameplay 79-102% of real speed"
-    },
-    {
-     "step": "Git record of the process",
-     "status": "done",
-     "detail": "Main repo (tools, notes, data, engine patch) and the engine's own branch manhunt-recomp; game content stays out"
-    },
-    {
-     "step": "Zero results in the vector path",
-     "status": "done",
-     "detail": "Lanes that come out exactly zero (very common: matrices with zero entries) were sending whole instructions to the slow exact path, about 13% of the game thread; now decided in the vector path when the result is certainly exactly zero. Checked: 59.8 million blocks. Gameplay 81-94% of real speed"
-    },
-    {
-     "step": "Next: heavy intro scenes and the I/O processor",
-     "status": "to do",
-     "detail": "Heaviest stretches still at 76-78% of real speed; I/O processor interpreter about 9% of the game thread"
-    }
-   ]
-  }
+  ]
  },
  "changes": [
   {
@@ -313,6 +168,26 @@
    "area": "Tools",
    "change": "Session logs, stall watchdog, separate test memory card, memory card snapshots",
    "effect": "Player's sessions are recorded for debugging; test runs can no longer overwrite the player's saves"
+  },
+  {
+   "when": "2026-11-25T18:37:00+01:00",
+   "area": "Saves",
+   "change": "Memory card folders listed in the order their files were created, like a real card (they were alphabetical)",
+   "effect": "Save slots show up: LOAD GAME lists 'BORN AGAIN (IN PROGRESS)' and loads it"
+  }
+ ],
+ "backlog": [
+  {
+   "item": "Save anywhere (save states)",
+   "status": "to do",
+   "added": "2026-11-25",
+   "detail": "Save and resume at any moment, also to attach the exact moment to a bug report. Every part of the emulated machine has to be written out and read back: CPU, memory, graphics, VU, I/O processor, sound and open disc files"
+  },
+  {
+   "item": "Opening cutscene has no sound",
+   "status": "to do",
+   "added": "2026-11-25",
+   "detail": "The reporter speaking to the camera at the start of Born Again plays without audio"
   }
  ]
 }

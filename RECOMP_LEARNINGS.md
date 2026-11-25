@@ -119,6 +119,14 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   (RenderWare skips an upload when its "resident code" tracker says it is already there)
   and loop until the cycle budget → multi-second freezes. Now capped at 1M tags / 64 MB
   only against broken chains; `PS2X_DMASTATS=1` prints each new largest chain.
+- **Memory card directories list in creation order on hardware.** `sceMcGetDir` returns
+  `.`, `..`, then the entries in the order they were created, and games index into that
+  table: Manhunt reads its 8 save slots from entries 5–12 (after `icon.sys`, the icon and
+  its data file) and never looks at 0–4. Upstream sorted names alphabetically, which put
+  `MANHUNT0.SAV` at entry 4, so every slot showed EMPTY and saves could not be loaded
+  (the game still wrote them). List by host creation time (`st_birthtimespec`; `cp -p`
+  keeps it close) and skip host dot-files such as `.DS_Store`, which would shift the
+  indices. The `[MC]` log now prints opened paths and the listing order.
 - **VU1 interpreter:** the cycle-accurate model is right but slow. "Fast mode" (commit
   VF/VI/ACC results at once) is exact, because the VU stalls on every read of a pending
   result. Flags, Q, P, stores and XGKICK keep their delayed pipelines.
@@ -141,6 +149,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Some scenes slow, game thread waiting in `gsAsyncSync`, GS worker ~100% busy | GS-bound: `PS2X_GSLOAD=1`, then parallelize (section 6) |
 | Cutscene/effect black, or freezes of seconds with `[vu1budget]` hits (`PS2X_VU1STATS=1`) | DMA chain cut short (`[dma] chain cut` in the log; section 3), or the wrong VU1 program resident: log uploads/calls with `PS2X_VU1PROGLOG=start:secs` |
 | Black band on one side of a *screenshot* only | the game displays 512 of the 640-wide buffer; the window stretches it, so check the window before chasing it |
+| Saves exist on the card but the game's load menu shows the slots empty | `[MC] GetDir` order (`[MC]` lines list it): games expect creation order (section 3) |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -391,6 +400,9 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   sound, open disc files, the GS. That is a project of its own. Cheap stand-in that
   works today: copies of the memory card at the game's own save points
   (`tools/card.sh save/load/test`).
+- **Tell the player which key is which button.** Manhunt's save-point prompt is
+  "Do you wish to Save? △ YES □ NO", not ✕/○; a player mashing X skips it, nothing is
+  written, and it looks like saving is broken. Check the `[MC]` lines before debugging.
 
 ## 13. Keeping the record in git
 

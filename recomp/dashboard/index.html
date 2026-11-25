@@ -1,4 +1,5 @@
 <meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
 <style>
   .mh { display: grid; gap: var(--cds-gap-xl); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
   .mh-head { display: grid; gap: var(--cds-gap-xs); }
@@ -79,17 +80,66 @@
   }
   .mh-tip { position: absolute; z-index: 2; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: var(--cds-pad-sm); font-size: var(--cds-font-size-caption); max-width: 17rem; display: grid; gap: 0.15rem; }
   .mh-tip-muted { color: var(--cds-text-secondary); }
+  .mh-now-task { margin: 0; font-weight: var(--cds-font-weight-medium); max-width: 65ch; }
+  .mh-speed-chart { position: relative; min-height: 14rem; }
+  .mh-speed-chart svg { display: block; overflow: visible; }
+  .mh-speed-chart .mh-axis text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .mh-speed-chart .mh-axis path, .mh-speed-chart .mh-axis line { stroke: var(--cds-chart-axis); }
+  .mh-speed-chart .mh-grid line { stroke: var(--cds-chart-grid); }
+  .mh-speed-chart .mh-ref { stroke: var(--cds-chart-reference); stroke-dasharray: 4 3; }
+  .mh-speed-chart .mh-ref-label { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .mh-time-chart { position: relative; display: grid; gap: var(--cds-gap-sm); min-height: 9rem; align-content: start; }
+  .mh-change-when { white-space: nowrap; }
 </style>
 
 <div class="mh">
   <header class="mh-head" id="summary">
     <h1 class="mh-title">Manhunt PS2 recomp</h1>
     <p class="mh-lede"><b data-draw="progress" data-source="progress" data-field="done" data-row="0">—</b> of <b data-draw="progress" data-source="progress" data-field="total" data-row="0">—</b> steps done. Next up: <b data-draw="progress" data-source="progress" data-field="next" data-row="0">—</b>.</p>
+    <p class="mh-lede">Working on now: <b data-draw="task" data-source="current" data-field="task" data-row="0">—</b>.</p>
   </header>
 
   <section class="mh-section" id="steps">
     <h2 class="mh-h2">Steps</h2>
     <ol class="mh-steps" data-draw="steps" data-source="stages" aria-label="Recomp steps and their status"></ol>
+  </section>
+
+  <section class="mh-section" id="now">
+    <h2 class="mh-h2">Now working on</h2>
+    <p class="mh-now-task" data-draw="task" data-source="current" data-field="task" data-row="0">—</p>
+    <p class="mh-text" data-draw="task-why" data-source="current" data-field="why" data-row="0">—</p>
+    <ol class="mh-steps" data-draw="now-steps" data-source="current" aria-label="Sub-steps of the current task and their status"></ol>
+    <p class="mh-note">Claude updates this list as each sub-step finishes. Last update: <span data-draw="task-updated" data-source="current" data-field="updated" data-row="0">—</span>.</p>
+  </section>
+
+  <section class="mh-section" id="backlog">
+    <h2 class="mh-h2">Backlog</h2>
+    <p class="mh-text">Asked for and waiting their turn, oldest first.</p>
+    <ol class="mh-steps" data-draw="backlog" data-source="backlog" aria-label="Backlog items and their status"></ol>
+  </section>
+
+  <section class="mh-section" id="speed">
+    <h2 class="mh-h2">Game speed in the level, test run by test run</h2>
+    <p class="mh-text">The latest run played at <b data-draw="speed-latest" data-source="speedLatest" data-field="speed_pct" data-row="0">—</b> of real PS2 speed, where 100% is the game's 60 frames a second in real time.</p>
+    <div class="mh-speed-chart" data-draw="speed-chart" data-source="speed"></div>
+    <p class="mh-note">Each dot is one test run that reached the first level, measured over its last fifth (a cutscene or gameplay, depending on how far it got). Runs before 24 Nov, 13:00 are left out: the level was not fully drawn yet, so they did less work and ran faster than real play.</p>
+  </section>
+
+  <section class="mh-section" id="time">
+    <h2 class="mh-h2">Where the game thread's time goes</h2>
+    <p class="mh-text">In gameplay the game thread never idles, and the vector unit (VU1) takes <b data-draw="time-vu1" data-source="timesplit" data-field="share_pct" data-where="part=Vector unit (VU1)">—</b> of it, the biggest single part, so it is still the first thing to speed up.</p>
+    <div class="mh-time-chart" data-draw="time-chart" data-source="timesplit"></div>
+    <p class="mh-note">Time spent in each part of the runtime itself, from the newest 10-second profile of gameplay (24 Nov, with VU1 translated ahead of time). Game code includes its loops that wait for the vector unit. Drawing runs on a separate thread and is not counted here.</p>
+  </section>
+
+  <section class="mh-section" id="changes">
+    <h2 class="mh-h2">What changed, newest first</h2>
+    <div class="mh-table-wrap">
+      <table class="mh-table" data-source="changes" data-row-key="when">
+        <thead><tr><th data-field="when">When</th><th data-field="area">Area</th><th data-field="change">Change</th><th data-field="effect">Effect</th></tr></thead>
+        <tbody data-draw="changes"></tbody>
+      </table>
+    </div>
   </section>
 
   <section class="mh-section" id="how">
@@ -460,5 +510,226 @@ SET_GPR_S32(ctx, 2, (int32_t)READ32(ADD32(GPR_U32(ctx, 4), 8)));</pre>
       return row;
     });
     box.replaceChildren(...bars, tip);
+  });
+
+  const fmtWhen = d3.timeFormat('%-d %b, %H:%M');
+
+  dash.calc('speedLatest', {
+    title: 'Latest level run',
+    description: 'The newest test run that reached the fully drawn level, with its speed.',
+    inputs: ['speed'],
+    fn: (speed) => {
+      const runs = speed.filter((r) => r.drawn === true).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+      const last = runs[runs.length - 1];
+      return last ? [{ run: last.run, at: last.at, speed_pct: +last.speed_pct }] : [];
+    },
+  });
+
+  const currentRow = () => {
+    const d = dash.data('current');
+    return d.status === 'ok' && d.data && d.data[0];
+  };
+  dash.draw('task', (el) => { const r = currentRow(); el.textContent = r ? String(r.task) : '—'; });
+  dash.draw('task-why', (el) => { const r = currentRow(); el.textContent = r ? String(r.why) : '—'; });
+  dash.draw('task-updated', (el) => {
+    const r = currentRow();
+    const t = r && new Date(r.updated);
+    el.textContent = t && !Number.isNaN(+t) ? fmtWhen(t) : '—';
+  });
+
+  dash.draw('now-steps', (ol) => {
+    const d = dash.data('current');
+    if (d.status === 'error') {
+      const li = document.createElement('li');
+      li.className = 'mh-note';
+      li.textContent = 'The current task could not be loaded.';
+      ol.replaceChildren(li);
+      return;
+    }
+    if (d.status !== 'ok') { ol.replaceChildren(); return; }
+    ol.replaceChildren(...d.data.map((s) => {
+      const li = document.createElement('li');
+      li.className = 'mh-step';
+      const num = document.createElement('span');
+      num.className = 'mh-step-num';
+      num.textContent = s.order;
+      const chip = document.createElement('span');
+      chip.className = 'mh-chip';
+      chip.dataset.state = s.status;
+      chip.dataset.source = 'current';
+      chip.dataset.field = 'status';
+      chip.dataset.where = `order=${s.order}`;
+      chip.textContent = STATUS_LABEL[s.status] || s.status;
+      const name = document.createElement('span');
+      name.className = 'mh-step-name';
+      name.textContent = s.step;
+      const detail = document.createElement('span');
+      detail.className = 'mh-step-detail';
+      detail.textContent = s.detail;
+      name.append(detail);
+      li.append(num, chip, name);
+      return li;
+    }));
+  });
+
+  dash.draw('backlog', (ol) => {
+    const d = dash.data('backlog');
+    if (d.status === 'error') {
+      const li = document.createElement('li');
+      li.className = 'mh-note';
+      li.textContent = 'The backlog could not be loaded.';
+      ol.replaceChildren(li);
+      return;
+    }
+    if (d.status !== 'ok') { ol.replaceChildren(); return; }
+    if (!d.data.length) {
+      const li = document.createElement('li');
+      li.className = 'mh-note';
+      li.textContent = 'Nothing waiting.';
+      ol.replaceChildren(li);
+      return;
+    }
+    ol.replaceChildren(...d.data.map((b) => {
+      const li = document.createElement('li');
+      li.className = 'mh-step';
+      const num = document.createElement('span');
+      num.className = 'mh-step-num';
+      num.textContent = b.order;
+      const chip = document.createElement('span');
+      chip.className = 'mh-chip';
+      chip.dataset.state = b.status;
+      chip.dataset.source = 'backlog';
+      chip.dataset.field = 'status';
+      chip.dataset.where = `order=${b.order}`;
+      chip.textContent = STATUS_LABEL[b.status] || b.status;
+      const name = document.createElement('span');
+      name.className = 'mh-step-name';
+      name.textContent = b.item;
+      const detail = document.createElement('span');
+      detail.className = 'mh-step-detail';
+      const added = b.added ? new Date(`${b.added}T12:00:00Z`) : null;
+      detail.textContent = added && !Number.isNaN(+added)
+        ? `${b.detail} (added ${d3.utcFormat('%-d %b')(added)})`
+        : b.detail;
+      name.append(detail);
+      li.append(num, chip, name);
+      return li;
+    }));
+  });
+
+  dash.draw('speed-latest', (el) => {
+    const d = dash.data('speedLatest');
+    const r = d.status === 'ok' && d.data && d.data[0];
+    el.textContent = r ? `${FORMATS.dec1(r.speed_pct)}%` : '—';
+  });
+
+  dash.draw('speed-chart', (box) => {
+    const d = dash.data('speed');
+    if (d.status === 'error') { box.textContent = 'The speed measurements could not be loaded.'; return; }
+    if (d.status !== 'ok') { box.textContent = '—'; return; }
+    const rows = d.data.filter((r) => r.drawn === true)
+      .map((r) => ({ run: String(r.run), t: new Date(r.at), v: +r.speed_pct }))
+      .filter((r) => !Number.isNaN(+r.t))
+      .sort((a, b) => a.t - b.t);
+    if (!rows.length) { box.textContent = 'No test run has reached the drawn level yet.'; return; }
+    const width = Math.max(260, box.clientWidth);
+    const height = 220;
+    const margin = { top: 14, right: 12, bottom: 30, left: 44 };
+    let [t0, t1] = d3.extent(rows, (r) => r.t);
+    if (+t0 === +t1) { t0 = new Date(+t0 - 3600e3); t1 = new Date(+t1 + 3600e3); }
+    const x = d3.scaleTime().domain([t0, t1]).range([margin.left, width - margin.right]);
+    const y = d3.scaleLinear().domain([0, Math.max(100, d3.max(rows, (r) => r.v))]).nice().range([height - margin.bottom, margin.top]);
+    const svg = d3.create('svg').attr('width', width).attr('height', height).attr('viewBox', `0 0 ${width} ${height}`)
+      .attr('role', 'img').attr('aria-label', 'Game speed in the level for each test run, as a percentage of real PS2 speed');
+    svg.append('g').attr('class', 'mh-grid').selectAll('line').data(y.ticks(5)).join('line')
+      .attr('x1', margin.left).attr('x2', width - margin.right).attr('y1', (v) => y(v)).attr('y2', (v) => y(v));
+    svg.append('line').attr('class', 'mh-ref').attr('x1', margin.left).attr('x2', width - margin.right).attr('y1', y(100)).attr('y2', y(100));
+    svg.append('text').attr('class', 'mh-ref-label').attr('x', width - margin.right).attr('y', y(100) - 4).attr('text-anchor', 'end').text('real speed');
+    svg.append('g').attr('class', 'mh-axis').attr('transform', `translate(0,${height - margin.bottom})`)
+      .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((width - margin.left) / 110))).tickFormat(d3.timeFormat('%-d %b %H:%M')).tickSizeOuter(0));
+    svg.append('g').attr('class', 'mh-axis').attr('transform', `translate(${margin.left},0)`)
+      .call(d3.axisLeft(y).ticks(5).tickFormat((v) => `${v}%`).tickSizeOuter(0));
+    svg.append('path').datum(rows).attr('fill', 'none').attr('stroke-width', 1.5).style('stroke', dash.colors[0])
+      .attr('d', d3.line().x((r) => x(r.t)).y((r) => y(r.v)));
+    const tip = document.createElement('div');
+    tip.className = 'mh-tip';
+    tip.hidden = true;
+    const tipRun = document.createElement('b');
+    const tipVal = document.createElement('span');
+    const tipWhen = document.createElement('span');
+    tipWhen.className = 'mh-tip-muted';
+    tip.append(tipRun, tipVal, tipWhen);
+    svg.append('g').selectAll('circle').data(rows).join('circle')
+      .attr('cx', (r) => x(r.t)).attr('cy', (r) => y(r.v)).attr('r', 4.5).style('fill', dash.colors[0])
+      .attr('tabindex', 0)
+      .on('pointerenter focus', (event, r) => {
+        tipRun.textContent = r.run;
+        tipVal.textContent = `${FORMATS.dec1(r.v)}% of real speed`;
+        tipWhen.textContent = fmtWhen(r.t);
+        tip.hidden = false;
+        const left = Math.max(0, Math.min(x(r.t) + 8, box.clientWidth - tip.offsetWidth));
+        tip.style.left = `${left}px`;
+        tip.style.top = `${Math.max(0, y(r.v) - tip.offsetHeight - 8)}px`;
+      })
+      .on('pointerleave blur', () => { tip.hidden = true; });
+    box.replaceChildren(svg.node(), tip);
+  });
+
+  dash.draw('time-vu1', (el) => {
+    const d = dash.data('timesplit');
+    const r = d.status === 'ok' && d.data && d.data.find((x) => x.part === 'Vector unit (VU1)');
+    el.textContent = r ? `${FORMATS.dec1(+r.share_pct)}%` : '—';
+  });
+
+  dash.draw('time-chart', (box) => {
+    const d = dash.data('timesplit');
+    if (d.status === 'error') { box.textContent = 'The profile could not be loaded.'; return; }
+    if (d.status !== 'ok') { box.textContent = '—'; return; }
+    const rows = d.data.slice().sort((a, b) => +b.share_pct - +a.share_pct);
+    const max = d3.max(rows, (r) => +r.share_pct) || 1;
+    box.replaceChildren(...rows.map((r, i) => {
+      const row = document.createElement('div');
+      row.className = 'mh-bar-row';
+      const label = document.createElement('div');
+      label.className = 'mh-bar-label';
+      label.textContent = String(r.part);
+      const track = document.createElement('div');
+      track.className = 'mh-bar-track';
+      const bar = document.createElement('div');
+      bar.className = 'mh-bar';
+      bar.style.width = `${(+r.share_pct / max) * 100}%`;
+      bar.style.background = i === 0 ? dash.colors[0] : 'var(--cds-chart-muted)';
+      track.append(bar);
+      const val = document.createElement('div');
+      val.className = 'mh-bar-val';
+      val.textContent = `${FORMATS.dec1(+r.share_pct)}%`;
+      row.append(label, track, val);
+      return row;
+    }));
+  });
+
+  dash.draw('changes', (tbody) => {
+    const d = dash.data('changes');
+    if (d.status !== 'ok') {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 4;
+      td.textContent = d.status === 'error' ? 'The change log could not be loaded.' : '—';
+      tr.append(td);
+      tbody.replaceChildren(tr);
+      return;
+    }
+    tbody.replaceChildren(...d.data.map((r) => {
+      const tr = document.createElement('tr');
+      tr.dataset.key = String(r.when).replace(/%/g, '%25').replace(/&/g, '%26').replace(/=/g, '%3D');
+      const when = new Date(r.when);
+      [Number.isNaN(+when) ? String(r.when) : fmtWhen(when), r.area, r.change, r.effect].forEach((v, i) => {
+        const td = document.createElement('td');
+        if (i === 0) td.className = 'mh-change-when';
+        td.textContent = String(v);
+        tr.append(td);
+      });
+      return tr;
+    }));
   });
 </script>

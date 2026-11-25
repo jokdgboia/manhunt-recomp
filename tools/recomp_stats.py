@@ -290,7 +290,7 @@ error_rows = [{'kind': k, 'count': n, 'verdict': classify(k)} for k, n in kinds.
 # --- Detail for following the work: current task, change log, speed per run, profile split ---
 
 def load_notes():
-    """recomp/dashboard/notes.json: the current task's sub-steps and the change log, kept by hand."""
+    """recomp/dashboard/notes.json: the current task's sub-steps, the backlog and the change log, kept by hand."""
     try:
         with open(p('recomp', 'dashboard', 'notes.json')) as f:
             return json.load(f)
@@ -304,6 +304,9 @@ current_rows = [{'order': i + 1, 'step': s['step'], 'status': s['status'], 'deta
                  'task': task.get('task', ''), 'why': task.get('why', ''), 'updated': task.get('updated', '')}
                 for i, s in enumerate(task.get('steps', []))]
 change_rows = sorted(notes.get('changes', []), key=lambda c: c['when'], reverse=True)
+backlog_rows = [{'order': i + 1, 'item': b['item'], 'status': b.get('status', 'to do'),
+                 'detail': b.get('detail', ''), 'added': b.get('added', '')}
+                for i, b in enumerate(notes.get('backlog', []))]
 
 LEVEL_MARKERS = ('Untextured polys in this level', 'JURY_T')
 LEVEL_DRAWN_FROM = datetime.datetime(2026, 11, 24, 12, 0, tzinfo=datetime.timezone.utc)
@@ -398,7 +401,7 @@ meta = [
 ]
 os.makedirs(OUT, exist_ok=True)
 for name, rows in (('stages', stage_rows), ('metrics', metrics_rows), ('maps', maps_rows), ('errors', error_rows),
-                   ('current', current_rows), ('changes', change_rows), ('speed', speed_rows),
+                   ('current', current_rows), ('backlog', backlog_rows), ('changes', change_rows), ('speed', speed_rows),
                    ('timesplit', split_rows)):
     with open(os.path.join(OUT, f'{name}.json'), 'w') as f:
         json.dump({'rows': rows, 'meta': meta}, f, indent=1)
