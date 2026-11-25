@@ -290,6 +290,16 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   window hiccup into a gap. Pull from the audio device's thread (raylib stream callback)
   through an elastic buffer: ~50 ms target, rate steering up to +-5%, fade out/in on
   underrun.
+- **Measure the game thread's waits before optimising.** `[perf] ee vif1/gswait/paced/idle`
+  splits real time into VIF1/VU1 work, waits for the GS worker, vblank pacing and idle,
+  with no profiler distortion (`sample` cut the game to 40%). In Manhunt's slow cutscenes:
+  vif1 60-65%, gswait 15-23%, idle 0: saturated, not blocked.
+- **Don't make the CPU wait for the GS at every privileged access.** Each GS privileged
+  register access (and the sceGsPutDispEnv flip stub) waited until the GS worker had taken
+  every queued packet. Queue display register writes behind the drawing instead
+  (applied in order, the presentation shows those values), let CSR/SIGLBLID reads return
+  what the drawing has reached (hardware never waits; games poll FINISH/SIGNAL), and bound
+  the lag to two vblanks. gswait went to 0; gameplay to 100% with every frame shown.
 
 ---
 
@@ -489,6 +499,8 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   gets >200 ms ahead (RPC bursts through disc waits, lead forgiven past 50 ms) and
   ~1.3 s of menu music is dropped in one jump (`[perf] dropped=`): pay leads back or
   cap bursts while ahead.
+- The heaviest intro stretch (~73%) is bound by VU1 work on the game thread (vif1 ~70% of
+  real time). Next lever: run VIF1/VU1 on its own thread, overlapping the EE as on the PS2.
 
 - 2026-11-25: the test route (intro, then gameplay) runs at 100% of real speed from
   the intro on. Still to check: other levels, heavier fights. Next levers if needed:

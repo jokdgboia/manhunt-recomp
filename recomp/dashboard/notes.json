@@ -3,7 +3,7 @@
  "current": {
   "task": "Steady picture, every frame, cutscenes at full speed",
   "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
-  "updated": "2026-11-25T21:10:00+01:00",
+  "updated": "2026-11-25T23:15:00+01:00",
   "steps": [
    {
     "step": "Picture shaking, text hard to read",
@@ -22,8 +22,8 @@
    },
    {
     "step": "Cutscenes below real speed",
-    "status": "to do",
-    "detail": "Intro cutscenes at 70-93% in the player's session, and 64-66% for a few seconds about two minutes in. Next: one measurement run to see whether the movie decoder, the renderer or the game's own work limits them"
+    "status": "running",
+    "detail": "Measured without a profiler's distortion: in the slow intro stretches the game thread was saturated, about 60-65% of real time running the vector unit (VU1) programs that turn models into triangles, 15-23% waiting for the renderer at every vsync and frame flip. The waits are gone: display updates now queue behind the drawing, so the game no longer waits for it. Intro 92% -> 95% average, gameplay 99% -> 100% with every frame shown. The heaviest stretch (~73%) is now VU1 work alone; next lever: run VU1 on its own thread, as on the PS2"
    }
   ]
  },
@@ -177,6 +177,12 @@
    "area": "Picture",
    "change": "Whole frames instead of line-doubled fields; frames queued for the window; TV-like smoothing when scaling (G cycles soft, smooth, sharp)",
    "effect": "No more shaking; text readable; 98-99% of game frames shown (was as low as 63% in places in the player's session); softer, TV-like edges"
+  },
+  {
+   "when": "2026-11-25T23:10:00+01:00",
+   "area": "Speed",
+   "change": "Display updates queued behind the drawing (also for the flip): the game thread no longer waits for the renderer at every vsync and flip",
+   "effect": "Intro 92% -> 95% of real speed on average; gameplay 99% -> 100% with every game frame shown and far fewer sound gaps (4 short ones, was 21)"
   }
  ],
  "backlog": [

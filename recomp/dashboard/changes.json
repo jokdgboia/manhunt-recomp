@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-25T23:10:00+01:00",
+   "area": "Speed",
+   "change": "Display updates queued behind the drawing (also for the flip): the game thread no longer waits for the renderer at every vsync and flip",
+   "effect": "Intro 92% -> 95% of real speed on average; gameplay 99% -> 100% with every game frame shown and far fewer sound gaps (4 short ones, was 21)"
+  },
+  {
    "when": "2026-11-25T21:08:00+01:00",
    "area": "Picture",
    "change": "Whole frames instead of line-doubled fields; frames queued for the window; TV-like smoothing when scaling (G cycles soft, smooth, sharp)",
@@ -164,7 +170,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T20:09:11Z"
+   "value": "2026-11-25T22:10:19Z"
   }
  ]
 }

@@ -7,7 +7,7 @@
    "detail": "Interlaced output had been shown 'bob' style: each vsync only the current field's lines, doubled, so the picture moved a line up and down 60 times a second and lost half its vertical detail. Whole frames are shown now: two vsyncs of the same game frame are pixel-identical",
    "task": "Steady picture, every frame, cutscenes at full speed",
    "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
-   "updated": "2026-11-25T21:10:00+01:00"
+   "updated": "2026-11-25T23:15:00+01:00"
   },
   {
    "order": 2,
@@ -16,7 +16,7 @@
    "detail": "The window only showed the newest picked-up frame and missed frames after a slow pick-up (38-47 of 60 at times in the player's session). Frames now wait in a short queue: 99% reach the screen in the intro and 98% in gameplay (88% and 97% before)",
    "task": "Steady picture, every frame, cutscenes at full speed",
    "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
-   "updated": "2026-11-25T21:10:00+01:00"
+   "updated": "2026-11-25T23:15:00+01:00"
   },
   {
    "order": 3,
@@ -25,16 +25,16 @@
    "detail": "Manhunt never uses the PS2's own edge antialiasing: on a TV the picture was simply soft. Scaled to a big monitor the raw frame showed every stair-step. New picture modes when scaling: soft (TV-like, the default), smooth (FXAA, then soft) and sharp; G cycles them. FXAA alone was left out: over the camcorder scanlines it broke up subtitle letters",
    "task": "Steady picture, every frame, cutscenes at full speed",
    "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
-   "updated": "2026-11-25T21:10:00+01:00"
+   "updated": "2026-11-25T23:15:00+01:00"
   },
   {
    "order": 4,
    "step": "Cutscenes below real speed",
-   "status": "to do",
-   "detail": "Intro cutscenes at 70-93% in the player's session, and 64-66% for a few seconds about two minutes in. Next: one measurement run to see whether the movie decoder, the renderer or the game's own work limits them",
+   "status": "running",
+   "detail": "Measured without a profiler's distortion: in the slow intro stretches the game thread was saturated, about 60-65% of real time running the vector unit (VU1) programs that turn models into triangles, 15-23% waiting for the renderer at every vsync and frame flip. The waits are gone: display updates now queue behind the drawing, so the game no longer waits for it. Intro 92% -> 95% average, gameplay 99% -> 100% with every frame shown. The heaviest stretch (~73%) is now VU1 work alone; next lever: run VU1 on its own thread, as on the PS2",
    "task": "Steady picture, every frame, cutscenes at full speed",
    "why": "In the second play session the picture shook up and down all the time, text was hard to read, and cutscenes were still laggy.",
-   "updated": "2026-11-25T21:10:00+01:00"
+   "updated": "2026-11-25T23:15:00+01:00"
   }
  ],
  "meta": [
@@ -50,7 +50,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T20:09:11Z"
+   "value": "2026-11-25T22:10:19Z"
   }
  ]
 }
