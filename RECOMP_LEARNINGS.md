@@ -138,6 +138,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | White sheet / missing textures | the game's texture cache or VRAM allocator starving (RenderWare raster locks) |
 | Game runs at a fraction of real time but GS thread idle | VU1 interpreter / EE scheduler; profile (section 6) |
 | Clock-dependent logic too slow/fast | COP0 perf counter, spinning-thread time charging |
+| Some scenes slow, game thread waiting in `gsAsyncSync`, GS worker ~100% busy | GS-bound: `PS2X_GSLOAD=1`, then parallelize (section 6) |
 | Cutscene/effect black, or freezes of seconds with `[vu1budget]` hits (`PS2X_VU1STATS=1`) | DMA chain cut short (`[dma] chain cut` in the log; section 3), or the wrong VU1 program resident: log uploads/calls with `PS2X_VU1PROGLOG=start:secs` |
 | Black band on one side of a *screenshot* only | the game displays 512 of the 640-wide buffer; the window stretches it, so check the window before chasing it |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
@@ -173,6 +174,8 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   at the start address: shows which program a batch really ran), `PS2X_VIFHIST`,
   `PS2X_VU1TRACE_ITOP=n` (trace only programs started with that ITOP).
 - **DMA:** `PS2X_DMASTATS=1` (largest source chain so far: tags, bytes).
+- **GS renderer:** `PS2X_GS_BATCH=0` (no batching), `PS2X_GS_BATCHCHECK=1` (byte-exact
+  batch checker), `PS2X_GSLOAD=1` (time per primitive kind; turns batching off).
 - **IOP/EE:** `PS2X_RPC_TRACE=sid,…`, `PS2X_DEBUGPRINT=addr` (route the game's stripped
   debug print to the log), `PS2X_CALLPROFILE`.
 - Disassembly helpers: `tools/dis.py ADDR` (annotated, from the generated C++ comments),
@@ -192,6 +195,30 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 - Microcode is re-uploaded constantly (RenderWare swaps pipelines: hundreds of `MPG`
   uploads per second, ~15 distinct programs at 0x1000–0x3FFF), so anything keyed on
   "code generation" must re-identify code cheaply (hash the block, not 16 KB).
+- **Once VU1 is fast, the software GS becomes the bottleneck in heavy scenes.** Signs:
+  the game thread waits in `gsAsyncSync()` (here 29% of it, at every flip, from the
+  vblank handler's CSR read) and the GS worker thread is ~98% busy. `PS2X_GSLOAD=1`
+  splits renderer time by primitive kind: Manhunt's intro draws ~500,000 small
+  textured triangles a second (~150 px each), all *serially*, because only primitives
+  over 8,192 px were split into parallel row bands.
+- **Fix: queue primitives and draw the queue band-parallel.** Each 16-row band draws
+  every queued primitive in order, so per-pixel order is exactly serial order. Cut the
+  queue when a new primitive's texture pages overlap queued writes (or its writes overlap
+  queued texture reads), when two buffer layouts write the same pages, and before any
+  other VRAM access; give indexed textures the CLUT that was current when they were
+  queued. Track pages as a 512-bit mask (4 MB / 8 KB). Result: intro 64–81% → 100%.
+- **Verify renderer changes byte-exactly in the real game:** `PS2X_GS_BATCHCHECK=1`
+  draws each batch both ways from the same VRAM and compares all 4 MB. It caught a
+  palette bug on the first try; the clue was that *serial* drawing was not repeatable
+  either (the helper threads of large primitives did not inherit the CLUT snapshot).
+- **Thread priorities matter on Apple silicon (4 performance cores).** GCD workers at
+  user-interactive QoS preempted the default-QoS game thread, so parallel drawing made
+  CPU-bound gameplay *slower* (104% → 88%). Run the emulated CPU and the GS worker at
+  user-interactive (`pthread_set_qos_class_self_np`) and helpers at user-initiated.
+- **`sample` slows the game** (more with more threads): don't read speed from the
+  seconds a profile was being taken.
+- Compare runs at the same **game frame** (vsync), not wall time: a faster build is
+  further into the game at the same second. `[run:tick]` lines carry host time `t=`.
 
 ---
 
@@ -356,10 +383,10 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
 
 ## 14. In progress / open
 
-- Remaining cost (2026-11-24, gameplay 81–94%, heavy intro scenes 76–78% of real
-  speed): translated VU1 code ~36% of the game thread, I/O processor interpreter ~9%,
-  idle (pacing) ~14% in light scenes. Next: VU1 on its own thread or leaner per-pair
-  bookkeeping, the IOP.
+- 2026-11-25: the test route (intro, then gameplay) runs at 100% of real speed from
+  the intro on. Still to check: other levels, heavier fights. Next levers if needed:
+  the flip still waits for the GS (ordered display updates would let the CPU run one
+  frame ahead), translated VU1 code (~36% of the game thread), the IOP interpreter.
 - VU1 "budget hit" loops: the ones in cutscenes were the DMA chain cut (fixed
   2026-11-25); none left on the test route. Recheck level loading.
 - VU0 macro VDIV/VSQRT/VRSQRT (section 3).

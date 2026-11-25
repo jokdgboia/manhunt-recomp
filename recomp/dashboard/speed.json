@@ -353,14 +353,6 @@
    "last_vsync": 2322
   },
   {
-   "run": "boot_prof2",
-   "at": "2026-11-23T22:23:50Z",
-   "speed_pct": 101.7,
-   "phase": "boot and menus",
-   "drawn": false,
-   "last_vsync": 2443
-  },
-  {
    "run": "boot_obj1",
    "at": "2026-11-23T22:24:58Z",
    "speed_pct": 101.7,
@@ -455,14 +447,6 @@
    "phase": "boot and menus",
    "drawn": false,
    "last_vsync": 1709
-  },
-  {
-   "run": "boot_gsload1",
-   "at": "2026-11-23T23:50:17Z",
-   "speed_pct": 2.0,
-   "phase": "boot and menus",
-   "drawn": false,
-   "last_vsync": 1659
   },
   {
    "run": "boot_gsbig1",
@@ -897,14 +881,6 @@
    "last_vsync": 5685
   },
   {
-   "run": "boot_ab1",
-   "at": "2026-11-24T11:06:22Z",
-   "speed_pct": 45.9,
-   "phase": "level",
-   "drawn": false,
-   "last_vsync": 5545
-  },
-  {
    "run": "boot_ab2",
    "at": "2026-11-24T11:12:37Z",
    "speed_pct": 59.1,
@@ -1319,6 +1295,118 @@
    "phase": "level",
    "drawn": true,
    "last_vsync": 11284
+  },
+  {
+   "run": "boot_interp1",
+   "at": "2026-11-25T00:11:05Z",
+   "speed_pct": 85.1,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8689
+  },
+  {
+   "run": "boot_prof2",
+   "at": "2026-11-25T00:13:14Z",
+   "speed_pct": 67.9,
+   "phase": "boot and menus",
+   "drawn": false,
+   "last_vsync": 4355
+  },
+  {
+   "run": "boot_gsload1",
+   "at": "2026-11-25T00:22:05Z",
+   "speed_pct": 91.7,
+   "phase": "boot and menus",
+   "drawn": false,
+   "last_vsync": 3299
+  },
+  {
+   "run": "boot_gschk1",
+   "at": "2026-11-25T00:32:57Z",
+   "speed_pct": 72.9,
+   "phase": "boot and menus",
+   "drawn": false,
+   "last_vsync": 2979
+  },
+  {
+   "run": "boot_gschk2",
+   "at": "2026-11-25T00:37:59Z",
+   "speed_pct": 70.4,
+   "phase": "boot and menus",
+   "drawn": false,
+   "last_vsync": 2999
+  },
+  {
+   "run": "boot_gschk3",
+   "at": "2026-11-25T00:42:15Z",
+   "speed_pct": 78.1,
+   "phase": "boot and menus",
+   "drawn": false,
+   "last_vsync": 1846
+  },
+  {
+   "run": "boot_gschk4",
+   "at": "2026-11-25T00:47:00Z",
+   "speed_pct": 102.7,
+   "phase": "boot and menus",
+   "drawn": false,
+   "last_vsync": 2923
+  },
+  {
+   "run": "boot_batch1",
+   "at": "2026-11-25T00:51:00Z",
+   "speed_pct": 78.5,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 12447
+  },
+  {
+   "run": "boot_ab1",
+   "at": "2026-11-25T00:58:28Z",
+   "speed_pct": 90.1,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 12415
+  },
+  {
+   "run": "boot_ab0",
+   "at": "2026-11-25T01:02:20Z",
+   "speed_pct": 102.8,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 11559
+  },
+  {
+   "run": "boot_qos1",
+   "at": "2026-11-25T01:09:47Z",
+   "speed_pct": 104.0,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 13140
+  },
+  {
+   "run": "boot_qos0",
+   "at": "2026-11-25T01:13:40Z",
+   "speed_pct": 105.5,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 11550
+  },
+  {
+   "run": "boot_gschk5",
+   "at": "2026-11-25T01:18:54Z",
+   "speed_pct": 204.9,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 10865
+  },
+  {
+   "run": "boot_gschk6",
+   "at": "2026-11-25T01:22:10Z",
+   "speed_pct": 73.5,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 8735
   }
  ],
  "meta": [
@@ -1334,7 +1422,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T00:03:26Z"
+   "value": "2026-11-25T01:23:09Z"
   }
  ]
 }

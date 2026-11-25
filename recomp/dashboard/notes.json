@@ -2,8 +2,8 @@
  "about": "Kept by Claude while working: the current task's sub-steps and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json and changes.json.",
  "current": {
   "task": "Fix the freezes and black cutscenes, then speed",
-  "why": "The user saw multi-second freezes with camera shake and in-engine cutscenes staying black. Both came from frames being cut short before they reached the VU1.",
-  "updated": "2026-11-25T01:05:00+01:00",
+  "why": "The user saw multi-second freezes, black in-engine cutscenes and lag. The freezes and black screens came from frames cut short before the VU1; the lag in heavy scenes from the software renderer drawing small triangles one at a time.",
+  "updated": "2026-11-25T02:30:00+01:00",
   "steps": [
    {
     "step": "Find what runs during a freeze",
@@ -27,8 +27,28 @@
    },
    {
     "step": "Translate VU1 programs that only now run",
-    "status": "in progress",
-    "detail": "The effect programs used to fail; capture them so they run as translated code instead of the interpreter"
+    "status": "done",
+    "detail": "Not needed: a new counter shows 0% of VU1 work running in the interpreter, the effect programs were already translated"
+   },
+   {
+    "step": "Find what limits speed in the intro scenes",
+    "status": "done",
+    "detail": "The renderer thread was 98% busy: about 500,000 small textured triangles a second, drawn one at a time. The game thread waited for it at every frame flip (29% of its time)"
+   },
+   {
+    "step": "Draw batches of small triangles on all cores",
+    "status": "done",
+    "detail": "Each band of 16 rows draws every queued triangle in order, so each pixel gets exactly the serial result. Checked byte-for-byte: 160,000 batches (100 million triangles) with no differing byte"
+   },
+   {
+    "step": "Thread priorities",
+    "status": "done",
+    "detail": "The drawing helpers were preempting the emulated CPU and made gameplay slower; the CPU and renderer threads now have the highest priority, helpers one below"
+   },
+   {
+    "step": "Speed run",
+    "status": "done",
+    "detail": "Same route: intro scenes 64-81% of real speed before, 100% now; gameplay 86-108% before, 100% now (100% is the cap: the game runs in real time)"
    },
    {
     "step": "Look for other freezes in gameplay",
@@ -266,6 +286,12 @@
    "area": "Rendering",
    "change": "DMA chains are read to the end (the reader stopped after 4,096 tags)",
    "effect": "Fixes black camcorder cutscenes and multi-second freezes: heavy frames (about 8,000 tags) lost their second half, and the VU1 ran effect batches with the wrong program until its safety limit. Speed unchanged"
+  },
+  {
+   "when": "2026-11-25T02:20:00+01:00",
+   "area": "Speed",
+   "change": "Renderer draws batches of small triangles on all cores; CPU and renderer threads get top priority",
+   "effect": "Intro scenes 64-81% to 100% of real speed, gameplay 86-108% to 100% on the test route. Output checked byte-for-byte against serial drawing (160,000 batches)"
   }
  ]
 }

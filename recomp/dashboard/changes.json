@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-25T02:20:00+01:00",
+   "area": "Speed",
+   "change": "Renderer draws batches of small triangles on all cores; CPU and renderer threads get top priority",
+   "effect": "Intro scenes 64-81% to 100% of real speed, gameplay 86-108% to 100% on the test route. Output checked byte-for-byte against serial drawing (160,000 batches)"
+  },
+  {
    "when": "2026-11-25T01:02:00+01:00",
    "area": "Rendering",
    "change": "DMA chains are read to the end (the reader stopped after 4,096 tags)",
@@ -128,7 +134,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T00:03:26Z"
+   "value": "2026-11-25T01:23:09Z"
   }
  ]
 }
