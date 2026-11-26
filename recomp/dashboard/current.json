@@ -2,57 +2,57 @@
  "rows": [
   {
    "order": 1,
-   "step": "Cutscenes below real speed",
+   "step": "Scripted test walk did nothing at full speed",
    "status": "done",
-   "detail": "The 3D model work of each frame (VIF1/VU1) now runs on its own thread while the game's CPU goes on, as on the PS2. The heaviest intro stretch runs at 100% of real speed (was 73-79%), so sound and pictures stay in step. There the game draws 17-22 frames a second: the model work itself (~29 ms a frame) is now the limit.",
-   "task": "The proposed list, in order: cutscene speed, movie sound, menu music, save states",
-   "why": "After the second play session: cutscenes still laggy, the reporter movie silent, the menu music jumping once, and a wish to save anywhere.",
-   "updated": "2026-11-26T09:27:00+01:00"
+   "detail": "Scripted presses can now be timed in game frames instead of seconds, so a route replays the same game moment in every run whatever the load times. The walk into the first level moves the player again, to the same spot in every run.",
+   "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
+   "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
+   "updated": "2026-11-26T13:53:00+01:00"
   },
   {
    "order": 2,
-   "step": "Freeze in the intro with the new thread",
+   "step": "Soft freeze in the first level (same frame shown, sound on, controls dead)",
    "status": "done",
-   "detail": "1 run in 2 to 6 froze, always at the same spot. Cause: an earlier fix of mine for the game's texture cache returned in a way the scheduler mishandled when an event arrived at exactly that call; the new thread's frequent events made that likely. Fixed, with a freeze report that pinned it down. Also, as on the PS2, nothing asynchronous now reaches a thread while it has interrupts switched off.",
-   "task": "The proposed list, in order: cutscene speed, movie sound, menu music, save states",
-   "why": "After the second play session: cutscenes still laggy, the reporter movie silent, the menu music jumping once, and a wish to save anywhere.",
-   "updated": "2026-11-26T09:27:00+01:00"
+   "detail": "Found while retiming the walk: in about every second test run the game stopped reading the controller and kept showing one frame. Cause: two of the game's drawing routines call each other; when the scheduler paused the inner call, the runtime took the pause for a return and let the outer routine run on with the inner one's stack, which sent the frame presenter into an endless loop. The runtime now tells a paused call from a finished one. Before: 1 run in 2 froze; after: 0 in 6.",
+   "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
+   "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
+   "updated": "2026-11-26T13:53:00+01:00"
   },
   {
    "order": 3,
-   "step": "No sound in movies",
-   "status": "done",
-   "detail": "Three faults: the sound chip's streaming input was not emulated; the stand-in for Sony's movie library dropped every sound packet the game was not ready for (the first nine, with the sound header, so the rest played a byte out of step: loud noise); and the I/O processor's memory was never reused after loads, so the movie's sound buffer came back empty. All three fixed: the reporter scene and the logo music play at their normal level.",
-   "task": "The proposed list, in order: cutscene speed, movie sound, menu music, save states",
-   "why": "After the second play session: cutscenes still laggy, the reporter movie silent, the menu music jumping once, and a wish to save anywhere.",
-   "updated": "2026-11-26T09:27:00+01:00"
+   "step": "Later scenes from saved games",
+   "status": "next",
+   "detail": "The player's card (last saved Tuesday 20:44) is copied as snapshot player-2026-11-26 for test runs (the player's own card is never written by tests). Next: a scripted Load Game route, then check speed, sound and freezes there.",
+   "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
+   "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
+   "updated": "2026-11-26T13:53:00+01:00"
   },
   {
    "order": 4,
-   "step": "Menu music jumps at the new-game load",
-   "status": "done",
-   "detail": "The sound chip followed the I/O processor's clock, which runs ahead during loads, made that sound at once, and the excess was dropped. It now keeps the CPU's pace: no sound dropped at the load in any test run (was ~1.3 s).",
-   "task": "The proposed list, in order: cutscene speed, movie sound, menu music, save states",
-   "why": "After the second play session: cutscenes still laggy, the reporter movie silent, the menu music jumping once, and a wish to save anywhere.",
-   "updated": "2026-11-26T09:27:00+01:00"
+   "step": "Safety nets",
+   "status": "todo",
+   "detail": "Regression screenshots at fixed game frames after each change; an automatic backup of the memory card at every launch.",
+   "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
+   "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
+   "updated": "2026-11-26T13:53:00+01:00"
   },
   {
    "order": 5,
-   "step": "Save anywhere (prototype)",
-   "status": "done",
-   "detail": "F5 saves, F9 loads, while the game runs (cutscenes and gameplay). Checked by loading 20 s back into the intro cutscene: the same frames play again. Not yet: loading after restarting the game, and some of the runtime's own bookkeeping (memory card handles, disc streaming position). Keep using the game's own save points for real progress.",
-   "task": "The proposed list, in order: cutscene speed, movie sound, menu music, save states",
-   "why": "After the second play session: cutscenes still laggy, the reporter movie silent, the menu music jumping once, and a wish to save anywhere.",
-   "updated": "2026-11-26T09:27:00+01:00"
+   "step": "Mac app polish",
+   "status": "todo",
+   "detail": "A double-clickable .app, key remapping, fullscreen toggle.",
+   "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
+   "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
+   "updated": "2026-11-26T13:53:00+01:00"
   },
   {
    "order": 6,
-   "step": "Next",
-   "status": "next",
-   "detail": "Retime the test route (the scripted walk stopped working at full speed), then the later scenes with card snapshots, regression screenshots, automatic card backups, and the Mac app polish. Cutscene frame rate in the heaviest stretch is limited by the vector unit emulation itself (a larger job).",
-   "task": "The proposed list, in order: cutscene speed, movie sound, menu music, save states",
-   "why": "After the second play session: cutscenes still laggy, the reporter movie silent, the menu music jumping once, and a wish to save anywhere.",
-   "updated": "2026-11-26T09:27:00+01:00"
+   "step": "Higher internal resolution",
+   "status": "todo",
+   "detail": "Asked by the player. The graphics chip is emulated in software at the PS2's own resolution; rendering 3D at 2x means 4x the pixels and keeping Manhunt's screen effects (which read the picture back as a texture) working at the new size. To be measured and estimated after the list above.",
+   "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
+   "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
+   "updated": "2026-11-26T13:53:00+01:00"
   }
  ],
  "meta": [
@@ -68,7 +68,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T08:25:48Z"
+   "value": "2026-11-26T12:53:44Z"
   }
  ]
 }

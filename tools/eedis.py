@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Annotated disassembly of recompiled functions.
 
-Usage: python3 tools/dis.py ADDR_OR_NAME [...]
+Usage: python3 tools/eedis.py ADDR_OR_NAME [...]
 Reads the per-instruction comments of recomp/ghidra/output/*.cpp and adds
 stub names, string literals (lui/addiu pairs) and callee names.
 """

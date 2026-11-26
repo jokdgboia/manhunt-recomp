@@ -174,6 +174,19 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   0x117ad0 every time), once the DMA worker's completion events made checkpoints at
   that call likely (1 run in 2-6). Generated stub wrappers already set pc = ra first.
   Diagnose with the `[freeze]` report (below): the current thread's pc never moves.
+- **"pc unchanged" must not count as a return while the callee is being suspended.**
+  The same rule misfired with *recursion*: Manhunt's RenderWare packet builders A
+  (0x432ae8) and B (0x4324e8) call each other (X → A → B → A …). When the scheduler
+  deferred the inner call B → A, pc was left at A's entry; unwinding, the outer call
+  X → A saw pc == its target, took it for "returned", and X ran on with the inner
+  frame's registers (sp 0x30 off), returned through a wrong stack slot into the frame
+  presenter 0x43ed18 with ra = 0x43ed18, which then called itself forever: the same
+  frame shown at 30 fps, sound on, input dead, no `[freeze]` (flips continue). ~1 run
+  in 2 once the DMA worker made checkpoints frequent. Fix: count every unwind start
+  (a checkpoint that fires, a jump out of the function, a missing target) and accept
+  "pc unchanged" only if nothing below the call started unwinding
+  (`g_eeGuestUnwinds` in `dispatchGuestBranch`). Any game with recursion between
+  functions can hit this; found with `PS2X_XFER_TRIGGER` (section 5).
 - **Interrupts wait while the thread has them off (DI).** Translated DI/EI only flip
   Status.EIE; the scheduler delivered queued handlers, processed events and preempted
   threads at any checkpoint regardless. On the PS2 all of those are interrupts, and
@@ -235,6 +248,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Frame drops or stutter at 100% speed | `[perf]`: `shown` < `gameframes`, high `getframe`/`loopmax`: the window waits for the renderer; pick frames up on their own thread (section 6) |
 | Saves exist on the card but the game's load menu shows the slots empty | `[MC] GetDir` order (`[MC]` lines list it): games expect creation order (section 3) |
 | Freeze (no game frames, CPU still waiting on vblanks), the same pc in every `[freeze]` report | a host override that returns without `ctx->pc = ra`, called again and again by the dispatcher (section 3); else an interrupt delivered under DI |
+| Picture frozen but frames still flip, sound plays, input dead (`PS2X_PAD_TRACE=1` prints `[pad] no pad read`) | a function returning into its own start after a call took a suspension for a return (section 3, recursion); `PS2X_XFER_TRIGGER=<that function>` prints the 400 transfers before it |
 | Movie sound is loud noise | samples a byte out of step: lost or misordered sound packets (libmpeg callback semantics, section 3). Check level and smoothness (RMS, lag-1 correlation: speech ~0.7, music ~0.99, misaligned PCM ~0.1 with RMS ~18000) and compare an IOP buffer dump (`PS2X_PCM_DUMP`) with the stream in the disc image |
 | Movie silent, `[iop:heap] no room` | the IOP heap allocator (section 3) |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
@@ -249,12 +263,21 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   can't open), caps the log at 200 MB.
 - **Input scripting:** `PS2X_AUTOPRESS="15:X,18:X,215:LU:25"` = press X at 15 s, …, hold
   left-stick-up from 215 s for 25 s. Names: buttons, `L2/R2`, sticks `LU LD LL LR RU RD RL RR`.
-  Gets through menus deterministically. Keyboard: WASD = left stick, arrows = D-pad,
+  A leading `v` counts emulated vsyncs instead (duration too; default 12):
+  `"v880:X,v4400:LU:300"`. Use vsyncs for routes: host seconds drift with load times and
+  speed (a seconds route that walked at 75% speed did nothing at 100%), vsyncs replay
+  the same game moment every run. Keyboard: WASD = left stick, arrows = D-pad,
   IJKL = right stick, X/Space = ✕, C/Esc = ○, Z = □, V = △, Q/E = L1/R1,
   Shift = L2/R2, Enter = Start, Tab = Select.
 - **Screenshots:** `PS2X_SHOTS=1 PS2X_SHOT_EVERY=N` → `frame_N.png`;
   `PS2X_SHOT_VSYNC="4700,4900"` → `vsync_N.png` at exact game vsyncs (use for A/B).
   Tile them with `sips` + a small Python script for side-by-side review.
+- **Control flow:** `PS2X_XFER_TRIGGER=addr` keeps the last 400 guest transfers (calls,
+  jumps, scheduler dispatches and yields, interrupt start/end, with sp/ra/a0/v0) and
+  prints them the first time a transfer reaches `addr` with ra == addr (a function about
+  to return into its own start). `PS2X_PAD_TRACE=1`: pad state changes, a line every 300
+  reads, and when reads stop for 3 s of game time a `[freeze]` thread report, a 3 s call
+  profile and the transfer history.
 - **Memory:** `PS2X_PEEK="secs:addr,…"`, `PS2X_FINDWORD="secs:word,…"`,
   `PS2X_WRITEWATCH=addr,secs` (reports the guest PC of writes), `PS2X_RAMDUMP`.
   Recipe that found the "wrong microcode" bug: FINDWORD the address of a code packet →
@@ -293,7 +316,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   movie's sound level every 2 s (peak, rms, clipped, smooth).
 - **IOP/EE:** `PS2X_RPC_TRACE=sid,…`, `PS2X_DEBUGPRINT=addr` (route the game's stripped
   debug print to the log), `PS2X_CALLPROFILE`.
-- Disassembly helpers: `tools/dis.py ADDR` (annotated, from the generated C++ comments),
+- Disassembly helpers: `tools/eedis.py ADDR` (annotated, from the generated C++ comments),
   `tools/irxdis.py` (IOP modules).
 
 ---
@@ -378,6 +401,15 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 - Keep shell globs quoted under zsh (`no matches found` aborts the command).
 - Never `rm -f $VAR/*` in scripts (blocked by the safety check, and dangerous when empty):
   use `"${VAR:?}"/*` or fresh directories.
+- Don't name a helper script after a Python standard module: `tools/dis.py` shadowed
+  `dis` for every script in `tools/` (Python puts the script's folder first on the path),
+  so anything importing `inspect` ran the disassembler instead. Renamed `tools/eedis.py`.
+- Regression check after engine changes: `python3 tools/regress.py run` replays the
+  new-game route (timed in vsyncs), compares screenshots at fixed vsyncs with
+  `recomp/regress/reference/` (sheet: reference | latest | differences) and summarises
+  speed, sound gaps/drops, freezes and controller reads; `update` takes the latest
+  shots as the new reference. The launcher backs up the memory card before every
+  session (`recomp/cards/auto-<date>`, ten kept; `tools/card.sh load NAME` restores).
 
 ---
 
@@ -466,7 +498,7 @@ and host pacing still holds vblanks to real time. Register the loop in the game 
 (`manhunt_overrides.cpp`); `PS2X_MANHUNT_IDLE=0` turns it off.
 
 **For another game:** run with `PS2X_DISPATCHSTATS=1`; if a handful of addresses dominate,
-disassemble them (`tools/dis.py`). If it's a pure poll of memory that interrupt handlers
+disassemble them (`tools/eedis.py`). If it's a pure poll of memory that interrupt handlers
 change, register it the same way. Any RenderWare game will have this same flush loop
 (find it by its shape: D_STAT/VIF1 status check, `bc0f` loop, then a loop comparing
 two gp-relative pointers and a byte, with an optional callback).
@@ -569,6 +601,11 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-11-26 morning: soft freeze in gameplay found and fixed (recursion vs. "pc
+  unchanged" return rule, section 3). The scripted route now uses vsyncs and walks the
+  player again. Next: later scenes from card snapshots, regression screenshots, card
+  backups, Mac app polish; then higher internal resolution (asked by the player).
 
 - 2026-11-26 night: VIF1/VU1 on a worker thread (intro at 100% of real speed), movie
   sound, steady menu music, the texture-cache override freeze fixed. Open: the

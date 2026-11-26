@@ -24,14 +24,14 @@
   {
    "order": 4,
    "item": "Test the later scenes",
-   "status": "to do",
+   "status": "in progress",
    "detail": "Only scene 1 has been checked. Card snapshots from the player's progress (tools/card.sh save) let test runs start each later scene directly",
    "added": "2026-11-25"
   },
   {
    "order": 5,
    "item": "Regression screenshots and automatic card backups",
-   "status": "to do",
+   "status": "done",
    "detail": "A fixed route whose inputs follow game time, with screenshots compared to approved ones after each engine change; a card copy kept at every launch (last 5)",
    "added": "2026-11-25"
   },
@@ -41,6 +41,13 @@
    "status": "to do",
    "detail": "A double-clickable .app with an icon instead of the .command, key remapping, a fullscreen toggle",
    "added": "2026-11-25"
+  },
+  {
+   "order": 7,
+   "item": "Higher internal resolution (sharper 3D)",
+   "status": "to do",
+   "detail": "",
+   "added": ""
   }
  ],
  "meta": [
@@ -56,7 +63,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T08:25:48Z"
+   "value": "2026-11-26T12:53:44Z"
   }
  ]
 }

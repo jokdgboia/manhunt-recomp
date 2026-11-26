@@ -22,6 +22,19 @@ RUNNER="$ROOT/recomp/play/ps2EntryRunner"
 [ -x "$RUNNER" ] || RUNNER="$ROOT/PS2Recomp/out/build/ps2xRuntime/ps2EntryRunner"
 cd "$ROOT/recomp/game" || exit 1
 
+# Back up the memory card before every session, as recomp/cards/auto-<date>
+# (the ten newest are kept). "tools/card.sh list" shows them, and
+# "tools/card.sh load NAME" (with the game closed) brings one back.
+CARDS="$ROOT/recomp/cards"
+if [ -d "$ROOT/recomp/game/mc0" ]; then
+    if "$ROOT/tools/card.sh" save "auto-$(date +%Y%m%d_%H%M%S)" >/dev/null 2>&1; then
+        echo "Memory card backed up (recomp/cards)"
+    fi
+    ls -1d "$CARDS"/auto-2* 2>/dev/null | sort -r | tail -n +11 | while read -r old; do
+        case "$old" in "$CARDS"/auto-2*) rm -rf "$old" ;; esac
+    done
+fi
+
 LOGS="$ROOT/recomp/sessions"
 mkdir -p "$LOGS"
 ls -1t "$LOGS"/play_*.log 2>/dev/null | tail -n +5 | while read -r old; do rm -f "$old"; done

@@ -1,6 +1,24 @@
 {
  "rows": [
   {
+   "when": "2026-11-26T13:53:00+01:00",
+   "area": "Stability",
+   "change": "A call the scheduler pauses is no longer mistaken for a call that returned (two of the game's drawing routines call each other, and a paused inner call looked like a finished outer one)",
+   "effect": "No more soft freeze in the first level (one frame shown over and over, sound on, controls dead): 1 test run in 2 before, 0 in 6 after"
+  },
+  {
+   "when": "2026-11-26T13:53:00+01:00",
+   "area": "Tools",
+   "change": "Scripted test input can be timed in game frames; a regression tool replays the route and compares screenshots at fixed frames",
+   "effect": "The scripted walk into the first level works again and lands on the same spot in every run"
+  },
+  {
+   "when": "2026-11-26T13:53:00+01:00",
+   "area": "Tools",
+   "change": "The launcher backs up the memory card before every session (recomp/cards/auto-<date>, ten kept)",
+   "effect": "A broken or overwritten save can be brought back with tools/card.sh load"
+  },
+  {
    "when": "2026-11-26T09:25:00+01:00",
    "area": "Tools",
    "change": "Save states (prototype): F5 saves the moment, F9 goes back to it, while the game runs",
@@ -200,7 +218,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T08:25:48Z"
+   "value": "2026-11-26T12:53:44Z"
   }
  ]
 }
