@@ -12116,12 +12116,13 @@ index 37b6a4d..f78a27b 100644
 +    m_dmaWorkerWork.notify_one();
 +}
 diff --git a/ps2xRuntime/src/lib/ps2_pad.cpp b/ps2xRuntime/src/lib/ps2_pad.cpp
-index 8590f14..1639b83 100644
+index 8590f14..7c63d53 100644
 --- a/ps2xRuntime/src/lib/ps2_pad.cpp
 +++ b/ps2xRuntime/src/lib/ps2_pad.cpp
-@@ -1,6 +1,13 @@
+@@ -1,6 +1,14 @@
  #include "runtime/ps2_pad.h"
  #include "ps2_host_backend.h"
++#include <algorithm>
 +#include <atomic>
 +#include <cctype>
 +#include <chrono>
@@ -12133,7 +12134,7 @@ index 8590f14..1639b83 100644
  
  namespace
  {
-@@ -25,6 +32,420 @@ namespace
+@@ -25,6 +33,420 @@ namespace
      constexpr uint16_t PAD_L2 = 0x0100u;
  }
  
@@ -12554,10 +12555,61 @@ index 8590f14..1639b83 100644
  bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t size)
  {
      if (!data || size < 32)
-@@ -89,36 +510,38 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
-     }
-     else
-     {
+@@ -38,87 +460,73 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+     data[4] = data[5] = data[6] = data[7] = kPadStickCenter;
+ 
+     uint16_t btns = 0xFFFFu;
+-    constexpr int kGamepad = 0;
+-    const bool useGamepad = IsGamepadAvailable(kGamepad);
+     auto clearBit = [&btns](uint16_t mask)
+     { btns &= ~mask; };
+ 
+-    if (useGamepad)
+-    {
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_FACE_UP))
+-            clearBit(PAD_UP);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_FACE_DOWN))
+-            clearBit(PAD_DOWN);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_FACE_LEFT))
+-            clearBit(PAD_LEFT);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
+-            clearBit(PAD_RIGHT);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+-            clearBit(PAD_CROSS);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))
+-            clearBit(PAD_CIRCLE);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_FACE_LEFT))
+-            clearBit(PAD_SQUARE);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_FACE_UP))
+-            clearBit(PAD_TRIANGLE);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_TRIGGER_1))
+-            clearBit(PAD_L1);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_TRIGGER_1))
+-            clearBit(PAD_R1);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_TRIGGER_2))
+-            clearBit(PAD_L2);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_TRIGGER_2))
+-            clearBit(PAD_R2);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_MIDDLE_RIGHT))
+-            clearBit(PAD_START);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_MIDDLE_LEFT))
+-            clearBit(PAD_SELECT);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_LEFT_THUMB))
+-            clearBit(PAD_L3);
+-        if (IsGamepadButtonDown(kGamepad, GAMEPAD_BUTTON_RIGHT_THUMB))
+-            clearBit(PAD_R3);
+-
+-        float lx = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_LEFT_X);
+-        float ly = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_LEFT_Y);
+-        float rx = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_RIGHT_X);
+-        float ry = GetGamepadAxisMovement(kGamepad, GAMEPAD_AXIS_RIGHT_Y);
+-        data[6] = static_cast<uint8_t>(128 + lx * 127);
+-        data[7] = static_cast<uint8_t>(128 + ly * 127);
+-        data[4] = static_cast<uint8_t>(128 + rx * 127);
+-        data[5] = static_cast<uint8_t>(128 + ry * 127);
+-    }
+-    else
+-    {
 -        if (IsKeyDown(KEY_UP) || IsKeyDown(KEY_W))
 -            clearBit(PAD_UP);
 -        if (IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S))
@@ -12586,33 +12638,65 @@ index 8590f14..1639b83 100644
 -            clearBit(PAD_START);
 -        if (IsKeyDown(KEY_TAB))
 -            clearBit(PAD_SELECT);
-+        // Keyboard, as bound in controls.txt (defaults: arrows = d-pad, WASD =
-+        // left stick, IJKL = right stick; see keyMap above).
-+        const std::pair<Action, uint16_t> buttons[] = {
-+            {ActUp, PAD_UP}, {ActDown, PAD_DOWN}, {ActLeft, PAD_LEFT}, {ActRight, PAD_RIGHT},
-+            {ActCross, PAD_CROSS}, {ActCircle, PAD_CIRCLE}, {ActSquare, PAD_SQUARE}, {ActTriangle, PAD_TRIANGLE},
-+            {ActL1, PAD_L1}, {ActR1, PAD_R1}, {ActL2, PAD_L2}, {ActR2, PAD_R2}, {ActL3, PAD_L3}, {ActR3, PAD_R3},
-+            {ActStart, PAD_START}, {ActSelect, PAD_SELECT},
++    // Keyboard, as bound in controls.txt (defaults: arrows = d-pad, WASD =
++    // left stick, IJKL = right stick; see keyMap above). Always read, so a
++    // connected controller never locks the keyboard out.
++    const std::pair<Action, uint16_t> keyButtons[] = {
++        {ActUp, PAD_UP}, {ActDown, PAD_DOWN}, {ActLeft, PAD_LEFT}, {ActRight, PAD_RIGHT},
++        {ActCross, PAD_CROSS}, {ActCircle, PAD_CIRCLE}, {ActSquare, PAD_SQUARE}, {ActTriangle, PAD_TRIANGLE},
++        {ActL1, PAD_L1}, {ActR1, PAD_R1}, {ActL2, PAD_L2}, {ActR2, PAD_R2}, {ActL3, PAD_L3}, {ActR3, PAD_R3},
++        {ActStart, PAD_START}, {ActSelect, PAD_SELECT},
++    };
++    for (const auto &[action, bit] : keyButtons)
++        if (actionDown(action))
++            clearBit(bit);
++    if (actionDown(ActMoveUp))
++        data[7] = 0x00;
++    else if (actionDown(ActMoveDown))
++        data[7] = 0xFF;
++    if (actionDown(ActMoveLeft))
++        data[6] = 0x00;
++    else if (actionDown(ActMoveRight))
++        data[6] = 0xFF;
++    if (actionDown(ActLookUp))
++        data[5] = 0x00;
++    else if (actionDown(ActLookDown))
++        data[5] = 0xFF;
++    if (actionDown(ActLookLeft))
++        data[4] = 0x00;
++    else if (actionDown(ActLookRight))
++        data[4] = 0xFF;
++
++    // A controller (Xbox layout names: face buttons A B X Y = cross circle
++    // square triangle, LB/RB = L1/R1, LT/RT = L2/R2, Menu/View = Start/Select,
++    // stick clicks = L3/R3). Its buttons add to the keyboard's; a stick counts
++    // once pushed past a small dead zone.
++    constexpr int kGamepad = 0;
++    if (IsGamepadAvailable(kGamepad))
++    {
++        const std::pair<int, uint16_t> padButtons[] = {
++            {GAMEPAD_BUTTON_LEFT_FACE_UP, PAD_UP}, {GAMEPAD_BUTTON_LEFT_FACE_DOWN, PAD_DOWN},
++            {GAMEPAD_BUTTON_LEFT_FACE_LEFT, PAD_LEFT}, {GAMEPAD_BUTTON_LEFT_FACE_RIGHT, PAD_RIGHT},
++            {GAMEPAD_BUTTON_RIGHT_FACE_DOWN, PAD_CROSS}, {GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, PAD_CIRCLE},
++            {GAMEPAD_BUTTON_RIGHT_FACE_LEFT, PAD_SQUARE}, {GAMEPAD_BUTTON_RIGHT_FACE_UP, PAD_TRIANGLE},
++            {GAMEPAD_BUTTON_LEFT_TRIGGER_1, PAD_L1}, {GAMEPAD_BUTTON_RIGHT_TRIGGER_1, PAD_R1},
++            {GAMEPAD_BUTTON_LEFT_TRIGGER_2, PAD_L2}, {GAMEPAD_BUTTON_RIGHT_TRIGGER_2, PAD_R2},
++            {GAMEPAD_BUTTON_MIDDLE_RIGHT, PAD_START}, {GAMEPAD_BUTTON_MIDDLE_LEFT, PAD_SELECT},
++            {GAMEPAD_BUTTON_LEFT_THUMB, PAD_L3}, {GAMEPAD_BUTTON_RIGHT_THUMB, PAD_R3},
 +        };
-+        for (const auto &[action, bit] : buttons)
-+            if (actionDown(action))
++        for (const auto &[button, bit] : padButtons)
++            if (IsGamepadButtonDown(kGamepad, button))
 +                clearBit(bit);
-+        if (actionDown(ActMoveUp))
-+            data[7] = 0x00;
-+        else if (actionDown(ActMoveDown))
-+            data[7] = 0xFF;
-+        if (actionDown(ActMoveLeft))
-+            data[6] = 0x00;
-+        else if (actionDown(ActMoveRight))
-+            data[6] = 0xFF;
-+        if (actionDown(ActLookUp))
-+            data[5] = 0x00;
-+        else if (actionDown(ActLookDown))
-+            data[5] = 0xFF;
-+        if (actionDown(ActLookLeft))
-+            data[4] = 0x00;
-+        else if (actionDown(ActLookRight))
-+            data[4] = 0xFF;
++        constexpr float kDeadZone = 0.15f;
++        const std::pair<int, int> axes[] = {
++            {GAMEPAD_AXIS_LEFT_X, 6}, {GAMEPAD_AXIS_LEFT_Y, 7}, {GAMEPAD_AXIS_RIGHT_X, 4}, {GAMEPAD_AXIS_RIGHT_Y, 5},
++        };
++        for (const auto &[axis, byte] : axes)
++        {
++            const float value = GetGamepadAxisMovement(kGamepad, axis);
++            if (value > kDeadZone || value < -kDeadZone)
++                data[byte] = static_cast<uint8_t>(std::clamp(128.0f + value * 127.0f, 0.0f, 255.0f));
++        }
      }
  
 +    const uint64_t vsyncTick = g_autoPressVsync.load(std::memory_order_relaxed);
@@ -12622,7 +12706,7 @@ index 8590f14..1639b83 100644
      data[3] = static_cast<uint8_t>(btns >> 8);
      return true;
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..84eb7f4 100644
+index 45cb9d2..60145d7 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -12685,7 +12769,7 @@ index 45cb9d2..84eb7f4 100644
  
      constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
      constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
-@@ -373,6 +395,514 @@ namespace
+@@ -373,6 +395,518 @@ namespace
      }
  }
  
@@ -12928,6 +13012,10 @@ index 45cb9d2..84eb7f4 100644
 +extern std::atomic<bool> g_freezeReportRequested;                  // EeScheduler.cpp
 +bool ps2xMpegPlaying();                                             // Kernel/Stubs/MPEG.cpp
 +bool ps2xHotkeyPressed(const char *name);                           // ps2_pad.cpp (controls.txt)
++extern "C" int glfwJoystickPresent(int jid);                         // GLFW, inside raylib
++extern "C" int glfwJoystickIsGamepad(int jid);
++extern "C" const char *glfwGetJoystickName(int jid);
++extern "C" const char *glfwGetJoystickGUID(int jid);
 +bool ps2xFullscreenAtStart();                                       // ps2_pad.cpp
 +extern std::atomic<uint64_t> g_padLastReadVsync;                    // Stubs/Pad.cpp
 +std::atomic<bool> g_callProfileRequest{false};
@@ -13200,7 +13288,7 @@ index 45cb9d2..84eb7f4 100644
  static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
  {
      static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
-@@ -387,14 +917,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -387,14 +921,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
  
      const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
@@ -13324,7 +13412,7 @@ index 45cb9d2..84eb7f4 100644
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
          outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
-@@ -407,12 +1040,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -407,12 +1044,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      uint32_t displayFbp = 0u;
      uint32_t sourceFbp = 0u;
      bool usedPreferredDisplaySource = false;
@@ -13359,7 +13447,7 @@ index 45cb9d2..84eb7f4 100644
      {
          Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
          UpdateTexture(tex, blank.data);
-@@ -427,9 +1076,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -427,9 +1080,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
  
      PS2_IF_AGRESSIVE_LOGS({
          static uint32_t s_uploadDebugCount = 0u;
@@ -13370,7 +13458,7 @@ index 45cb9d2..84eb7f4 100644
              usedPreferredDisplaySource != s_lastPreferred ||
              width != s_lastWidth ||
              height != s_lastHeight)
-@@ -444,6 +1092,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -444,6 +1096,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          }
          ++s_uploadDebugCount;
      });
@@ -13382,7 +13470,7 @@ index 45cb9d2..84eb7f4 100644
      s_lastDisplayFbp = displayFbp;
      s_lastSourceFbp = sourceFbp;
      s_lastPreferred = usedPreferredDisplaySource;
-@@ -451,7 +1104,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -451,7 +1108,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      s_lastHeight = height;
  
      std::fill(s_uploadBuffer.begin(), s_uploadBuffer.end(), 0u);
@@ -13391,7 +13479,7 @@ index 45cb9d2..84eb7f4 100644
      {
          const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
          const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
-@@ -462,25 +1115,278 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -462,25 +1119,278 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          {
              const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
              const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
@@ -13672,7 +13760,7 @@ index 45cb9d2..84eb7f4 100644
  
      m_eeScheduler = std::make_unique<EeScheduler>(*this);
  
-@@ -503,8 +1409,8 @@ PS2Runtime::PS2Runtime()
+@@ -503,8 +1413,8 @@ PS2Runtime::PS2Runtime()
      m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
      m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
      m_guestHeapConfigured = false;
@@ -13683,7 +13771,7 @@ index 45cb9d2..84eb7f4 100644
  }
  
  void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
-@@ -529,6 +1435,7 @@ PS2Runtime::~PS2Runtime()
+@@ -529,6 +1439,7 @@ PS2Runtime::~PS2Runtime()
      try
      {
          requestStop();
@@ -13691,7 +13779,7 @@ index 45cb9d2..84eb7f4 100644
          m_iopSubsystem.reset();
          m_iopHost.reset();
  #if defined(PLATFORM_VITA)
-@@ -537,6 +1444,7 @@ PS2Runtime::~PS2Runtime()
+@@ -537,6 +1448,7 @@ PS2Runtime::~PS2Runtime()
  #else
          if (IsAudioDeviceReady())
          {
@@ -13699,7 +13787,7 @@ index 45cb9d2..84eb7f4 100644
              CloseAudioDevice();
              m_audioBackend.setAudioReady(false);
          }
-@@ -596,7 +1504,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
+@@ -596,7 +1508,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
  {
      auto scope = m_iopHost->enterCall(ctx, rdram);
      request.callToken = scope.token();
@@ -13719,7 +13807,7 @@ index 45cb9d2..84eb7f4 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -665,45 +1584,78 @@ bool PS2Runtime::syncCoreSubsystems()
+@@ -665,45 +1588,78 @@ bool PS2Runtime::syncCoreSubsystems()
      }
  
      m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
@@ -13819,7 +13907,7 @@ index 45cb9d2..84eb7f4 100644
      resetIop();
      m_vu0.reset();
      m_vu1.reset();
-@@ -728,15 +1680,40 @@ bool PS2Runtime::initialize(const char *title)
+@@ -728,15 +1684,59 @@ bool PS2Runtime::initialize(const char *title)
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
@@ -13839,6 +13927,25 @@ index 45cb9d2..84eb7f4 100644
 -        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
 +        SetConfigFlags(FLAG_WINDOW_RESIZABLE | (s_hostVsync ? FLAG_VSYNC_HINT : 0u));
          InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
++        // Controllers: GLFW's id for a controller carries its firmware version,
++        // and the built-in database knows the Xbox Series controller (045e:0b13)
++        // only as firmware 5.01/5.05; with newer firmware (5.23 here) it was seen
++        // but every button read as up. Give all 5.x versions the same layout.
++        {
++            static const char *const kXboxSeriesMac =
++                "a:b0,b:b1,back:b10,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b12,leftshoulder:b6,"
++                "leftstick:b13,lefttrigger:a5,leftx:a0,lefty:a1,rightshoulder:b7,rightstick:b14,righttrigger:a4,"
++                "rightx:a2,righty:a3,start:b11,x:b3,y:b4,platform:Mac OS X,";
++            std::string mappings;
++            char line[512];
++            for (unsigned version = 0x0500u; version <= 0x05FFu; ++version)
++            {
++                std::snprintf(line, sizeof(line), "030000005e040000130b0000%02x%02x0000,Xbox Series Controller,%s\n",
++                              version & 0xFFu, version >> 8, kXboxSeriesMac);
++                mappings += line;
++            }
++            SetGamepadMappings(mappings.c_str());
++        }
 +        // controls.txt "fullscreen_at_start = yes" or PS2X_FULLSCREEN=1.
 +        if (const char *full = std::getenv("PS2X_FULLSCREEN"); ps2xFullscreenAtStart() || (full && full[0] == '1'))
 +        {
@@ -13862,7 +13969,7 @@ index 45cb9d2..84eb7f4 100644
          if (m_debugUiInitCallback)
          {
              m_debugUiInitCallback(*this, m_debugUiUserData);
-@@ -971,9 +1948,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+@@ -971,9 +1971,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
      }
      {
          std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
@@ -13874,7 +13981,7 @@ index 45cb9d2..84eb7f4 100644
      }
  
      LoadedModule module;
-@@ -1064,6 +2040,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+@@ -1064,6 +2063,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
          paths.cdRoot = paths.elfDirectory;
          paths.mcRoot = paths.elfDirectory / "mc0";
      }
@@ -13885,7 +13992,7 @@ index 45cb9d2..84eb7f4 100644
  
      setIoPaths(paths);
  }
-@@ -1317,6 +2297,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1317,6 +2320,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
@@ -13914,7 +14021,7 @@ index 45cb9d2..84eb7f4 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1342,6 +2344,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1342,6 +2367,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
      }
  }
  
@@ -13929,7 +14036,7 @@ index 45cb9d2..84eb7f4 100644
  bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                       R5900Context *ctx,
                                       uint32_t targetPc,
-@@ -1353,6 +2363,90 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1353,6 +2386,90 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
      ctx->pc = targetPc;
      const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
  
@@ -14020,7 +14127,7 @@ index 45cb9d2..84eb7f4 100644
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
      // this charge bounds straight-line call chains that have no local loop.
-@@ -1369,6 +2463,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1369,6 +2486,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -14028,7 +14135,7 @@ index 45cb9d2..84eb7f4 100644
          return false;
      }
  
-@@ -1387,15 +2482,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2505,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -14047,7 +14154,7 @@ index 45cb9d2..84eb7f4 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2501,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2524,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -14067,7 +14174,7 @@ index 45cb9d2..84eb7f4 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3056,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3079,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -14150,7 +14257,7 @@ index 45cb9d2..84eb7f4 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3285,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3308,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -14182,7 +14289,7 @@ index 45cb9d2..84eb7f4 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3421,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3444,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -14196,7 +14303,7 @@ index 45cb9d2..84eb7f4 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3537,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3560,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -14454,7 +14561,7 @@ index 45cb9d2..84eb7f4 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3806,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3829,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -14462,7 +14569,7 @@ index 45cb9d2..84eb7f4 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +3814,11 @@ void PS2Runtime::run()
+@@ -2367,6 +3837,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -14474,7 +14581,7 @@ index 45cb9d2..84eb7f4 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +3837,491 @@ void PS2Runtime::run()
+@@ -2385,13 +3860,491 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -14967,7 +15074,7 @@ index 45cb9d2..84eb7f4 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4334,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4357,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -14988,7 +15095,7 @@ index 45cb9d2..84eb7f4 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2423,27 +4359,254 @@ void PS2Runtime::run()
+@@ -2423,27 +4382,278 @@ void PS2Runtime::run()
          uint32_t presentWidth = FB_WIDTH;
          uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
          UploadFrame(frameTex, this, presentWidth, presentHeight);
@@ -15080,6 +15187,30 @@ index 45cb9d2..84eb7f4 100644
 +        static double s_smoothNoticeUntil = 0.0;
 +        // Save states: F5 saves, F9 loads (the game thread does it at a quiet
 +        // moment). PS2X_SAVESTATE_AT="save:SECONDS,load:SECONDS,..." for tests.
++        // Controllers: report each one once, with whether its layout is known.
++        {
++            static bool s_reported[4] = {false, false, false, false};
++            for (int pad = 0; pad < 4; ++pad)
++            {
++                const bool present = glfwJoystickPresent(pad) != 0;
++                if (present && !s_reported[pad])
++                {
++                    s_reported[pad] = true;
++                    const char *name = glfwGetJoystickName(pad);
++                    const char *guid = glfwGetJoystickGUID(pad);
++                    const bool mapped = glfwJoystickIsGamepad(pad) != 0;
++                    std::cerr << "[pad] controller " << pad << ": " << (name ? name : "?") << " (id " << (guid ? guid : "?")
++                              << ")" << (mapped ? (pad == 0 ? ", in use" : ", ready (only the first is used)")
++                                                : ", buttons unknown: not used (tell Claude its id)")
++                              << std::endl;
++                }
++                else if (!present && s_reported[pad])
++                {
++                    s_reported[pad] = false;
++                    std::cerr << "[pad] controller " << pad << " disconnected" << std::endl;
++                }
++            }
++        }
 +        if (ps2xHotkeyPressed("save_state"))
 +            g_saveStateRequest.store(1, std::memory_order_release);
 +        if (ps2xHotkeyPressed("load_state"))
@@ -15249,7 +15380,7 @@ index 45cb9d2..84eb7f4 100644
          EndDrawing();
  
          if (WindowShouldClose())
-@@ -2455,10 +4618,19 @@ void PS2Runtime::run()
+@@ -2455,10 +4665,19 @@ void PS2Runtime::run()
      }
  
      requestStop();

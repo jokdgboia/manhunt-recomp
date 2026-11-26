@@ -615,6 +615,15 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   (F11) toggles raylib's borderless window over the whole screen (no display mode
   change); `fullscreen_at_start = yes` or `PS2X_FULLSCREEN=1`.
 
+- **Controllers:** GLFW's controller id ends with the firmware version (an Xbox Series
+  pad on firmware 5.23 is `030000005e040000130b000023050000`), and its database only
+  lists the versions known when it was written. An unknown id is still "present" to
+  raylib but every button reads as up. Fix: `SetGamepadMappings` with the same layout
+  for the whole version range, read keyboard and pad together, and log each controller's
+  id and whether it is mapped (`[pad] controller 0: …`). To check what GLFW sees, a
+  20-line test linked against the build's libraylib.a prints `glfwJoystickPresent`,
+  `glfwJoystickIsGamepad` and `glfwGetJoystickGUID`.
+
 ## 13. Keeping the record in git
 
 - Main repo (this folder, branch `main`): tools, notes, configs, dashboard data,
