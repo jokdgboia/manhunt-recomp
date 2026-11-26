@@ -10076,7 +10076,7 @@ index 9614016..66446d7 100644
  
          if (heapSize != 0u && heapSize != 0xFFFFFFFFu)
 diff --git a/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp b/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
-index f0ad507..dd8d608 100644
+index f0ad507..89abfc0 100644
 --- a/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
 +++ b/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
 @@ -11,9 +11,83 @@
@@ -10348,7 +10348,7 @@ index f0ad507..dd8d608 100644
 +            return false;
 +        // These diagnostics look at each draw as it happens.
 +        return !(std::getenv("PS2X_GSLOAD") || std::getenv("PS2X_TBPTRACE") || std::getenv("PS2X_TEXDUMP") ||
-+                 std::getenv("PS2X_PROBE"));
++                 std::getenv("PS2X_PROBE") || std::getenv("PS2X_FRAMEDUMP"));
 +    }();
 +    if (s_batching && TryDeferUnlocked(batch))
 +        return;
@@ -10755,7 +10755,7 @@ index f0ad507..dd8d608 100644
  void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
  {
      const GSDrawState &state = batch.state;
-@@ -818,31 +1387,271 @@ void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
+@@ -818,31 +1387,345 @@ void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
          }
      });
  
@@ -10803,6 +10803,82 @@ index f0ad507..dd8d608 100644
 +
 +    DrawPrimitiveCore(batch);
 +
++    // PS2X_FRAMEDUMP=seconds: from that host time, for 0.1 s (about three game
++    // frames), every draw in order; consecutive draws with the same state on
++    // one line (how many, their bounding box). Shows how a frame is composed:
++    // which buffers are drawn into and read as textures, with which blending.
++    {
++        static const double s_dumpAt = []()
++        {
++            const char *text = std::getenv("PS2X_FRAMEDUMP");
++            return text ? std::strtod(text, nullptr) : -1.0;
++        }();
++        struct DumpRun
++        {
++            std::string key;
++            uint32_t count = 0;
++            float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
++        };
++        static DumpRun s_run;
++        static bool s_dumpDone = false;
++        if (s_dumpAt >= 0.0 && !s_dumpDone)
++        {
++            const double now = ps2xHostSeconds();
++            const auto flushRun = []()
++            {
++                if (s_run.count != 0u)
++                    std::fprintf(stderr, "[framedump] %s n=%u box=%.0f,%.0f-%.0f,%.0f\n", s_run.key.c_str(), s_run.count,
++                                 s_run.x0, s_run.y0, s_run.x1, s_run.y1);
++                s_run = DumpRun{};
++            };
++            if (now >= s_dumpAt + 0.1)
++            {
++                flushRun();
++                s_dumpDone = true;
++            }
++            else if (now >= s_dumpAt)
++            {
++                const GSContext &c = state.context;
++                const uint64_t a = c.alpha;
++                const uint64_t t = c.test;
++                char key[400];
++                std::snprintf(key, sizeof(key),
++                              "type=%u fb=%u/%u/%02x msk=%08x z=%u/%02x/%s ztst=%u ate=%u atst=%u aref=%u afail=%u date=%u "
++                              "tme=%u tex=%u/%u/%02x %ux%u tfx=%u tcc=%u clut=%u/%02x lin=%u fst=%u "
++                              "abe=%u blend=%u%u%u%u/fix%u fge=%u iip=%u sc=%u,%u-%u,%u",
++                              static_cast<unsigned>(state.prim.type), c.frame.fbp, c.frame.fbw, c.frame.psm, c.frame.fbmsk,
++                              c.zbuf.zbp, c.zbuf.psm, c.zbuf.zmask ? "ro" : "rw", static_cast<unsigned>((t >> 17) & 3u),
++                              static_cast<unsigned>(t & 1u), static_cast<unsigned>((t >> 1) & 7u),
++                              static_cast<unsigned>((t >> 4) & 0xFFu), static_cast<unsigned>((t >> 12) & 3u),
++                              static_cast<unsigned>((t >> 14) & 1u),
++                              state.prim.tme ? 1u : 0u, c.tex0.tbp0, c.tex0.tbw, c.tex0.psm, 1u << c.tex0.tw, 1u << c.tex0.th,
++                              c.tex0.tfx, c.tex0.tcc, c.tex0.cbp, c.tex0.cpsm, state.linearFilter ? 1u : 0u,
++                              state.prim.fst ? 1u : 0u, state.prim.abe ? 1u : 0u,
++                              static_cast<unsigned>(a & 3u), static_cast<unsigned>((a >> 2) & 3u),
++                              static_cast<unsigned>((a >> 4) & 3u), static_cast<unsigned>((a >> 6) & 3u),
++                              static_cast<unsigned>((a >> 32) & 0xFFu), state.prim.fge ? 1u : 0u, state.prim.iip ? 1u : 0u,
++                              c.scissor.x0, c.scissor.y0, c.scissor.x1, c.scissor.y1);
++                if (s_run.key != key)
++                {
++                    flushRun();
++                    s_run.key = key;
++                    s_run.x0 = s_run.y0 = 1e9f;
++                    s_run.x1 = s_run.y1 = -1e9f;
++                }
++                ++s_run.count;
++                for (uint32_t i = 0; i < batch.vertexCount; ++i)
++                {
++                    s_run.x0 = std::min(s_run.x0, batch.vertices[i].x);
++                    s_run.y0 = std::min(s_run.y0, batch.vertices[i].y);
++                    s_run.x1 = std::max(s_run.x1, batch.vertices[i].x);
++                    s_run.y1 = std::max(s_run.y1, batch.vertices[i].y);
++                }
++            }
++        }
+     }
+-    default:
+-        break;
++
 +    // PS2X_TBPTRACE=tbp,seconds: after that time, log the first 200 draws
 +    // that sample from that texture base and (with PS2X_UPLOADPROBE covering
 +    // it) the uploads, with a shared sequence number, to check their order.
@@ -10824,9 +10900,7 @@ index f0ad507..dd8d608 100644
 +                         static_cast<unsigned long long>(g_gsEventSeq++), static_cast<uint32_t>(state.prim.type),
 +                         ctx.tex0.tbp0, ctx.tex0.tbw, ctx.tex0.psm, ctx.tex0.tw, ctx.tex0.th, ctx.tex0.cbp, ctx.frame.fbp);
 +        }
-     }
--    default:
--        break;
++    }
 +
 +    // PS2X_TEXDUMP=psm,seconds (psm in hex, e.g. 14 for 4-bit): after that
 +    // many seconds, save the next 8 distinct textures of that format that are
@@ -11049,7 +11123,7 @@ index f0ad507..dd8d608 100644
      }
  }
  
-@@ -1033,21 +1842,22 @@ uint32_t GSCpuBackend::LookupCLUT(const GSDrawState &state,
+@@ -1033,21 +1916,22 @@ uint32_t GSCpuBackend::LookupCLUT(const GSDrawState &state,
          clutIndex = block + (sourceIndex & 0x0Fu);
      }
  
@@ -11075,7 +11149,7 @@ index f0ad507..dd8d608 100644
      default:
          break;
      }
-@@ -1055,6 +1865,25 @@ uint32_t GSCpuBackend::LookupCLUT(const GSDrawState &state,
+@@ -1055,6 +1939,25 @@ uint32_t GSCpuBackend::LookupCLUT(const GSDrawState &state,
      return 0xFFFF00FFu;
  }
  
@@ -11101,7 +11175,7 @@ index f0ad507..dd8d608 100644
  uint32_t GSCpuBackend::SampleTexture(const GSDrawState &state, float s, float t, float q, uint16_t u, uint16_t v)
  {
      const auto &ctx = state.context;
-@@ -1115,6 +1944,8 @@ uint32_t GSCpuBackend::SampleTexture(const GSDrawState &state, float s, float t,
+@@ -1115,6 +2018,8 @@ uint32_t GSCpuBackend::SampleTexture(const GSDrawState &state, float s, float t,
  
      if (!state.linearFilter)
      {
@@ -11110,7 +11184,7 @@ index f0ad507..dd8d608 100644
          return samplePoint(static_cast<int>(texUf), static_cast<int>(texVf));
      }
  
-@@ -1180,12 +2011,29 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1180,12 +2085,29 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
      if (y0 > y1)
          std::swap(y0, y1);
  
@@ -11144,7 +11218,7 @@ index f0ad507..dd8d608 100644
  
      // If the sprite rectangle is fully outside scissor, nothing should render.
      if (unclippedX1 < ctx.scissor.x0 || unclippedX0 > ctx.scissor.x1 ||
-@@ -1193,9 +2041,16 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1193,9 +2115,16 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
          return;
  
      const int drawX0 = clampInt(unclippedX0, ctx.scissor.x0, ctx.scissor.x1);
@@ -11163,7 +11237,7 @@ index f0ad507..dd8d608 100644
  
      const uint64_t alphaReg = ctx.alpha;
      const uint8_t alphaMode = static_cast<uint8_t>(alphaReg & 0xFFu);
-@@ -1210,7 +2065,14 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1210,7 +2139,14 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
          const int texH = state.textureHeight;
  
          float u0f, v0f, u1f, v1f;
@@ -11179,7 +11253,7 @@ index f0ad507..dd8d608 100644
          {
              u0f = static_cast<float>(v0.u >> 4);
              v0f = static_cast<float>(v0.v >> 4);
-@@ -1234,14 +2096,18 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1234,14 +2170,18 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
          if (spriteH < 1.0f)
              spriteH = 1.0f;
  
@@ -11201,7 +11275,7 @@ index f0ad507..dd8d608 100644
                  float texUf = u0f + (u1f - u0f) * tx;
                  uint32_t texel = 0xFFFF00FFu;
                  if (state.prim.fst)
-@@ -1266,12 +2132,16 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1266,12 +2206,16 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
                  WritePixel(state, x, y, z1, color.r, color.g, color.b, color.a, v1.fog);
              }
          }
@@ -11219,7 +11293,7 @@ index f0ad507..dd8d608 100644
      }
  }
  
-@@ -1283,15 +2153,19 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
+@@ -1283,15 +2227,19 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
      const GSVertex &v2 = batch.vertices[2];
      const auto &ctx = state.context;
  
@@ -11247,7 +11321,7 @@ index f0ad507..dd8d608 100644
  
      int minX = static_cast<int>(std::floor(std::min({fx0, fx1, fx2})));
      int maxX = static_cast<int>(std::ceil(std::max({fx0, fx1, fx2})));
-@@ -1302,6 +2176,13 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
+@@ -1302,6 +2250,13 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
      maxX = clampInt(maxX, ctx.scissor.x0, ctx.scissor.x1);
      minY = clampInt(minY, ctx.scissor.y0, ctx.scissor.y1);
      maxY = clampInt(maxY, ctx.scissor.y0, ctx.scissor.y1);
@@ -11261,7 +11335,7 @@ index f0ad507..dd8d608 100644
  
      float denom = (fy1 - fy2) * (fx0 - fx2) + (fx2 - fx1) * (fy0 - fy2);
      if (std::fabs(denom) < 0.001f)
-@@ -1311,19 +2192,85 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
+@@ -1311,19 +2266,85 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
      const float invAbsDenom = 1.0f / std::fabs(denom);
      constexpr float kEdgeEpsilon = 1.0e-4f;
  
@@ -11305,7 +11379,8 @@ index f0ad507..dd8d608 100644
 +        float spanHi = static_cast<float>(maxX) + kSample;
 +        bool rowEmpty = false;
 +        auto clipSpan = [&](float a, float b)
-+        {
+         {
+-            float px = static_cast<float>(x) + 0.5f;
 +            const float limit = -kEdgeEpsilon - b;
 +            if (a > 0.0f)
 +                spanLo = std::max(spanLo, limit / a);
@@ -11322,8 +11397,7 @@ index f0ad507..dd8d608 100644
 +        const int spanX0 = std::max(minX, static_cast<int>(std::floor(spanLo - kSample)) - 1);
 +        const int spanX1 = std::min(maxX, static_cast<int>(std::ceil(spanHi - kSample)) + 1);
 +        for (int x = spanX0; x <= spanX1; ++x)
-         {
--            float px = static_cast<float>(x) + 0.5f;
++        {
 +            float px = static_cast<float>(x) + kSample;
  
 -            float w0 = (((fy1 - fy2) * (px - fx2) + (fx2 - fx1) * (py - fy2)) * winding) * invAbsDenom;
@@ -11357,7 +11431,7 @@ index f0ad507..dd8d608 100644
  
              double z = v0.z * w0 + v1.z * w1 + v2.z * w2;
  
-@@ -1391,6 +2338,7 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
+@@ -1391,6 +2412,7 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
              WritePixel(state, x, y, static_cast<u32>(z + 0.5), r, g, b, a, fog);
          }
      }
@@ -11365,7 +11439,7 @@ index f0ad507..dd8d608 100644
  }
  
  void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
-@@ -1440,7 +2388,8 @@ void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
+@@ -1440,7 +2462,8 @@ void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
  
          double z = (v0.z + (v1.z - v0.z) * t);
          const uint8_t fog = clampU8(static_cast<int>(v0.fog + (v1.fog - v0.fog) * t));
@@ -11375,7 +11449,7 @@ index f0ad507..dd8d608 100644
  
          if (x0 == x1 && y0 == y1)
              break;
-@@ -1471,6 +2420,36 @@ void GSCpuBackend::BeginTransfer(const GSTransferCommand &command)
+@@ -1471,6 +2494,36 @@ void GSCpuBackend::BeginTransfer(const GSTransferCommand &command)
      m_transferState.direction = command.direction;
      m_transferState.localToHostPendingBytes = 0u;
  
@@ -11412,7 +11486,7 @@ index f0ad507..dd8d608 100644
      if (command.direction == 2u)
          PerformLocalToLocalTransfer();
      else if (command.direction == 1u)
-@@ -1492,6 +2471,16 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
+@@ -1492,6 +2545,16 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
      const uint32_t dsax = m_transfer.trxpos.dsax;
      uint32_t offset = 0u;
  
@@ -11429,7 +11503,7 @@ index f0ad507..dd8d608 100644
      auto advancePixel = [&](uint32_t count)
      {
          const uint32_t totalPixels = m_transferState.totalPixels;
-@@ -1709,6 +2698,7 @@ uint32_t GSCpuBackend::ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes)
+@@ -1709,6 +2772,7 @@ uint32_t GSCpuBackend::ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes)
  bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
  {
      std::lock_guard<std::mutex> lock(m_mutex);
@@ -11437,7 +11511,7 @@ index f0ad507..dd8d608 100644
      if (!m_vram || context.frame.fbw == 0u)
          return false;
  
-@@ -1843,14 +2833,77 @@ bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
+@@ -1843,14 +2907,77 @@ bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
      return true;
  }
  

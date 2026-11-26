@@ -291,6 +291,8 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   to return into its own start). `PS2X_PAD_TRACE=1`: pad state changes, a line every 300
   reads, and when reads stop for 3 s of game time a `[freeze]` thread report, a 3 s call
   profile and the transfer history.
+- **Frame composition:** `PS2X_FRAMEDUMP=seconds` lists every draw of ~3 frames from then
+  on (runs of equal state on one line: target buffers, texture source, blend, tests).
 - **Frame timeline:** `PS2X_FRAMELOG=start:secs` writes `framelog.txt` (in the game
   folder) with host-time events: transfers handed to the DMA worker (K), worker jobs
   (S/E, with their duration), completions applied (A), the game thread waiting for the
@@ -699,6 +701,22 @@ walk drifts with frame timing and changes the view).
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- **Higher internal resolution: plan (2026-11-27).** The software GS draws ~6x the screen
+  area per gameplay frame at ~4 ns per pixel (~50 ms of single-core work per frame,
+  spread over ~5-8 band threads); 2x resolution (4x pixels) does not fit on the CPU.
+  It needs a GPU renderer that redraws the frame's primitives at a scale. Manhunt's frame
+  (`PS2X_FRAMEDUMP`, 512x448 PSMCT32 buffers): (1) 3D scene into buffer 0 (FBP 0, FBW 8,
+  Z at ZBP 336 PSMZ16S, ZTST GEQUAL), 4/8-bit CLUT textures, bilinear, alpha test GEQUAL
+  64 with AFAIL=FB_ONLY, blend (Cs-Cd)*As+Cd, fog; (2) a 256x256 shadow texture in buffer
+  480 (silhouette triangles, a blur pass) projected onto the ground in buffer 0; (3)
+  buffer 0 copied into the display buffer (FBP 112/224) with blend 0 0 As Cs (copy) plus an
+  additive copy one pixel off (glow, Cs*FIX128+Cd); (4) HUD/overlays, (Cs*Ad+Cd) and
+  additive modes; (5) buffer 0 cleared with sprites. So the GPU path must keep render
+  targets (buffers 0, 480, 112, 224) as scaled surfaces and sample them when a draw uses
+  that address as a texture, decode other textures from VRAM (cached by content), and
+  emulate AFAIL=FB_ONLY (two passes) and destination alpha. Validate at 1x against the
+  software output before scaling.
 
 - 2026-11-26 evening: memory card entry order file (copied cards showed saves as
   EMPTY); a `scene2` regression route (Load Game, third slot, "Doorway Into Hell");
