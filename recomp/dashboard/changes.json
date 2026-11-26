@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-26T09:25:00+01:00",
+   "area": "Tools",
+   "change": "Save states (prototype): F5 saves the moment, F9 goes back to it, while the game runs",
+   "effect": "Loading 20 s back into the intro cutscene replays the same frames; saving takes ~20 ms (42 MB file in recomp/savestates)"
+  },
+  {
    "when": "2026-11-26T08:47:00+01:00",
    "area": "Speed",
    "change": "The 3D model work of each frame (VIF1/VU1) runs on its own thread, as the PS2's vector unit works alongside its CPU; nothing asynchronous reaches a thread that has interrupts switched off",
@@ -194,7 +200,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T07:47:04Z"
+   "value": "2026-11-26T08:25:48Z"
   }
  ]
 }

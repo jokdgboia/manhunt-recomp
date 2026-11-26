@@ -285,6 +285,8 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   queued primitives), sound `q`/`min` (queued ms), `gaps`, `silent`, `pitch` range,
   `dropped`, `spu2drop` (sound the SPU2 made ahead of the host and dropped), `iopahead`,
   and the game thread's `vif1`/`gswait`/`paced`/`idle`/`vu1wait` shares.
+- **Save states:** `PS2X_SAVESTATE_DIR` (default `../savestates` from the game folder),
+  `PS2X_SAVESTATE_AT="save:110,load:215"` (host seconds; for tests).
 - **Sound:** `PS2X_MUTE=1` (silent; `run_boot.py` sets it unless `PS2X_MUTE=0`),
   `PS2X_PCM_DUMP=file` (the movie sound buffer once, mid-movie, to compare with the
   disc), `PS2X_SOUND_FOLLOWS_IOP=1` (old SPU2 pacing). `[spu2:pcm]` lines give a
@@ -528,13 +530,20 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   is (`recomp/play/BUILD.txt`, written by `tools/update_play_copy.sh`). A stall watchdog
   prints `[stall]` with the emulated CPU's PC when no game frame has run for a second.
   Keep per-frame log lines out (they made logs ~15 MB/hour; now ~5).
-- **Save states vs. memory card snapshots.** A recompiled game keeps most of its state
-  in guest memory and thread contexts (this scheduler unwinds to its dispatcher on every
-  thread switch), but a real save state also needs the host-side state of every
-  subsystem: pending host callbacks in the scheduler, the IOP emulator and its modules,
-  sound, open disc files, the GS. That is a project of its own. Cheap stand-in that
-  works today: copies of the memory card at the game's own save points
-  (`tools/card.sh save/load/test`).
+- **Save states (F5 saves, F9 loads; prototype).** A recompiled game keeps most of its
+  state in guest memory and thread contexts (this scheduler unwinds to its dispatcher on
+  every thread switch), so a save state is mostly memory plus a short list of host-side
+  structures, if you take it at a quiet moment: between dispatches, no handler or
+  callback pending, no thread in a wait that holds a host closure (RPC, disc read,
+  movie), DMA worker idle, GS synced, IOP between instructions with no RPC in flight.
+  Turn waits that hold closures into data where cheap (the generated "wait N vblanks,
+  resume at pc" now stores its pc). Re-base host-time deadlines on load; keep the
+  current state and put it back if loading fails. ~42 MB, 15-25 ms. Verify by loading
+  back into a cutscene and comparing frames taken at the same vsync in both timelines
+  (`PS2X_SAVESTATE_AT=save:S,load:S`; shots retaken as `vsync_N_load1.png`); a static
+  gameplay scene proves nothing. Not covered yet: the kernel stand-ins' own tables and
+  the host allocators; loading after a restart is untested. Memory card copies at the
+  game's own save points remain the safe way to keep progress (`tools/card.sh`).
 - **The PS2 look on a big monitor.** On a TV the picture was soft; scaled 4-5x the raw
   frame shows every stair-step, and the GS's own edge antialiasing (AA1) is not used by
   Manhunt (count it before emulating it). A small blur while scaling (four bilinear taps
@@ -563,9 +572,11 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
 
 - 2026-11-26 night: VIF1/VU1 on a worker thread (intro at 100% of real speed), movie
   sound, steady menu music, the texture-cache override freeze fixed. Open: the
-  heaviest intro stretch draws 17-22 frames/s (VU1 work ~29 ms a frame on the
-  worker: profile it); save states (prototype started: `ps2_savestate.h`, EE memory
-  section; the IOP's threads and CPU states are plain data, its services hold little).
+  heaviest intro stretch draws 17-22 frames/s: the VU1 work (~30 ms a frame, spread
+  over many translated blocks, worker idle 35%) is the limit, not latency. Save states
+  work in a running session (F5/F9). The test route no longer walks the player (the
+  stick presses at 140 s+ have no effect now that the game runs at full speed: retime
+  it, ideally by vsync).
 
 - 2026-11-25 evening: gameplay at 100% with every game frame shown and no dropped
   sound; light glows fixed. Open: the intro camcorder cutscenes run at 81-96% (frames

@@ -3,7 +3,7 @@
  "current": {
   "task": "The proposed list, in order: cutscene speed, movie sound, menu music, save states",
   "why": "After the second play session: cutscenes still laggy, the reporter movie silent, the menu music jumping once, and a wish to save anywhere.",
-  "updated": "2026-11-26T08:47:00+01:00",
+  "updated": "2026-11-26T09:27:00+01:00",
   "steps": [
    {
     "step": "Cutscenes below real speed",
@@ -26,9 +26,14 @@
     "detail": "The sound chip followed the I/O processor's clock, which runs ahead during loads, made that sound at once, and the excess was dropped. It now keeps the CPU's pace: no sound dropped at the load in any test run (was ~1.3 s)."
    },
    {
-    "step": "Save anywhere (save states)",
+    "step": "Save anywhere (prototype)",
+    "status": "done",
+    "detail": "F5 saves, F9 loads, while the game runs (cutscenes and gameplay). Checked by loading 20 s back into the intro cutscene: the same frames play again. Not yet: loading after restarting the game, and some of the runtime's own bookkeeping (memory card handles, disc streaming position). Keep using the game's own save points for real progress."
+   },
+   {
+    "step": "Next",
     "status": "next",
-    "detail": "Survey done: the I/O processor's threads are plain data; the CPU-side threads too, apart from a few kinds of wait. Prototype for gameplay first."
+    "detail": "Retime the test route (the scripted walk stopped working at full speed), then the later scenes with card snapshots, regression screenshots, automatic card backups, and the Mac app polish. Cutscene frame rate in the heaviest stretch is limited by the vector unit emulation itself (a larger job)."
    }
   ]
  },
@@ -212,6 +217,12 @@
    "area": "Tools",
    "change": "Test runs are silent (the sound is still produced and measured)",
    "effect": "No sound from test runs through the speakers"
+  },
+  {
+   "when": "2026-11-26T09:25:00+01:00",
+   "area": "Tools",
+   "change": "Save states (prototype): F5 saves the moment, F9 goes back to it, while the game runs",
+   "effect": "Loading 20 s back into the intro cutscene replays the same frames; saving takes ~20 ms (42 MB file in recomp/savestates)"
   }
  ],
  "backlog": [
@@ -229,7 +240,7 @@
   },
   {
    "item": "Save anywhere (save states)",
-   "status": "to do",
+   "status": "prototype",
    "added": "2026-11-25",
    "detail": "Save and resume at any moment, and attach the exact moment to a bug report. Plan: save at a vsync when all game threads are parked (main memory, CPU and thread contexts, vector units, graphics memory and renderer state, I/O processor memory, threads and timers, sound chip, disc position, card handles); refuse during movies and loading; load by restarting and restoring. Large: start with a gameplay-only prototype"
   },
