@@ -278,6 +278,16 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   to return into its own start). `PS2X_PAD_TRACE=1`: pad state changes, a line every 300
   reads, and when reads stop for 3 s of game time a `[freeze]` thread report, a 3 s call
   profile and the transfer history.
+- **Comparing two runs** (found where the intro bug lives, see section 14):
+  `PS2X_PAGEHASH="v1,v2"` prints a hash of every 4 KB page of EE RAM, the scratchpad and
+  the IOP's 2 MB at those vsyncs (diff two bad runs for noise, then against a good one);
+  `PS2X_PEEKV="vsync:addr,…"` (0x70000000+ = scratchpad), `PS2X_IOPDUMP="vsync:page,…"`;
+  `PS2X_THREADS_AT="v1,v2"` (threads, semaphores, event flags); `PS2X_FILL_AT=
+  "vsync:lo-hi:byte"` (experiment: overwrite an EE range); `PS2X_SIF_WATCH=lo-hi`
+  (IOP->EE copies with checksums); `PS2X_CDREAD_TRACE_FROM=secs` (every IOP disc read);
+  `PS2X_RPC_TRACE_FROM=vsync`, `PS2X_RPC_TRACE_WORDS=16`; `PS2X_FIO_TRACE_FROM=vsync`;
+  `PS2X_SD_TRACE_FROM=vsync` (libsd remote calls); `PS2X_PCM_OFF=1` (movie sound back to
+  a simulated position, for A/B).
 - **Memory:** `PS2X_PEEK="secs:addr,…"`, `PS2X_FINDWORD="secs:word,…"`,
   `PS2X_WRITEWATCH=addr,secs` (reports the guest PC of writes), `PS2X_RAMDUMP`.
   Recipe that found the "wrong microcode" bug: FINDWORD the address of a code packet →
@@ -606,16 +616,24 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   unchanged" return rule, section 3). The scripted route now uses vsyncs and walks the
   player again. Next: later scenes from card snapshots, regression screenshots, card
   backups, Mac app polish; then higher internal resolution (asked by the player).
-- **Open: black world in the new-game intro after a late movie skip.** New game (card
-  snapshot `scene2`), skip the reporter movie 4-6 s in (X at vsync 1700) and let the
-  "Born Again" title card play: from the first camera cut of the camcorder intro the
-  3D world is not drawn (HUD, subtitles and camcorder overlay are; VIF1 load drops from
-  ~50% to ~18%, so the geometry is not sent: culled, not dark), for the rest of the
-  level. 6 runs in 6. Skipping earlier (vsync 1450/1550), or also skipping the title
-  card, is fine. Ruled out: NaN/Inf floats in RAM, queued movie sound callbacks (now
-  cancelled on sceMpegDelete/Reset anyway), disc stream activity after the skip.
-  Suspects: something the movie player leaves running or allocated when stopped late
-  (IPU/decoder state, a buffer the level then reuses), the intro camera's splines.
+- **Open: black world in the new-game intro after a movie skip in a narrow window.** New
+  game (card snapshot `scene2`), X at vsync 880 and 1200, then skip the reporter movie
+  with X between about vsync 1612 and ~1750 (4-6 s into it; 1600 and earlier, or 1760, are
+  fine; the band moves a little with `PS2X_PCM_OFF=1`), and let the "Born Again" title
+  card play: from the first camera cut of the camcorder intro the 3D world is not drawn
+  (HUD, subtitles, camcorder overlay are; VIF1 load ~18% instead of ~50%), the intro
+  never ends (overlay stays). Deterministic. Ruled out, each by an A/B run: NaN/Inf in
+  RAM; queued movie sound callbacks; the movie sound path (`PS2X_PCM_OFF`); the DMA
+  worker (`PS2X_VU1_ASYNC=0`); the DI rule (`PS2X_DI_HOLDS_IRQ=0`); disc reads on the IOP
+  side and their data (identical sectors, identical checksums of all 858 IOP->EE
+  copies); EE file I/O (none); RPC calls and replies (sound and stream servers, apart
+  from 4 more movie-chunk reads); threads, semaphores, event flags; VU1 programs
+  uploaded/called (identical sets); leftover data in the freed movie buffers (zero/0xFF
+  fills change nothing). What differs: the game's own logic takes another branch:
+  only good runs call 0x19bf70 (from the intro event interpreter 0x19cb70, a command
+  switch that advances a timer at +0x6F0C), only bad runs call 0x2eb5f0 (from
+  0x2eb080). Next step: find what selects that case (the interpreter's command stream
+  or a flag), e.g. WRITEWATCH on the switch variable, or save-state bisection of EE RAM.
 - Movies are shown without game flips: the `[freeze]` watchdog now ignores time when a
   movie is playing (it reported false freezes during the reporter movie).
 
