@@ -1,9 +1,9 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
-  "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
-  "updated": "2026-11-26T14:43:15+01:00",
+  "task": "Fix the new-game intro bug, then the Mac app (item 7), then higher-resolution rendering",
+  "why": "The player asked for this order after the overnight work and the morning tests.",
+  "updated": "2026-11-26T18:22:45+01:00",
   "steps": [
    {
     "step": "Scripted test walk did nothing at full speed",
@@ -18,7 +18,7 @@
    {
     "step": "Black world in the new-game intro after a late movie skip",
     "status": "open",
-    "detail": "Found by the new tests: skipping the reporter movie 4-6 s in, then letting the 'Born Again' title card play, leaves the 3D world undrawn from the first camera cut on (HUD and subtitles stay). 6 runs in 6; earlier skips are fine. Several causes ruled out; it only matters when starting a new game. Workaround: skip the movie at once, or skip the title card too."
+    "detail": "Investigated for several hours: it only happens when the reporter movie of a new game is skipped in a window about 4-6 s into it, then the title card is watched. Everything outside the game's own logic was compared between good and bad runs and found identical (disc reads and their data, sound and stream calls, threads, the 3D programs; tonight's speed changes and the movie sound are not the cause). The game's intro script takes a different branch; finding why needs more reverse engineering, so it waits on the backlog. Workaround: skip the movie at once, or also skip the title card."
    },
    {
     "step": "Later scenes from saved games",
@@ -32,12 +32,12 @@
    },
    {
     "step": "Mac app polish",
-    "status": "todo",
-    "detail": "A double-clickable .app, key remapping, fullscreen toggle."
+    "status": "done",
+    "detail": "Manhunt.app in the project folder: double-click to play without Terminal (card backup and session log as before). Controls in controls.txt (any key for any button, stick direction or window key). Cmd+F or F11 for fullscreen; \"fullscreen_at_start = yes\" starts in it."
    },
    {
     "step": "Higher internal resolution",
-    "status": "todo",
+    "status": "next",
     "detail": "Asked by the player. The graphics chip is emulated in software at the PS2's own resolution; rendering 3D at 2x means 4x the pixels and keeping Manhunt's screen effects (which read the picture back as a texture) working at the new size. To be measured and estimated after the list above."
    }
   ]
@@ -252,6 +252,12 @@
    "area": "Movies",
    "change": "A movie sound packet still waiting for the game is dropped when the game deletes or resets the movie; movie playback no longer counts as a freeze in the logs",
    "effect": "Safety fix (a late packet could land in memory the game had freed); no false freeze reports during movies"
+  },
+  {
+   "when": "2026-11-26T18:22:45+01:00",
+   "area": "Mac app",
+   "change": "Manhunt.app (double-click, no Terminal), keyboard controls in controls.txt, Cmd+F / F11 fullscreen",
+   "effect": "Plays like a normal Mac app; any key can be rebound; fullscreen on the whole screen"
   }
  ],
  "backlog": [
@@ -289,9 +295,10 @@
   },
   {
    "item": "Mac app polish",
-   "status": "to do",
+   "status": "done",
    "added": "2026-11-25",
-   "detail": "A double-clickable .app with an icon instead of the .command, key remapping, a fullscreen toggle"
+   "detail": "A double-clickable .app with an icon instead of the .command, key remapping, a fullscreen toggle",
+   "note": "Manhunt.app, controls.txt, Cmd+F/F11 fullscreen (2026-11-26)."
   },
   {
    "item": "Higher internal resolution (sharper 3D)",

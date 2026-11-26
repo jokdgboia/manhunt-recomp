@@ -599,6 +599,22 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   "Do you wish to Save? △ YES □ NO", not ✕/○; a player mashing X skips it, nothing is
   written, and it looks like saving is broken. Check the `[MC]` lines before debugging.
 
+### Mac app (2026-11-26)
+
+- `tools/make_app.sh` builds `Manhunt.app` in the project folder (not in git): an
+  Info.plist, a drawn icon (PIL + macOS `iconutil`) and a launcher script that stores
+  the project path, so the app can move to Applications or the Dock. Its script
+  `exec`s `tools/launch.sh`, which `exec`s the game: one process, so one Dock icon
+  with the app's name. macOS asks once for access to the Desktop folder.
+- `tools/launch.sh` is shared with `play_manhunt.command` (`--terminal` keeps the
+  output in Terminal via `script`): card backup, `controls.txt` (made from
+  `tools/controls_default.txt` once), session log. Without a terminal the runner
+  line-buffers stdout itself, so the log keeps its last lines.
+- Controls: `PS2X_KEYMAP=controls.txt`, `action = KEY, KEY` lines, forgiving key names,
+  mistakes reported in the log and the default kept. Fullscreen: Cmd+F or the bound key
+  (F11) toggles raylib's borderless window over the whole screen (no display mode
+  change); `fullscreen_at_start = yes` or `PS2X_FULLSCREEN=1`.
+
 ## 13. Keeping the record in git
 
 - Main repo (this folder, branch `main`): tools, notes, configs, dashboard data,

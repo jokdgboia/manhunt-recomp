@@ -1,0 +1,48 @@
+# Manhunt controls for the keyboard. A connected game controller works too.
+#
+# Each line:  control = KEY, KEY     (one or more keys, or "none")
+# Key names:  A-Z  0-9  F1-F12  UP DOWN LEFT RIGHT  SPACE RETURN ESC TAB
+#             BACKSPACE DELETE  SHIFT RSHIFT  CTRL RCTRL  OPTION ROPTION
+#             CMD RCMD  KP0-KP9  COMMA PERIOD SLASH SEMICOLON APOSTROPHE
+#             LBRACKET RBRACKET BACKSLASH MINUS EQUAL GRAVE
+#             PAGEUP PAGEDOWN HOME END
+# Lines starting with # are notes. Changes apply the next time the game starts.
+# Delete this file to get the defaults back.
+
+# Moving (left stick) and looking (right stick)
+move_up = W
+move_down = S
+move_left = A
+move_right = D
+look_up = I
+look_down = K
+look_left = J
+look_right = L
+
+# Buttons
+cross = X, SPACE
+circle = C, ESC
+square = Z, KP0
+triangle = V, KP1
+l1 = Q
+r1 = E
+l2 = SHIFT
+r2 = RSHIFT
+l3 = none
+r3 = none
+start = RETURN
+select = TAB
+
+# D-pad (menus)
+up = UP
+down = DOWN
+left = LEFT
+right = RIGHT
+
+# Window and emulator keys
+save_state = F5          # save the current moment (in this session)
+load_state = F9          # go back to it
+picture = G              # picture: soft (like a TV), smooth, sharp
+fullscreen = F11         # Cmd+F works as well
+
+fullscreen_at_start = no # yes: start in fullscreen

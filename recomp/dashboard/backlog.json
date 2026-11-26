@@ -38,7 +38,7 @@
   {
    "order": 6,
    "item": "Mac app polish",
-   "status": "to do",
+   "status": "done",
    "detail": "A double-clickable .app with an icon instead of the .command, key remapping, a fullscreen toggle",
    "added": "2026-11-25"
   },
@@ -70,7 +70,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T13:43:16Z"
+   "value": "2026-11-26T17:22:47Z"
   }
  ]
 }
