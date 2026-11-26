@@ -24,7 +24,7 @@
   {
    "order": 4,
    "item": "Test the later scenes",
-   "status": "waiting",
+   "status": "in progress",
    "detail": "Only scene 1 has been checked. Card snapshots from the player's progress (tools/card.sh save) let test runs start each later scene directly",
    "added": "2026-11-25"
   },
@@ -70,7 +70,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T18:12:00Z"
+   "value": "2026-11-26T19:26:37Z"
   }
  ]
 }

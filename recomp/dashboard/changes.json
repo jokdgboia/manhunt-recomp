@@ -1,6 +1,24 @@
 {
  "rows": [
   {
+   "when": "2026-11-26T20:26:36+01:00",
+   "area": "Saves",
+   "change": "The emulated memory card keeps each folder's file order in a hidden file, as a real card does",
+   "effect": "Copied or restored cards list every save (a copy showed the scene 2 saves as EMPTY)"
+  },
+  {
+   "when": "2026-11-26T20:26:36+01:00",
+   "area": "Tools",
+   "change": "Regression route 'scene2': loads the end-of-scene-1 save and walks into scene 2",
+   "effect": "Scene 2 is checked with every engine change"
+  },
+  {
+   "when": "2026-11-26T20:26:36+01:00",
+   "area": "Speed",
+   "change": "A flip no longer makes the 3D unit wait for the picture worker after a slow frame (the lag limit now counts from the oldest flip still queued)",
+   "effect": "Long scene 2 stretch: 25-26 -> 30 frames a second; intro and scene 2 routes have fewer slow stretches"
+  },
+  {
    "when": "2026-11-26T19:11:59+01:00",
    "area": "Controls",
    "change": "Xbox Series controllers with newer firmware recognised; keyboard and controller usable together",
@@ -242,7 +260,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T18:12:00Z"
+   "value": "2026-11-26T19:26:37Z"
   }
  ]
 }

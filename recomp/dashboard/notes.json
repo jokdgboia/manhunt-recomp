@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-26T19:11:59+01:00",
+  "updated": "2026-11-26T20:26:36+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -16,14 +16,24 @@
     "detail": "The runtime's stand-in for the game's text formatting read the second value of a formatted line from the wrong place (the PS2 compiler gives every value 8 bytes, the stand-in assumed 4). Fixed for all such text; numbers with decimals were affected too."
    },
    {
+    "step": "Saves shown as EMPTY after copying a memory card",
+    "status": "done",
+    "detail": "Found while setting up a scene 2 test: the game reads its save slots by position in the card's file list, and copying a card folder changed that order. Each card folder now keeps its own order file, so backups and copies list every save."
+   },
+   {
+    "step": "Scene 2 test route",
+    "status": "done",
+    "detail": "Load Game, third slot (your end-of-scene-1 save), the \"Doorway Into Hell\" intro and a walk; replays the same in every run and is part of the regression screenshots."
+   },
+   {
     "step": "Delay when an execution starts",
     "status": "in progress",
-    "detail": "At each execution the game searches for a clear camera position (its log says \"TVP WORKS NOW!\") and draws only ~10 frames a second for 1-2 s while doing so, at full emulation speed. Suspect: the runtime's rough charge of PS2 time per loop pass. The game now profiles such moments by itself; the next session with a few executions will show what the time goes into."
+    "detail": "At each execution the game searches for a camera position (its log says \"TVP WORKS NOW!\") and shows 5-11 frames a second for 1-2 s. Your session log shows the 3D unit nearly idle and the CPU thread waiting 85% of the time then: the game runs out of emulated PS2 CPU time per frame, not Mac time. Suspect: the runtime's flat charge of PS2 time per loop pass. The current build profiles such moments by itself: a session with a few executions will name the code."
    },
    {
     "step": "Frame-rate drops in busy places",
-    "status": "next",
-    "detail": "Busy 3D scenes draw 20-24 frames a second instead of 30, with the 3D vector unit 50-75% busy: the known VU1 speed limit. Making VU1 faster is the next performance step."
+    "status": "in progress",
+    "detail": "Found and fixed a stall: after any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame, and the slow mode stuck. A long scene 2 stretch went from 25-26 to 30 frames a second. Remaining drops: 3D unit work (about 2 million instructions a frame in scene 2) and bursts where the software renderer falls behind."
    },
    {
     "step": "Higher internal resolution",
@@ -260,6 +270,24 @@
    "area": "Text",
    "change": "Formatted game text reads every value from the right place (PS2 compiler's 8-byte argument slots)",
    "effect": "\"Style Points [(null)]\" fixed; decimal numbers in text correct"
+  },
+  {
+   "when": "2026-11-26T20:26:36+01:00",
+   "area": "Saves",
+   "change": "The emulated memory card keeps each folder's file order in a hidden file, as a real card does",
+   "effect": "Copied or restored cards list every save (a copy showed the scene 2 saves as EMPTY)"
+  },
+  {
+   "when": "2026-11-26T20:26:36+01:00",
+   "area": "Tools",
+   "change": "Regression route 'scene2': loads the end-of-scene-1 save and walks into scene 2",
+   "effect": "Scene 2 is checked with every engine change"
+  },
+  {
+   "when": "2026-11-26T20:26:36+01:00",
+   "area": "Speed",
+   "change": "A flip no longer makes the 3D unit wait for the picture worker after a slow frame (the lag limit now counts from the oldest flip still queued)",
+   "effect": "Long scene 2 stretch: 25-26 -> 30 frames a second; intro and scene 2 routes have fewer slow stretches"
   }
  ],
  "backlog": [
@@ -283,10 +311,10 @@
   },
   {
    "item": "Test the later scenes",
-   "status": "waiting",
+   "status": "in progress",
    "added": "2026-11-25",
    "detail": "Only scene 1 has been checked. Card snapshots from the player's progress (tools/card.sh save) let test runs start each later scene directly",
-   "note": "Tested from the player's checkpoint in the first scene (fine). Later scenes need saves from there: save at the end of a scene (the game does it) and they can be tested from the card."
+   "note": "Scene 2 has a test route from the player's save. Later scenes need saves from play (each scene's end save works with Load Game)."
   },
   {
    "item": "Regression screenshots and automatic card backups",

@@ -7,7 +7,7 @@
    "detail": "The controller (Xbox Series, firmware 5.23) was seen but its buttons were unknown to the input library, which only knew firmware 5.01/5.05, and while it was connected the keyboard was ignored. All 5.x firmware now gets the right layout; keyboard and controller work together.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-26T19:11:59+01:00"
+   "updated": "2026-11-26T20:26:36+01:00"
   },
   {
    "order": 2,
@@ -16,34 +16,52 @@
    "detail": "The runtime's stand-in for the game's text formatting read the second value of a formatted line from the wrong place (the PS2 compiler gives every value 8 bytes, the stand-in assumed 4). Fixed for all such text; numbers with decimals were affected too.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-26T19:11:59+01:00"
+   "updated": "2026-11-26T20:26:36+01:00"
   },
   {
    "order": 3,
-   "step": "Delay when an execution starts",
-   "status": "in progress",
-   "detail": "At each execution the game searches for a clear camera position (its log says \"TVP WORKS NOW!\") and draws only ~10 frames a second for 1-2 s while doing so, at full emulation speed. Suspect: the runtime's rough charge of PS2 time per loop pass. The game now profiles such moments by itself; the next session with a few executions will show what the time goes into.",
+   "step": "Saves shown as EMPTY after copying a memory card",
+   "status": "done",
+   "detail": "Found while setting up a scene 2 test: the game reads its save slots by position in the card's file list, and copying a card folder changed that order. Each card folder now keeps its own order file, so backups and copies list every save.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-26T19:11:59+01:00"
+   "updated": "2026-11-26T20:26:36+01:00"
   },
   {
    "order": 4,
-   "step": "Frame-rate drops in busy places",
-   "status": "next",
-   "detail": "Busy 3D scenes draw 20-24 frames a second instead of 30, with the 3D vector unit 50-75% busy: the known VU1 speed limit. Making VU1 faster is the next performance step.",
+   "step": "Scene 2 test route",
+   "status": "done",
+   "detail": "Load Game, third slot (your end-of-scene-1 save), the \"Doorway Into Hell\" intro and a walk; replays the same in every run and is part of the regression screenshots.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-26T19:11:59+01:00"
+   "updated": "2026-11-26T20:26:36+01:00"
   },
   {
    "order": 5,
+   "step": "Delay when an execution starts",
+   "status": "in progress",
+   "detail": "At each execution the game searches for a camera position (its log says \"TVP WORKS NOW!\") and shows 5-11 frames a second for 1-2 s. Your session log shows the 3D unit nearly idle and the CPU thread waiting 85% of the time then: the game runs out of emulated PS2 CPU time per frame, not Mac time. Suspect: the runtime's flat charge of PS2 time per loop pass. The current build profiles such moments by itself: a session with a few executions will name the code.",
+   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
+   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
+   "updated": "2026-11-26T20:26:36+01:00"
+  },
+  {
+   "order": 6,
+   "step": "Frame-rate drops in busy places",
+   "status": "in progress",
+   "detail": "Found and fixed a stall: after any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame, and the slow mode stuck. A long scene 2 stretch went from 25-26 to 30 frames a second. Remaining drops: 3D unit work (about 2 million instructions a frame in scene 2) and bursts where the software renderer falls behind.",
+   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
+   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
+   "updated": "2026-11-26T20:26:36+01:00"
+  },
+  {
+   "order": 7,
    "step": "Higher internal resolution",
    "status": "todo",
    "detail": "After the items above.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-26T19:11:59+01:00"
+   "updated": "2026-11-26T20:26:36+01:00"
   }
  ],
  "meta": [
@@ -59,7 +77,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T18:12:00Z"
+   "value": "2026-11-26T19:26:37Z"
   }
  ]
 }
