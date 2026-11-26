@@ -174,6 +174,13 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   0x117ad0 every time), once the DMA worker's completion events made checkpoints at
   that call likely (1 run in 2-6). Generated stub wrappers already set pc = ra first.
   Diagnose with the `[freeze]` report (below): the current thread's pc never moves.
+- **EE variadic arguments are 64-bit slots.** The EE's gcc gives every variadic argument
+  an 8-byte slot: a variadic function saves a2..t3 with `sd` at 8-byte steps and its
+  va_list points at the first unnamed slot (32-bit values in the slot's low word); a
+  double (soft-float) or long long fills one 64-bit register. HLE `vsprintf` stepping 4
+  bytes read the high half of the first slot (0) as the second argument (Manhunt's
+  scene-complete screen: "Style Points [(null)]"); register `sprintf` reading O32-style
+  register pairs garbled `%f`. Check any HLE that walks a guest va_list.
 - **"pc unchanged" must not count as a return while the callee is being suspended.**
   The same rule misfired with *recursion*: Manhunt's RenderWare packet builders A
   (0x432ae8) and B (0x4324e8) call each other (X → A → B → A …). When the scheduler

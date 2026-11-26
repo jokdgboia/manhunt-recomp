@@ -5947,7 +5947,7 @@ index 0000000..0623c35
 +
 +#endif
 diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
-index c5e31c4..28df39a 100644
+index c5e31c4..fc8b01f 100644
 --- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
 @@ -1,9 +1,38 @@
@@ -6418,7 +6418,7 @@ index c5e31c4..28df39a 100644
  void EeScheduler::postEvent(EeEvent event)
  {
      if (event.type == EeEventType::Stop)
-@@ -349,7 +719,8 @@ void EeScheduler::postEvent(EeEvent event)
+@@ -349,18 +719,56 @@ void EeScheduler::postEvent(EeEvent event)
      {
          std::lock_guard lock(m_eventMutex);
          m_events.push_back(event);
@@ -6428,8 +6428,18 @@ index c5e31c4..28df39a 100644
      }
      m_eventCv.notify_one();
  }
-@@ -358,9 +729,37 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
+ 
++// Diagnostic counts for the [perf] line: checkpoints from generated loops
++// (32 cycles each) and from guest calls (8 each). Written only here.
++std::atomic<uint64_t> g_eeLoopCheckpoints{0u};
++std::atomic<uint64_t> g_eeCallCheckpoints{0u};
++
+ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
  {
++    if (cycles == kGeneratedCheckpointCycles)
++        g_eeLoopCheckpoints.store(g_eeLoopCheckpoints.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
++    else if (cycles == kGuestDispatchCycles)
++        g_eeCallCheckpoints.store(g_eeCallCheckpoints.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
      accountCycles(cycles);
  
 +    // An idle loop that spins inside its generated function checks in here
@@ -6466,7 +6476,7 @@ index c5e31c4..28df39a 100644
          return true;
      }
  
-@@ -368,6 +767,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
+@@ -368,6 +776,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
      if (nextEventCycle != 0u && m_eeCycle >= nextEventCycle)
      {
          m_checkpointPending.store(true, std::memory_order_release);
@@ -6474,7 +6484,7 @@ index c5e31c4..28df39a 100644
          return true;
      }
  
-@@ -381,6 +781,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
+@@ -381,6 +790,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
      {
          m_rescheduleRequested = true;
          m_timeSliceExpired = true;
@@ -6482,7 +6492,7 @@ index c5e31c4..28df39a 100644
          return true;
      }
  
-@@ -392,8 +793,31 @@ void EeScheduler::accountCycles(uint32_t cycles) noexcept
+@@ -392,8 +802,31 @@ void EeScheduler::accountCycles(uint32_t cycles) noexcept
  {
      const uint64_t elapsed = std::max<uint64_t>(1u, cycles);
      m_eeCycle += elapsed;
@@ -6516,7 +6526,7 @@ index c5e31c4..28df39a 100644
      if (m_pendingEeTimerInterrupts != 0u)
      {
          m_checkpointPending.store(true, std::memory_order_release);
-@@ -757,6 +1181,23 @@ int EeScheduler::rotateReadyQueue(int priority, bool interruptSafe)
+@@ -757,6 +1190,23 @@ int EeScheduler::rotateReadyQueue(int priority, bool interruptSafe)
      GuestThread *self = currentThread();
      if (self && self->currentPriority == priority)
      {
@@ -6540,7 +6550,7 @@ index c5e31c4..28df39a 100644
          enqueueReady(*self);
          m_currentThreadId = 0;
          m_rescheduleRequested = true;
-@@ -1098,6 +1539,34 @@ int EeScheduler::cancelAlarm(int id)
+@@ -1098,6 +1548,34 @@ int EeScheduler::cancelAlarm(int id)
      return KE_OK;
  }
  
@@ -6575,7 +6585,7 @@ index c5e31c4..28df39a 100644
  void EeScheduler::queueInvocation(GuestInvocation invocation)
  {
      assertExecutor();
-@@ -1256,6 +1725,19 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
+@@ -1256,6 +1734,19 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
  {
      assertExecutor();
      const uint32_t mask = dmac ? m_enabledDmacMask : m_enabledIntcMask;
@@ -6595,7 +6605,7 @@ index c5e31c4..28df39a 100644
      if (cause < 32u && (mask & (1u << cause)) == 0u)
      {
          return;
-@@ -1273,6 +1755,20 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
+@@ -1273,6 +1764,20 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
      }
      std::sort(matching.begin(), matching.end(), [](const EeIrqHandler &left, const EeIrqHandler &right)
                { return left.order < right.order; });
@@ -6616,7 +6626,7 @@ index c5e31c4..28df39a 100644
      for (const EeIrqHandler &handler : matching)
      {
          GuestInvocation invocation{};
-@@ -1324,10 +1820,16 @@ uint32_t EeScheduler::setGsVSyncCallback(uint32_t callback, uint32_t gp, uint32_
+@@ -1324,10 +1829,16 @@ uint32_t EeScheduler::setGsVSyncCallback(uint32_t callback, uint32_t gp, uint32_
  {
      blockCurrent(EeWaitState{
          EeWaitReason::VSync,
@@ -6634,7 +6644,7 @@ index c5e31c4..28df39a 100644
  void EeScheduler::completeVSync(uint64_t tick)
  {
      assertExecutor();
-@@ -1350,6 +1852,8 @@ void EeScheduler::completeVSync(uint64_t tick)
+@@ -1350,6 +1861,8 @@ void EeScheduler::completeVSync(uint64_t tick)
          const int result = wait.fixedResult >= 0
                                 ? wait.fixedResult
                                 : static_cast<int>((tick - 1u) & 1u);
@@ -6643,7 +6653,7 @@ index c5e31c4..28df39a 100644
          makeReady(*waiter, result, false);
      }
      publishSnapshot();
-@@ -1743,6 +2247,22 @@ void EeScheduler::applyPendingPreemption()
+@@ -1743,6 +2256,22 @@ void EeScheduler::applyPendingPreemption()
  void EeScheduler::processPendingEvents()
  {
      assertExecutor();
@@ -6666,7 +6676,7 @@ index c5e31c4..28df39a 100644
      processDueDeadlines();
      const uint32_t timerInterrupts = m_pendingEeTimerInterrupts;
      m_pendingEeTimerInterrupts = 0u;
-@@ -1753,22 +2273,32 @@ void EeScheduler::processPendingEvents()
+@@ -1753,22 +2282,32 @@ void EeScheduler::processPendingEvents()
              dispatchIrq(false, 9u + timer);
          }
      }
@@ -6709,7 +6719,7 @@ index c5e31c4..28df39a 100644
      }
      applyPendingPreemption();
  }
-@@ -1777,11 +2307,18 @@ void EeScheduler::processDueDeadlines()
+@@ -1777,11 +2316,18 @@ void EeScheduler::processDueDeadlines()
  {
      for (;;)
      {
@@ -6729,7 +6739,7 @@ index c5e31c4..28df39a 100644
              for (const ScheduledEvent &item : m_deadlines)
              {
                  if (item.deadlineCycle <= m_eeCycle &&
-@@ -1798,11 +2335,15 @@ void EeScheduler::processDueDeadlines()
+@@ -1798,11 +2344,15 @@ void EeScheduler::processDueDeadlines()
                  return;
              }
  
@@ -6745,7 +6755,7 @@ index c5e31c4..28df39a 100644
                  if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
                  {
                      updateNextDeadline();
-@@ -1847,11 +2388,21 @@ void EeScheduler::processDueDeadlines()
+@@ -1847,11 +2397,21 @@ void EeScheduler::processDueDeadlines()
          {
              if (scheduled.event.type == EeEventType::VBlankStart)
              {
@@ -6769,7 +6779,7 @@ index c5e31c4..28df39a 100644
                                EeEvent{EeEventType::VBlankStart, 0, 0});
              }
              processEvent(scheduled.event);
-@@ -1867,8 +2418,20 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1867,8 +2427,20 @@ void EeScheduler::processEvent(const EeEvent &event)
          requestStop();
          break;
      case EeEventType::VBlankStart:
@@ -6790,7 +6800,7 @@ index c5e31c4..28df39a 100644
          if ((m_vsyncTick & 1u) != 0u)
          {
              m_runtime.memory().gs().csr.fetch_or(0x2000ull, std::memory_order_acq_rel);
-@@ -1902,6 +2465,7 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1902,6 +2474,7 @@ void EeScheduler::processEvent(const EeEvent &event)
          }
          dispatchIrq(false, 2u);
          break;
@@ -6798,7 +6808,7 @@ index c5e31c4..28df39a 100644
      case EeEventType::ExternalWake:
          completeExternalWait(event.id, event.value, KE_OK);
          break;
-@@ -1909,6 +2473,10 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1909,6 +2482,10 @@ void EeScheduler::processEvent(const EeEvent &event)
          dispatchIrq(false, 3u);
          break;
      case EeEventType::Dmac:
@@ -6809,7 +6819,7 @@ index c5e31c4..28df39a 100644
          break;
      case EeEventType::Alarm:
      {
-@@ -2036,9 +2604,13 @@ void EeScheduler::waitForEvent()
+@@ -2036,9 +2613,13 @@ void EeScheduler::waitForEvent()
          }
      }
  
@@ -6823,7 +6833,7 @@ index c5e31c4..28df39a 100644
      if (!signaled)
      {
          const uint64_t elapsed = deadlineCycle > m_eeCycle ? deadlineCycle - m_eeCycle : 0u;
-@@ -2144,3 +2716,423 @@ void EeScheduler::publishIdleDebugContext()
+@@ -2144,3 +2725,423 @@ void EeScheduler::publishIdleDebugContext()
          publishDebugContext(selected->activeContext());
      }
  }
@@ -7438,7 +7448,7 @@ index aed4cb5..cc9e1bc 100644
              }
              applyGsClearPacket(runtime, db.clear1);
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/Helpers/Support.h b/ps2xRuntime/src/lib/Kernel/Stubs/Helpers/Support.h
-index b1bb6d8..2b3d5eb 100644
+index b1bb6d8..1a9be6f 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/Helpers/Support.h
 +++ b/ps2xRuntime/src/lib/Kernel/Stubs/Helpers/Support.h
 @@ -1,6 +1,14 @@
@@ -7620,7 +7630,60 @@ index b1bb6d8..2b3d5eb 100644
      {
          for (const auto &[key, entry] : g_cdFilesByKey)
          {
-@@ -1374,11 +1517,17 @@ namespace
+@@ -799,11 +942,16 @@ namespace
+ 
+         uint64_t nextU64()
+         {
+-            // O32 ABI aligns 64-bit variadic values on even 32-bit slots.
+-            if ((m_slotIndex & 1u) != 0u)
++            // The EE's registers are 64 bits wide: a double (soft-float) or
++            // long long argument fills one whole register, one slot (Manhunt:
++            // __extendsfdf2's result goes to a1 with daddu for "%3.2f").
++            if (m_slotIndex < 8u)
+             {
++                const uint64_t value = GPR_U64(m_ctx, 4 + static_cast<int>(m_slotIndex));
+                 ++m_slotIndex;
++                return value;
+             }
++            // Past the eight argument registers: as before, two stack words.
+             const uint64_t low = readWordAtSlot(m_slotIndex);
+             const uint64_t high = readWordAtSlot(m_slotIndex + 1u);
+             m_slotIndex += 2u;
+@@ -842,20 +990,28 @@ namespace
+         {
+         }
+ 
++        // The EE's gcc gives every variadic argument an 8-byte slot (its
++        // registers are 64 bits): a variadic function saves a2..t3 with sd at
++        // 8-byte steps and its va_list points at the first unnamed slot. A
++        // 32-bit value is the slot's low word. Stepping 4 bytes read the high
++        // half of the first slot (0) as the second argument: "Style Points
++        // [(null)]" on Manhunt's scene-complete screen.
+         uint32_t nextU32()
+         {
+             uint32_t value = 0;
+             (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr, value);
+-            m_curr += 4;
++            m_curr += 8;
+             return value;
+         }
+ 
+         uint64_t nextU64()
+         {
+-            m_curr = (m_curr + 7u) & ~7u;
+-            const uint64_t low = nextU32();
+-            const uint64_t high = nextU32();
+-            return low | (high << 32);
++            uint32_t low = 0;
++            uint32_t high = 0;
++            (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr, low);
++            (void)tryReadWordFromGuest(m_rdram, m_runtime, m_curr + 4u, high);
++            m_curr += 8;
++            return static_cast<uint64_t>(low) | (static_cast<uint64_t>(high) << 32);
+         }
+ 
+     private:
+@@ -1374,11 +1530,17 @@ namespace
          mem.writeIORegister(channelBase + 0x20u, qwc & 0xFFFFu);
          mem.writeIORegister(channelBase + 0x10u, madr);
          mem.writeIORegister(channelBase + 0x30u, tadr);
@@ -7639,7 +7702,7 @@ index b1bb6d8..2b3d5eb 100644
          {
              if (channelBase == 0x10008000u)
              {
-@@ -1423,6 +1572,42 @@ namespace
+@@ -1423,6 +1585,42 @@ namespace
                                                                << " w2=0x" << w2
                                                                << " w3=0x" << w3
                                                                << std::dec << std::endl);
@@ -7682,7 +7745,7 @@ index b1bb6d8..2b3d5eb 100644
                      }
                  }
                  ++g_dmaStubLogCount;
-@@ -1878,6 +2063,11 @@ namespace
+@@ -1878,6 +2076,11 @@ namespace
      {
          if (!runtime || !runtime->syncCoreSubsystems())
              return;
@@ -7694,7 +7757,7 @@ index b1bb6d8..2b3d5eb 100644
          auto &regs = runtime->memory().gs();
          regs.pmode = env.pmode;
          regs.smode2 = env.smode2;
-@@ -1886,12 +2076,25 @@ namespace
+@@ -1886,12 +2089,25 @@ namespace
          regs.dispfb2 = env.dispfb;
          regs.display2 = env.display;
          regs.bgcolor = env.bgcolor;
@@ -12706,7 +12769,7 @@ index 8590f14..7c63d53 100644
      data[3] = static_cast<uint8_t>(btns >> 8);
      return true;
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..60145d7 100644
+index 45cb9d2..65ff470 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -12769,7 +12832,7 @@ index 45cb9d2..60145d7 100644
  
      constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
      constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
-@@ -373,6 +395,518 @@ namespace
+@@ -373,6 +395,520 @@ namespace
      }
  }
  
@@ -13010,6 +13073,8 @@ index 45cb9d2..60145d7 100644
 +extern std::atomic<uint64_t> g_eeVblankWaitNs, g_eeIdleWaitNs;     // EeScheduler.cpp
 +extern std::atomic<uint64_t> g_gameFlipsTotal;                     // EeScheduler.cpp
 +extern std::atomic<bool> g_freezeReportRequested;                  // EeScheduler.cpp
++extern std::atomic<uint64_t> g_eeLoopCheckpoints;                  // EeScheduler.cpp
++extern std::atomic<uint64_t> g_eeCallCheckpoints;                  // EeScheduler.cpp
 +bool ps2xMpegPlaying();                                             // Kernel/Stubs/MPEG.cpp
 +bool ps2xHotkeyPressed(const char *name);                           // ps2_pad.cpp (controls.txt)
 +extern "C" int glfwJoystickPresent(int jid);                         // GLFW, inside raylib
@@ -13288,7 +13353,7 @@ index 45cb9d2..60145d7 100644
  static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
  {
      static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
-@@ -387,14 +921,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -387,14 +923,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
  
      const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
@@ -13412,7 +13477,7 @@ index 45cb9d2..60145d7 100644
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
          outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
-@@ -407,12 +1044,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -407,12 +1046,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      uint32_t displayFbp = 0u;
      uint32_t sourceFbp = 0u;
      bool usedPreferredDisplaySource = false;
@@ -13447,7 +13512,7 @@ index 45cb9d2..60145d7 100644
      {
          Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
          UpdateTexture(tex, blank.data);
-@@ -427,9 +1080,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -427,9 +1082,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
  
      PS2_IF_AGRESSIVE_LOGS({
          static uint32_t s_uploadDebugCount = 0u;
@@ -13458,7 +13523,7 @@ index 45cb9d2..60145d7 100644
              usedPreferredDisplaySource != s_lastPreferred ||
              width != s_lastWidth ||
              height != s_lastHeight)
-@@ -444,6 +1096,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -444,6 +1098,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          }
          ++s_uploadDebugCount;
      });
@@ -13470,7 +13535,7 @@ index 45cb9d2..60145d7 100644
      s_lastDisplayFbp = displayFbp;
      s_lastSourceFbp = sourceFbp;
      s_lastPreferred = usedPreferredDisplaySource;
-@@ -451,7 +1108,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -451,7 +1110,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      s_lastHeight = height;
  
      std::fill(s_uploadBuffer.begin(), s_uploadBuffer.end(), 0u);
@@ -13479,7 +13544,7 @@ index 45cb9d2..60145d7 100644
      {
          const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
          const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
-@@ -462,25 +1119,278 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -462,25 +1121,278 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          {
              const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
              const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
@@ -13760,7 +13825,7 @@ index 45cb9d2..60145d7 100644
  
      m_eeScheduler = std::make_unique<EeScheduler>(*this);
  
-@@ -503,8 +1413,8 @@ PS2Runtime::PS2Runtime()
+@@ -503,8 +1415,8 @@ PS2Runtime::PS2Runtime()
      m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
      m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
      m_guestHeapConfigured = false;
@@ -13771,7 +13836,7 @@ index 45cb9d2..60145d7 100644
  }
  
  void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
-@@ -529,6 +1439,7 @@ PS2Runtime::~PS2Runtime()
+@@ -529,6 +1441,7 @@ PS2Runtime::~PS2Runtime()
      try
      {
          requestStop();
@@ -13779,7 +13844,7 @@ index 45cb9d2..60145d7 100644
          m_iopSubsystem.reset();
          m_iopHost.reset();
  #if defined(PLATFORM_VITA)
-@@ -537,6 +1448,7 @@ PS2Runtime::~PS2Runtime()
+@@ -537,6 +1450,7 @@ PS2Runtime::~PS2Runtime()
  #else
          if (IsAudioDeviceReady())
          {
@@ -13787,7 +13852,7 @@ index 45cb9d2..60145d7 100644
              CloseAudioDevice();
              m_audioBackend.setAudioReady(false);
          }
-@@ -596,7 +1508,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
+@@ -596,7 +1510,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
  {
      auto scope = m_iopHost->enterCall(ctx, rdram);
      request.callToken = scope.token();
@@ -13807,7 +13872,7 @@ index 45cb9d2..60145d7 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -665,45 +1588,78 @@ bool PS2Runtime::syncCoreSubsystems()
+@@ -665,45 +1590,78 @@ bool PS2Runtime::syncCoreSubsystems()
      }
  
      m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
@@ -13907,7 +13972,7 @@ index 45cb9d2..60145d7 100644
      resetIop();
      m_vu0.reset();
      m_vu1.reset();
-@@ -728,15 +1684,59 @@ bool PS2Runtime::initialize(const char *title)
+@@ -728,15 +1686,59 @@ bool PS2Runtime::initialize(const char *title)
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
@@ -13969,7 +14034,7 @@ index 45cb9d2..60145d7 100644
          if (m_debugUiInitCallback)
          {
              m_debugUiInitCallback(*this, m_debugUiUserData);
-@@ -971,9 +1971,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+@@ -971,9 +1973,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
      }
      {
          std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
@@ -13981,7 +14046,7 @@ index 45cb9d2..60145d7 100644
      }
  
      LoadedModule module;
-@@ -1064,6 +2063,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+@@ -1064,6 +2065,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
          paths.cdRoot = paths.elfDirectory;
          paths.mcRoot = paths.elfDirectory / "mc0";
      }
@@ -13992,7 +14057,7 @@ index 45cb9d2..60145d7 100644
  
      setIoPaths(paths);
  }
-@@ -1317,6 +2320,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1317,6 +2322,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
@@ -14021,7 +14086,7 @@ index 45cb9d2..60145d7 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1342,6 +2367,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1342,6 +2369,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
      }
  }
  
@@ -14036,7 +14101,7 @@ index 45cb9d2..60145d7 100644
  bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                       R5900Context *ctx,
                                       uint32_t targetPc,
-@@ -1353,6 +2386,90 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1353,6 +2388,90 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
      ctx->pc = targetPc;
      const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
  
@@ -14127,7 +14192,7 @@ index 45cb9d2..60145d7 100644
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
      // this charge bounds straight-line call chains that have no local loop.
-@@ -1369,6 +2486,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1369,6 +2488,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -14135,7 +14200,7 @@ index 45cb9d2..60145d7 100644
          return false;
      }
  
-@@ -1387,15 +2505,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2507,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -14154,7 +14219,7 @@ index 45cb9d2..60145d7 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2524,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2526,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -14174,7 +14239,7 @@ index 45cb9d2..60145d7 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3079,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3081,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -14257,7 +14322,7 @@ index 45cb9d2..60145d7 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3308,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3310,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -14289,7 +14354,7 @@ index 45cb9d2..60145d7 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3444,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3446,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -14303,7 +14368,7 @@ index 45cb9d2..60145d7 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3560,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3562,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -14561,7 +14626,7 @@ index 45cb9d2..60145d7 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3829,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3831,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -14569,7 +14634,7 @@ index 45cb9d2..60145d7 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +3837,11 @@ void PS2Runtime::run()
+@@ -2367,6 +3839,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -14581,7 +14646,7 @@ index 45cb9d2..60145d7 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +3860,491 @@ void PS2Runtime::run()
+@@ -2385,13 +3862,491 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -15074,7 +15139,7 @@ index 45cb9d2..60145d7 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4357,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4359,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -15095,7 +15160,7 @@ index 45cb9d2..60145d7 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2423,27 +4382,278 @@ void PS2Runtime::run()
+@@ -2423,27 +4384,303 @@ void PS2Runtime::run()
          uint32_t presentWidth = FB_WIDTH;
          uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
          UploadFrame(frameTex, this, presentWidth, presentHeight);
@@ -15133,6 +15198,7 @@ index 45cb9d2..60145d7 100644
 +                const double windowNs = (now - s_perfStart) * 1e9;
 +                const uint64_t presentFlushes = g_gsPresentFlushes.exchange(0u);
 +                const uint64_t presentClean = g_gsPresentClean.exchange(0u);
++                const double vif1Percent = static_cast<double>(g_vif1Ns.exchange(0u)) / windowNs * 100.0;
 +                char line[560];
 +                std::snprintf(line, sizeof(line),
 +                              "[perf] t=%.1f speed=%.1f%% gameframes=%llu shown=%llu vsyncs=%llu skipped=%llu maxgap=%.0fms loops=%llu loopmax=%.0fms "
@@ -15157,12 +15223,36 @@ index 45cb9d2..60145d7 100644
 +                              dropped / 48.0,
 +                              static_cast<double>(ps2x::iop::detail::g_spu2DroppedFrames.exchange(0u)) / 48.0,
 +                              static_cast<double>(m_iopSubsystem->iopLeadCycles()) / 36864.0,
-+                              static_cast<double>(g_vif1Ns.exchange(0u)) / windowNs * 100.0,
++                              vif1Percent,
 +                              static_cast<double>(g_gsSyncWaitNs.exchange(0u)) / windowNs * 100.0,
 +                              static_cast<double>(g_eeVblankWaitNs.exchange(0u)) / windowNs * 100.0,
 +                              static_cast<double>(g_eeIdleWaitNs.exchange(0u)) / windowNs * 100.0,
 +                              static_cast<double>(g_dmaWorkerWaitNs.exchange(0u)) / windowNs * 100.0);
-+                std::cerr << line << std::endl;
++                // Guest work by the cycle model: loop passes and calls (millions).
++                static uint64_t s_lastLoops = 0u;
++                static uint64_t s_lastCalls = 0u;
++                const uint64_t loopsNow = g_eeLoopCheckpoints.load(std::memory_order_relaxed);
++                const uint64_t callsNow = g_eeCallCheckpoints.load(std::memory_order_relaxed);
++                const double loopsM = static_cast<double>(loopsNow - s_lastLoops) / 1e6;
++                const double callsM = static_cast<double>(callsNow - s_lastCalls) / 1e6;
++                s_lastLoops = loopsNow;
++                s_lastCalls = callsNow;
++                std::cerr << line << " guest loops=" << std::fixed << std::setprecision(1) << loopsM << "M calls=" << callsM
++                          << "M" << std::defaultfloat << std::endl;
++                // A hitch: full speed but few game frames and little 3D work (the
++                // game busy elsewhere, e.g. Manhunt's execution camera search).
++                // Profile the guest calls for 3 s, at most four times a session.
++                {
++                    static int s_hitchProfiles = 0;
++                    if (s_hitchProfiles < 4 && now > 30.0 && speed >= 95.0 && gameFlips >= 1u && gameFlips <= 30u &&
++                        vif1Percent < 35.0 && !ps2xMpegPlaying())
++                    {
++                        ++s_hitchProfiles;
++                        std::cerr << "[hitch] t=" << now << ": " << gameFlips << " game frames in 2 s at full speed; profiling the next 3 s"
++                                  << std::endl;
++                        g_callProfileRequest.store(true, std::memory_order_relaxed);
++                    }
++                }
 +                s_perfStart = now;
 +                s_perfVsync = vsyncNow;
 +                stats.latches = 0u;
@@ -15380,7 +15470,7 @@ index 45cb9d2..60145d7 100644
          EndDrawing();
  
          if (WindowShouldClose())
-@@ -2455,10 +4665,19 @@ void PS2Runtime::run()
+@@ -2455,10 +4692,19 @@ void PS2Runtime::run()
      }
  
      requestStop();

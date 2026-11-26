@@ -1,6 +1,18 @@
 {
  "rows": [
   {
+   "when": "2026-11-26T19:11:59+01:00",
+   "area": "Controls",
+   "change": "Xbox Series controllers with newer firmware recognised; keyboard and controller usable together",
+   "effect": "The player's Bluetooth Xbox controller works"
+  },
+  {
+   "when": "2026-11-26T19:11:59+01:00",
+   "area": "Text",
+   "change": "Formatted game text reads every value from the right place (PS2 compiler's 8-byte argument slots)",
+   "effect": "\"Style Points [(null)]\" fixed; decimal numbers in text correct"
+  },
+  {
    "when": "2026-11-26T18:22:45+01:00",
    "area": "Mac app",
    "change": "Manhunt.app (double-click, no Terminal), keyboard controls in controls.txt, Cmd+F / F11 fullscreen",
@@ -230,7 +242,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T17:22:47Z"
+   "value": "2026-11-26T18:12:00Z"
   }
  ]
 }

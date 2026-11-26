@@ -2,66 +2,48 @@
  "rows": [
   {
    "order": 1,
-   "step": "Scripted test walk did nothing at full speed",
+   "step": "Xbox controller not recognised",
    "status": "done",
-   "detail": "Scripted presses can now be timed in game frames instead of seconds, so a route replays the same game moment in every run whatever the load times. The walk into the first level moves the player again, to the same spot in every run.",
-   "task": "Fix the new-game intro bug, then the Mac app (item 7), then higher-resolution rendering",
-   "why": "The player asked for this order after the overnight work and the morning tests.",
-   "updated": "2026-11-26T18:22:45+01:00"
+   "detail": "The controller (Xbox Series, firmware 5.23) was seen but its buttons were unknown to the input library, which only knew firmware 5.01/5.05, and while it was connected the keyboard was ignored. All 5.x firmware now gets the right layout; keyboard and controller work together.",
+   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
+   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
+   "updated": "2026-11-26T19:11:59+01:00"
   },
   {
    "order": 2,
-   "step": "Soft freeze in the first level (same frame shown, sound on, controls dead)",
+   "step": "\"Style Points [(null)]\" on the scene-complete screen",
    "status": "done",
-   "detail": "Found while retiming the walk: in about every second test run the game stopped reading the controller and kept showing one frame. Cause: two of the game's drawing routines call each other; when the scheduler paused the inner call, the runtime took the pause for a return and let the outer routine run on with the inner one's stack, which sent the frame presenter into an endless loop. The runtime now tells a paused call from a finished one. Before: 1 run in 2 froze; after: 0 in 6.",
-   "task": "Fix the new-game intro bug, then the Mac app (item 7), then higher-resolution rendering",
-   "why": "The player asked for this order after the overnight work and the morning tests.",
-   "updated": "2026-11-26T18:22:45+01:00"
+   "detail": "The runtime's stand-in for the game's text formatting read the second value of a formatted line from the wrong place (the PS2 compiler gives every value 8 bytes, the stand-in assumed 4). Fixed for all such text; numbers with decimals were affected too.",
+   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
+   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
+   "updated": "2026-11-26T19:11:59+01:00"
   },
   {
    "order": 3,
-   "step": "Black world in the new-game intro after a late movie skip",
-   "status": "open",
-   "detail": "Investigated for several hours: it only happens when the reporter movie of a new game is skipped in a window about 4-6 s into it, then the title card is watched. Everything outside the game's own logic was compared between good and bad runs and found identical (disc reads and their data, sound and stream calls, threads, the 3D programs; tonight's speed changes and the movie sound are not the cause). The game's intro script takes a different branch; finding why needs more reverse engineering, so it waits on the backlog. Workaround: skip the movie at once, or also skip the title card.",
-   "task": "Fix the new-game intro bug, then the Mac app (item 7), then higher-resolution rendering",
-   "why": "The player asked for this order after the overnight work and the morning tests.",
-   "updated": "2026-11-26T18:22:45+01:00"
+   "step": "Delay when an execution starts",
+   "status": "in progress",
+   "detail": "At each execution the game searches for a clear camera position (its log says \"TVP WORKS NOW!\") and draws only ~10 frames a second for 1-2 s while doing so, at full emulation speed. Suspect: the runtime's rough charge of PS2 time per loop pass. The game now profiles such moments by itself; the next session with a few executions will show what the time goes into.",
+   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
+   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
+   "updated": "2026-11-26T19:11:59+01:00"
   },
   {
    "order": 4,
-   "step": "Later scenes from saved games",
-   "status": "done",
-   "detail": "The player's card (last saved Tuesday 20:44) is snapshot player-2026-11-26. With it the main menu's Play continues at the saved checkpoint, still inside the first scene (the yard with the burning barrel): a test route plays from there and walks around at 100% speed with no freeze. Scenes further on need saves from there; tests never write to the player's own card.",
-   "task": "Fix the new-game intro bug, then the Mac app (item 7), then higher-resolution rendering",
-   "why": "The player asked for this order after the overnight work and the morning tests.",
-   "updated": "2026-11-26T18:22:45+01:00"
+   "step": "Frame-rate drops in busy places",
+   "status": "next",
+   "detail": "Busy 3D scenes draw 20-24 frames a second instead of 30, with the 3D vector unit 50-75% busy: the known VU1 speed limit. Making VU1 faster is the next performance step.",
+   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
+   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
+   "updated": "2026-11-26T19:11:59+01:00"
   },
   {
    "order": 5,
-   "step": "Safety nets",
-   "status": "done",
-   "detail": "tools/regress.py plays two routes timed in game frames (new game with the intro and a walk; Play from the player's save and a walk), compares screenshots at fixed frames with a reference (tolerant of the camcorder grain), and reports speed, sound gaps, freezes and whether the controller is still read. The launcher backs up the memory card before every session.",
-   "task": "Fix the new-game intro bug, then the Mac app (item 7), then higher-resolution rendering",
-   "why": "The player asked for this order after the overnight work and the morning tests.",
-   "updated": "2026-11-26T18:22:45+01:00"
-  },
-  {
-   "order": 6,
-   "step": "Mac app polish",
-   "status": "done",
-   "detail": "Manhunt.app in the project folder: double-click to play without Terminal (card backup and session log as before). Controls in controls.txt (any key for any button, stick direction or window key). Cmd+F or F11 for fullscreen; \"fullscreen_at_start = yes\" starts in it.",
-   "task": "Fix the new-game intro bug, then the Mac app (item 7), then higher-resolution rendering",
-   "why": "The player asked for this order after the overnight work and the morning tests.",
-   "updated": "2026-11-26T18:22:45+01:00"
-  },
-  {
-   "order": 7,
    "step": "Higher internal resolution",
-   "status": "next",
-   "detail": "Asked by the player. The graphics chip is emulated in software at the PS2's own resolution; rendering 3D at 2x means 4x the pixels and keeping Manhunt's screen effects (which read the picture back as a texture) working at the new size. To be measured and estimated after the list above.",
-   "task": "Fix the new-game intro bug, then the Mac app (item 7), then higher-resolution rendering",
-   "why": "The player asked for this order after the overnight work and the morning tests.",
-   "updated": "2026-11-26T18:22:45+01:00"
+   "status": "todo",
+   "detail": "After the items above.",
+   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
+   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
+   "updated": "2026-11-26T19:11:59+01:00"
   }
  ],
  "meta": [
@@ -77,7 +59,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T17:22:47Z"
+   "value": "2026-11-26T18:12:00Z"
   }
  ]
 }
