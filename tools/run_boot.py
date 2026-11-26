@@ -41,6 +41,8 @@ def main():
     seconds = float(args[0])
     log_path = os.path.abspath(args[1]) if len(args) == 2 else next_log()
     env = dict(os.environ)
+    # Test runs are silent unless asked otherwise (PS2X_MUTE=0).
+    env.setdefault('PS2X_MUTE', '1')
     if skip_movies:
         env['PS2X_SKIP_MOVIES'] = '1'
     # Test runs save to their own memory card (recomp/testcard), first made as a

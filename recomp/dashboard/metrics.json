@@ -3,7 +3,7 @@
   {
    "map": "Ghidra",
    "program_mb": 4.5,
-   "disc_files": 740,
+   "disc_files": 742,
    "disc_gb": 2.62,
    "quick_functions": 9191,
    "ghidra_functions": 10397,
@@ -33,7 +33,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T22:10:19Z"
+   "value": "2026-11-26T07:47:04Z"
   }
  ]
 }

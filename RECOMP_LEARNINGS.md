@@ -156,6 +156,61 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 - **VU1 interpreter:** the cycle-accurate model is right but slow. "Fast mode" (commit
   VF/VI/ACC results at once) is exact, because the VU stalls on every read of a pending
   result. Flags, Q, P, stores and XGKICK keep their delayed pipelines.
+- **VIF1/VU1 on a worker thread.** On the PS2 the CPU starts a frame's VIF1 DMA and goes
+  on while VU1 transforms it. Running that work inside the DMA start made Manhunt's heavy
+  cutscenes run at ~73%. One ordered queue for VIF1 and GIF (PATH3) transfers on a worker
+  (copies of the data taken at the start, so the game may reuse its buffers) keeps the
+  GS input in exactly the old order; the game thread keeps the I/O registers and applies
+  the completions (D_STAT, CHCR.STR, DMAC handlers through a scheduler event). Wait for
+  the worker before VIF1/GIF register access and VU1 memory access. `PS2X_VU1_ASYNC=0`
+  runs it in line. Result: 100% speed in the heavy stretch, but there the game draws only
+  17-22 frames/s, because it waits (in whole vblanks) for the previous frame's list,
+  and the worker needs ~29 ms of VU1 work per frame: VU1 speed is now the limit.
+- **Host overrides must return like `jr ra` (set `ctx->pc = ra`).** `dispatchGuestBranch`
+  takes "pc unchanged" as a normal return, but when a scheduler checkpoint falls on the
+  call, the call is deferred and the *dispatcher* runs the override, then simply runs pc
+  again: an override that leaves pc at its own address is called forever. Manhunt froze
+  that way in its texture-cache lock override (no flips, CPU pacing on vblanks, pc
+  0x117ad0 every time), once the DMA worker's completion events made checkpoints at
+  that call likely (1 run in 2-6). Generated stub wrappers already set pc = ra first.
+  Diagnose with the `[freeze]` report (below): the current thread's pc never moves.
+- **Interrupts wait while the thread has them off (DI).** Translated DI/EI only flip
+  Status.EIE; the scheduler delivered queued handlers, processed events and preempted
+  threads at any checkpoint regardless. On the PS2 all of those are interrupts, and
+  games rely on it (Manhunt swaps the DMA lists its DMA-end handler chains with
+  interrupts off), which matters once completions arrive from another thread. Now a
+  thread with EIE clear sees nothing asynchronous until its EI (`PS2X_DI_HOLDS_IRQ=0`:
+  old way). Measure the safety valve in host time (1.5 s here): Manhunt polls GIF_STAT
+  with interrupts off while the worker catches up, and its polling races the EE clock,
+  so a valve in EE cycles fired in normal play and let events in mid-swap.
+- **A freeze report beats guessing.** The stall watchdog watched vsyncs, which go on
+  during such a freeze. Now the window thread asks the game thread, after 4 s without a
+  game frame, to print its own view (`[freeze]` lines): threads with pc/ra/EIE, pending
+  invocations, DMA worker counters, DMA/GIF registers, and the game's own counters.
+- **libmpeg stream callbacks.** Types: M2V 0, IPU 1, **PCM 2**, ADPCM 3, DATA 4. libmpeg
+  calls the handler *inside* sceMpegDemuxPss(Ring) and a return of 0 means "my buffer is
+  full, give me this packet again": demuxing stops there. A stand-in that queues the
+  handler for later and ignores its result loses every refused packet (all of them
+  while the player's sound is starting up). Keep sound packets in a queue, copied at
+  demux time (the read ring is refilled by then), offer them one at a time, drop one
+  only when taken, and hold the demux while too much sound waits. The copy's address
+  matters: Manhunt's handler wraps a pointer at or past its read ring's end.
+- **PSS movie sound** (`SShd`/`SSbd` in private stream 1, each payload led by
+  `ff a0 00 00`): codec 1 = 16-bit little-endian PCM, 48 kHz, stereo, interleave 0x200.
+  Played by SPU2 AutoDMA (`sceSdBlockTrans`): blocks of 512 bytes of left samples then
+  512 of right, looping over an IOP buffer the game refills half by half while polling
+  `sceSdBlockTransStatus`. Report the position the sound has really reached (samples
+  produced), not a counter moved per poll.
+- **IOP heap allocators must reuse freed blocks** (first fit from the bottom, like the
+  IOP's sysmem). One that searched up from the highest block ever handed out ran out
+  after a few movies and loads; the 24 KB movie sound buffer then came back as 0 and
+  the game streamed its sound to IOP address 0. Here modules get the bottom of IOP RAM
+  and the heap the top; a full heap now spills into the free RAM between them.
+- **Sound must keep the EE's pace, not the IOP's.** The IOP runs ahead of the EE clock in
+  RPC bursts (loads); an SPU2 clocked by IOP time makes a burst's worth of sound at once
+  and the host, playing in real time, drops it (the menu music skipped ~1.3 s at the
+  new-game load). Clock the SPU2 by the EE clock (never ahead of it), and keep servicing
+  it while the IOP waits for the EE to catch up (`PS2X_SOUND_FOLLOWS_IOP=1`: old way).
 
 ---
 
@@ -179,6 +234,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Sound garbled or crackly although the game runs at ~100% | `[perf]`: `dropped>0` or `pitch` pinned at +5% means the SPU2 makes more than 48,000 samples/s (IOP clock ahead, section 3); `gaps` mean the game itself is slow there |
 | Frame drops or stutter at 100% speed | `[perf]`: `shown` < `gameframes`, high `getframe`/`loopmax`: the window waits for the renderer; pick frames up on their own thread (section 6) |
 | Saves exist on the card but the game's load menu shows the slots empty | `[MC] GetDir` order (`[MC]` lines list it): games expect creation order (section 3) |
+| Freeze (no game frames, CPU still waiting on vblanks), the same pc in every `[freeze]` report | a host override that returns without `ctx->pc = ra`, called again and again by the dispatcher (section 3); else an interrupt delivered under DI |
+| Movie sound is loud noise | samples a byte out of step: lost or misordered sound packets (libmpeg callback semantics, section 3). Check level and smoothness (RMS, lag-1 correlation: speech ~0.7, music ~0.99, misaligned PCM ~0.1 with RMS ~18000) and compare an IOP buffer dump (`PS2X_PCM_DUMP`) with the stream in the disc image |
+| Movie silent, `[iop:heap] no room` | the IOP heap allocator (section 3) |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -211,7 +269,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_VU1PROGLOG=start:secs` (every MPG upload / MSCAL / DMA kick with the code word
   at the start address: shows which program a batch really ran), `PS2X_VIFHIST`,
   `PS2X_VU1TRACE_ITOP=n` (trace only programs started with that ITOP).
-- **DMA:** `PS2X_DMASTATS=1` (largest source chain so far: tags, bytes).
+- **DMA:** `PS2X_DMASTATS=1` (largest source chain so far: tags, bytes),
+  `PS2X_VU1_ASYNC=0` (VIF1/VU1 and GIF transfers in line instead of on the DMA worker),
+  `PS2X_DI_HOLDS_IRQ=0` (deliver interrupts even while the thread has them off).
 - **GS renderer:** `PS2X_GS_BATCH=0` (no batching), `PS2X_GS_BATCHCHECK=1` (byte-exact
   batch checker), `PS2X_GSLOAD=1` (time per primitive kind; turns batching off),
   `PS2X_GS_PIXEL=center` (old pixel-centre rules, for comparison).
@@ -223,7 +283,12 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `[perf]` line every 2 s: `speed`, `gameframes` (flips) vs `shown`, `vsyncs`/`skipped`
   (picked up), `getframe` (avg/max ms per pick-up), `drew` (pick-ups that had to draw
   queued primitives), sound `q`/`min` (queued ms), `gaps`, `silent`, `pitch` range,
-  `dropped`, and `iopahead`.
+  `dropped`, `spu2drop` (sound the SPU2 made ahead of the host and dropped), `iopahead`,
+  and the game thread's `vif1`/`gswait`/`paced`/`idle`/`vu1wait` shares.
+- **Sound:** `PS2X_MUTE=1` (silent; `run_boot.py` sets it unless `PS2X_MUTE=0`),
+  `PS2X_PCM_DUMP=file` (the movie sound buffer once, mid-movie, to compare with the
+  disc), `PS2X_SOUND_FOLLOWS_IOP=1` (old SPU2 pacing). `[spu2:pcm]` lines give a
+  movie's sound level every 2 s (peak, rms, clipped, smooth).
 - **IOP/EE:** `PS2X_RPC_TRACE=sid,…`, `PS2X_DEBUGPRINT=addr` (route the game's stripped
   debug print to the log), `PS2X_CALLPROFILE`.
 - Disassembly helpers: `tools/dis.py ADDR` (annotated, from the generated C++ comments),
@@ -450,6 +515,10 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   play copy: `cp -c` (APFS clone, no extra disk space) of the last *checked* build into
   `recomp/play/`, and a double-clickable `play_manhunt.command` that runs it.
 - Leave checker runs out of speed statistics (they run every checked block twice).
+- **Test runs play through the player's speakers.** Broken sound under test (here: movie
+  sound as full-scale noise) is loud and alarming, at night too. `run_boot.py` mutes
+  them (`PS2X_MUTE=1`, raylib master volume 0; the sound path still runs and is
+  measured); `PS2X_MUTE=0` to listen.
 - **Test runs must not touch the player's memory card.** Every scripted boot starts a new
   game and the game autosaves, so it could overwrite the player's progress. `run_boot.py`
   points `PS2X_MC_ROOT` at `recomp/testcard/mc0` (made once as a copy of the player's).
@@ -491,6 +560,12 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-11-26 night: VIF1/VU1 on a worker thread (intro at 100% of real speed), movie
+  sound, steady menu music, the texture-cache override freeze fixed. Open: the
+  heaviest intro stretch draws 17-22 frames/s (VU1 work ~29 ms a frame on the
+  worker: profile it); save states (prototype started: `ps2_savestate.h`, EE memory
+  section; the IOP's threads and CPU states are plain data, its services hold little).
 
 - 2026-11-25 evening: gameplay at 100% with every game frame shown and no dropped
   sound; light glows fixed. Open: the intro camcorder cutscenes run at 81-96% (frames

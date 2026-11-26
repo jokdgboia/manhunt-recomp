@@ -1463,6 +1463,14 @@
    "phase": "level",
    "drawn": true,
    "last_vsync": 13259
+  },
+  {
+   "run": "boot_worker1",
+   "at": "2026-11-26T07:47:00Z",
+   "speed_pct": 100.1,
+   "phase": "level",
+   "drawn": true,
+   "last_vsync": 6467
   }
  ],
  "meta": [
@@ -1478,7 +1486,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-25T22:10:19Z"
+   "value": "2026-11-26T07:47:04Z"
   }
  ]
 }
