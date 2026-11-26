@@ -50,7 +50,8 @@ ROUTES = {
                    presses='v880:X,v1150:D,v1180:D,v1220:X,v1350:X,v1450:D,v1480:D,v1540:X'
                            ',v2400:LU:400,v2850:RR:40,v2900:LU:400,v3350:RL:40,v3400:LU:500',
                    shots=[1500, 1800, 2000, 2300, 2600, 3000, 3300, 3700, 4000],
-                   loose={2000: 0.35}),
+                   # The walk drifts a little with frame timing from ~3500 on.
+                   loose={2000: 0.35, 3700: 1.0, 4000: 1.0}),
 }
 
 # Shots are compared as 64x48 thumbnails (grain, scan lines and one-pixel

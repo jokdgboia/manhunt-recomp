@@ -579,6 +579,42 @@ Small things worth copying: commit stores inline (not through the interpreter's
 generic commit), gate per-lane stall checks on the register's max ready cycle (the
 interpreter's own shortcut), never zero ring entries you are about to overwrite.
 
+## 11b. VU1 translation: decide pipeline bookkeeping at generation time
+
+Reading the compiled code of a hot translated block (`objdump -d
+--disassemble-symbols=...`; `sample` folds the per-instruction offsets) showed ~140
+instructions per instruction pair: ~45 for the FMAC flag queue (push an entry, pop the
+oldest once 8 are queued), ~45 for stall checks, ready-time stores and the per-cycle
+tick, ~25 for the actual math. Most of it is decidable when the block is generated:
+
+- **Flags in locals.** A flag entry is visible after 4 cycles and every pair takes at
+  least one, so an entry four pairs old is certainly visible. Keep each FMAC op's
+  MAC/status/sticky in locals, fold the certainly-visible ones into "last MAC, last
+  status bits, OR of sticky bits" (exactly what applying them in order leaves), and
+  touch the real queue only where something can see flags: a flag read (FMAND etc.), an
+  op that queues its own entry (CLIP, FCSET, FSSET, interpreter fallbacks) and block end,
+  where the newer entries are queued with their own issue cycles. When anything is
+  folded, everything already queued is older and visible too, so the order holds.
+- **Stalls.** A result written at pair j with latency L is ready from pair j + L; one
+  written before the block (latency <= 4) from pair 3; ACC results (latency 1) are ready
+  for the next pair. Skip those checks. Store a VF ready time only if a read in the next
+  three pairs or the block end could still wait for it. VI writes take 1 *or* 4 cycles
+  (a newer write can be ready before an older one), so keep every VI store exact.
+- The checker compares ready times by effect (`max(ready, cycle)`): a passed ready time
+  waits for nothing, whatever its value. Everything else stays bit-exact (56 million
+  blocks checked, no difference).
+- Return values from out-of-line cold paths instead of writing locals by reference:
+  captured locals live on the stack.
+- Batching PATH1 (XGKICK) progress to the points where it matters (store commits,
+  stalls, new kicks, interpreter calls, block end) is exact but gained nothing: the cost
+  was the copying, not the per-cycle calls.
+
+Result: Manhunt's heaviest intro cutscene needed 25.6 ms of VU1 work per frame, now 20.5.
+**Frames are quantized:** there the game hands over one big VIF1 chain right after a
+vblank and waits for it; under ~15.5 ms the frame takes 2 vblanks (30 fps), above it 3
+(20 fps). Measure with `PS2X_FRAMELOG` per frame, not with average fps over a walk (the
+walk drifts with frame timing and changes the view).
+
 ## 12. Working alongside a player
 
 - Test runs and rebuilds while the user plays make the game laggy (two copies share the

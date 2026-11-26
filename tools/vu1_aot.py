@@ -350,6 +350,9 @@ class Pair:
             if self.lu.vf_write[0] == w:
                 self.suppressed = w
         self.is_branch = (not self.ibit) and ((self.lower >> 25) & 0x7F) in BRANCH_OPS
+        self.k = 0            # index in its block (set by emit_block)
+        self.fmac = False     # upper is an FMAC op with flags (set by emit_upper)
+        self.flush = False    # observes or queues flags itself (set by emit_block)
         # VI backup for the next pair's branch (recordViWriteForBranch).
         mask = self.lu.vi_write & 0xFFFE
         self.backup_reg = 0
@@ -575,12 +578,14 @@ def emit_upper(e, p):
             cond += f' && A::sticky4<{hx(dest)}>(x4, y4, sticky4)'
         e(f'if ({cond})', 4)
         e('{', 4)
-        e('A::pushFmacFlags(vu, mac4, status4, sticky4);', 5)
         e(f'A::store4<{hx(dest)}>({dst}, r4);', 5)
         e('}', 4)
         e('else', 4)
-        # The exact scalar path is rare: out of line, so the hot code stays small.
-        e('A::cold([&]() __attribute__((always_inline))', 4)
+        e('{', 4)
+        # The exact scalar path is rare: out of line, so the hot code stays
+        # small. It returns the flags, so the block's flag locals are never
+        # captured by reference and can stay in registers.
+        e('const A::FmacFlags f = A::coldValue([&]() __attribute__((always_inline)) -> A::FmacFlags', 5)
         sub = Emitter()
         vector_done = True
     else:
@@ -654,11 +659,19 @@ def emit_upper(e, p):
         out(f'const float pl[4] = {{{", ".join(left)}}};', 4)
         out(f'const float pr[4] = {{{", ".join(right)}}};', 4)
         sticky = f'A::prodSticky<{hx(dest)}>(vu, pl, pr)'
-    out(f'A::fmacOut<{hx(dest)}>(vu, {dst}, r, ex, {sticky});', 4)
-    out('}', 3)
     if vector_done:
-        e.lines.extend(['    ' + line for line in sub.lines])
-        e(');', 4)
+        out(f'return A::fmacOutFlags<{hx(dest)}>({dst}, r, ex, {sticky});', 4)
+    else:
+        out(f'const A::FmacFlags f = A::fmacOutFlags<{hx(dest)}>({dst}, r, ex, {sticky});', 4)
+        out(f'fm{p.k} = f.mac; fs{p.k} = f.status; fk{p.k} = f.sticky;', 4)
+    out('}', 3)
+    p.fmac = True
+    if vector_done:
+        e.lines.extend(['        ' + line for line in sub.lines])
+        e(');', 5)
+        e('mac4 = f.mac; status4 = f.status; sticky4 = f.sticky;', 5)
+        e('}', 4)
+        e(f'fm{p.k} = mac4; fs{p.k} = status4; fk{p.k} = sticky4;', 4)
         e('}', 3)
     return writes_vf0
 
@@ -816,6 +829,8 @@ def emit_lower(e, p):
             else:
                 # RNEXT/RGET/RINIT/RXOR, EFU: the interpreter's own code.
                 e('A::popReadyFlags(vu);', 3)
+                e('A::xgCatchUp(vu, xg, vu.m_cycle);', 3)
+                e('vu.m_state.cycles = vu.m_cycle;', 3)
                 e(f'A::lowerSlow(vu, {hx(lo)}, {hx(p.upper)});', 3)
                 return True  # may write vf0 (reset afterwards, as each pair does)
     else:
@@ -823,20 +838,39 @@ def emit_lower(e, p):
     return False
 
 
-def emit_stall(e, p):
+# Results written before a block are ready by its pair 3: the pair before the
+# block issued at least one cycle before it, register results take at most
+# 4 cycles (VF 4, VI 1 or 4; ACC 1), and every pair takes at least a cycle.
+PRE_BLOCK_READY_PAIR = 3
+
+
+def emit_stall(e, p, k, vf_writer, vi_writer):
+    """calculatePairReadyCycle, minus the reads that cannot stall.
+
+    vf_writer[(reg, lane)] / vi_writer[reg] = (pair, latency) of the latest
+    write earlier in this block. A result written at pair j with latency L is
+    ready from pair j + L on; one written before the block from pair 3 on. ACC
+    results (latency 1) are always ready for the next pair. Those checks are
+    left out; the rest read the ready times as the interpreter does."""
     reads = []
-    vf_groups = {}   # register -> lanes read (each lane once)
+    vf_groups = {}   # register -> lanes that may still be pending
     for usage in (p.uu, p.lu):
         for reg, lanes in usage.vf_read:
             if reg == 0:
                 continue
-            vf_groups[reg] = vf_groups.get(reg, 0) | lanes
+            need = 0
+            for c in lanes_of(lanes):
+                w = vf_writer.get((reg, c))
+                if (w is None and k < PRE_BLOCK_READY_PAIR) or (w is not None and k - w[0] < w[1]):
+                    need |= LANE(c)
+            if need:
+                vf_groups[reg] = vf_groups.get(reg, 0) | need
     m = p.lu.vi_read & 0xFFFE
     for r in range(16):
         if m & (1 << r):
-            reads.append(f'vu.m_viReady[{r}]')
-    for c in lanes_of(p.uu.acc_read):
-        reads.append(f'vu.m_accReady[{c}]')
+            w = vi_writer.get(r)
+            if (w is None and k < PRE_BLOCK_READY_PAIR) or (w is not None and k - w[0] < w[1]):
+                reads.append(f'vu.m_viReady[{r}]')
     dyn = []
     if p.lu.pipeline == 'fdiv':
         dyn.append('d = A::waitFdiv(vu, d);')
@@ -860,42 +894,65 @@ def emit_stall(e, p):
     if dyn:
         e('for (;;)', 4)
         e('{', 4)
+        if p.lu.pipeline == 'xgkick':
+            e('A::xgCatchUp(vu, xg, vu.m_cycle);', 5)  # waitXgkick reads the kick's state
         e('uint64_t d = r;', 5)
         for x in dyn:
             e(x, 5)
         e('if (d <= vu.m_cycle)', 5)
         e('break;', 6)
-        e('A::advanceTo(vu, d);', 5)
+        e('A::stallTo(vu, xg, d);', 5)
         e('}', 4)
     else:
         e('if (r > vu.m_cycle)', 4)
-        e('A::advanceTo(vu, r);', 5)
+        e('A::stallTo(vu, xg, r);', 5)
     e('}', 3)
 
 
-def emit_marks(e, p):
+def vf_reads_lanes(p, reg):
+    lanes = 0
+    for usage in (p.uu, p.lu):
+        lanes |= usage.vf_read_lanes(reg)
+    return lanes
+
+
+def emit_marks(e, blk, k, vf_writer, vi_writer):
+    """Ready times of this pair's results, and the block's own record of them.
+
+    A VF ready time is stored only where something can still wait for it: a
+    read in the next three pairs of this block, or the block ending before
+    the result is ready (later blocks and the interpreter read the arrays).
+    All VF writes take 4 cycles, so a skipped store leaves an earlier, already
+    passed ready time, which waits for nothing either. VI writes (1 or 4
+    cycles) are always stored; ACC results (1 cycle) are ready for the next
+    pair and at the end of the block, so they need none."""
+    p = blk.pairs[k]
+    n = blk.n
+    writes = []
     lw = p.lu.vf_write
     if lw[0] and p.suppressed != lw[0]:
-        lat = p.lu.vf_latency or p.lu.latency
-        for c in lanes_of(lw[1]):
-            e(f'vu.m_vfReady[{lw[0]}][{c}] = vu.m_cycle + {lat}u;', 3)
-        e(f'vu.m_vfReadyMax[{lw[0]}] = std::max(vu.m_vfReadyMax[{lw[0]}], vu.m_cycle + {lat}u);', 3)
+        writes.append((lw[0], lw[1], p.lu.vf_latency or p.lu.latency))
     uw = p.uu.vf_write
     if uw[0]:
-        lat = p.uu.vf_latency or p.uu.latency
-        for c in lanes_of(uw[1]):
-            e(f'vu.m_vfReady[{uw[0]}][{c}] = vu.m_cycle + {lat}u;', 3)
-        e(f'vu.m_vfReadyMax[{uw[0]}] = std::max(vu.m_vfReadyMax[{uw[0]}], vu.m_cycle + {lat}u);', 3)
+        writes.append((uw[0], uw[1], p.uu.vf_latency or p.uu.latency))
+    for reg, lanes, lat in writes:
+        needed = n - k < lat
+        for q in range(k + 1, min(n, k + lat)):
+            if vf_reads_lanes(blk.pairs[q], reg) & lanes:
+                needed = True
+        if needed:
+            for c in lanes_of(lanes):
+                e(f'vu.m_vfReady[{reg}][{c}] = vu.m_cycle + {lat}u;', 3)
+            e(f'vu.m_vfReadyMax[{reg}] = std::max(vu.m_vfReadyMax[{reg}], vu.m_cycle + {lat}u);', 3)
+        for c in lanes_of(lanes):
+            vf_writer[(reg, c)] = (k, lat)
     m = p.lu.vi_write & 0xFFFE
     if m:
         lat = p.lu.vi_latency or p.lu.latency
         for r in range(16):
             if m & (1 << r):
                 e(f'vu.m_viReady[{r}] = vu.m_cycle + {lat}u;', 3)
-    if p.uu.acc_write:
-        for c in lanes_of(p.uu.acc_write):
-            e(f'vu.m_accReady[{c}] = vu.m_cycle + 1u;', 3)
-        e('vu.m_accReadyMax = std::max(vu.m_accReadyMax, vu.m_cycle + 1u);', 3)
+                vi_writer[r] = (k, lat)
 
 
 def emit_branch(e, blk, k):
@@ -939,7 +996,69 @@ def emit_branch(e, blk, k):
         e(f'tk = {cond}; tg = {hx(target)};', 3)
 
 
+def emit_pair_ops(e, blk, k):
+    """The pair's upper and lower operations. Returns True if vf0 was written."""
+    p = blk.pairs[k]
+    n = blk.n
+    vf0 = False
+    branch_here = blk.kind == 'branch' and k == n - 2
+    if p.ibit:
+        vf0 |= emit_upper(e, p)
+        e(f's.i = A::fromBits({hx(norm_bits(p.lower))});', 3)
+    elif p.shadow:
+        r = p.shadow
+        e('{', 3)
+        e(f'float oldVf[4], upperVf[4];', 4)
+        e(f'std::memcpy(oldVf, s.vf[{r}], 16);', 4)
+        sub = Emitter()
+        vf0 |= emit_upper(sub, p)
+        e.lines.extend(['    ' + line for line in sub.lines])
+        e(f'std::memcpy(upperVf, s.vf[{r}], 16);', 4)
+        e(f'std::memcpy(s.vf[{r}], oldVf, 16);', 4)
+        sub = Emitter()
+        if branch_here:
+            emit_branch(sub, blk, k)
+        else:
+            vf0 |= emit_lower(sub, p)
+        e.lines.extend(['    ' + line for line in sub.lines])
+        e(f'std::memcpy(s.vf[{r}], upperVf, 16);', 4)
+        e('}', 3)
+    else:
+        vf0 |= emit_upper(e, p)
+        if branch_here:
+            emit_branch(e, blk, k)
+        else:
+            vf0 |= emit_lower(e, p)
+    return vf0
+
+
+# Translated blocks keep FMAC flags in locals (fmK/fsK/fkK: MAC, status,
+# sticky of the FMAC op in pair K, fcK its cycle) instead of queueing an
+# entry per op. An entry issued four or more pairs ago is certainly visible
+# (FMAC latency 4, at least a cycle per pair): those are folded into
+# am/acur/astk (last MAC, last status bits, every entry's sticky bits),
+# which is what popReadyFlags would leave after applying them in order.
+# Only where something can see the flags - a flag read, an op that queues
+# its own flag entry (CLIP, FCSET, FSSET, the interpreter's lower ops) and
+# the end of the block - the folded state is written and the newer entries
+# are queued with their own cycles, so the queue and flags end up exactly as
+# the interpreter leaves them. When anything is folded, every queued entry
+# is older than four pairs too, so popReadyFlags empties the queue first.
+FLUSH_MARKS = ('A::popReadyFlags', 'queueFcset', 'queueFsset', 'A::clip(', 'lowerSlow')
+
+
 def emit_block(e, blk, name):
+    n = blk.n
+    # Pre-pass: which pairs have FMAC flags and which observe or queue flags.
+    for k, p in enumerate(blk.pairs):
+        p.k = k
+        p.fmac = False
+        scratch = Emitter()
+        emit_pair_ops(scratch, blk, k)
+        text = '\n'.join(scratch.lines)
+        p.flush = any(mark in text for mark in FLUSH_MARKS)
+    fmac_pairs = [k for k, p in enumerate(blk.pairs) if p.fmac]
+
     e(f'uint32_t Vu1AotPart<PART>::{name}(VU1Interpreter &vu)', 0)
     e('{', 0)
     e('using A = Vu1Aot;', 1)
@@ -950,51 +1069,57 @@ def emit_block(e, blk, name):
     e('uint32_t tg = 0u;', 1)
     e('int32_t ov = 0;', 1)
     e('(void)tk; (void)tg; (void)ov;', 1)
-    n = blk.n
+    e('uint64_t xg = vu.m_cycle;  // PATH1 advanced through this cycle (A::xgCatchUp)', 1)
+    for k in fmac_pairs:
+        e(f'uint32_t fm{k} = 0u, fs{k} = 0u, fk{k} = 0u; uint64_t fc{k} = 0u;', 1)
+    if fmac_pairs:
+        e('uint32_t am = 0u, acur = 0u, astk = 0u;', 1)
+        e('(void)am; (void)acur; (void)astk;', 1)
+
+    pending = []      # FMAC pairs whose flags are neither folded nor queued
+    folded = [False]
+
+    def fold(upto):
+        while pending and pending[0] <= upto:
+            j = pending.pop(0)
+            e(f'am = fm{j}; acur = fs{j}; astk |= fs{j} | fk{j};', 3)
+            folded[0] = True
+
+    def flush(indent):
+        if folded[0]:
+            e('A::popReadyFlags(vu);', indent)
+            e('A::applyFoldedFmacFlags(vu, am, acur, astk); astk = 0u;', indent)
+            folded[0] = False
+        for j in pending:
+            e(f'A::pushFmacFlagsAt(vu, fm{j}, fs{j}, fk{j}, fc{j});', indent)
+        pending.clear()
+
+    vf_writer = {}
+    vi_writer = {}
     for k, p in enumerate(blk.pairs):
         e(f'// {p.pc:04x}: {p.upper:08x} {p.lower:08x}', 1)
         e('{', 2)
-        emit_stall(e, p)
+        fold(k - FMAC_LATENCY)
+        emit_stall(e, p, k, vf_writer, vi_writer)
+        if p.flush:
+            flush(3)
         # Old value of a VI register written here, for a branch in the next
         # pair or for the backup state left at the end of the block.
         if p.backup_reg and (k == n - 1 or (blk.pairs[k + 1].is_branch if k + 1 < n else False)):
             e(f'ov = s.vi[{p.backup_reg}];', 3)
-        vf0 = False
-        branch_here = blk.kind == 'branch' and k == n - 2
-        if p.ibit:
-            vf0 |= emit_upper(e, p)
-            e(f's.i = A::fromBits({hx(norm_bits(p.lower))});', 3)
-        elif p.shadow:
-            r = p.shadow
-            e('{', 3)
-            e(f'float oldVf[4], upperVf[4];', 4)
-            e(f'std::memcpy(oldVf, s.vf[{r}], 16);', 4)
-            sub = Emitter()
-            vf0 |= emit_upper(sub, p)
-            e.lines.extend(['    ' + line for line in sub.lines])
-            e(f'std::memcpy(upperVf, s.vf[{r}], 16);', 4)
-            e(f'std::memcpy(s.vf[{r}], oldVf, 16);', 4)
-            sub = Emitter()
-            if branch_here:
-                emit_branch(sub, blk, k)
-            else:
-                vf0 |= emit_lower(sub, p)
-            e.lines.extend(['    ' + line for line in sub.lines])
-            e(f'std::memcpy(s.vf[{r}], upperVf, 16);', 4)
-            e('}', 3)
-        else:
-            vf0 |= emit_upper(e, p)
-            if branch_here:
-                emit_branch(e, blk, k)
-            else:
-                vf0 |= emit_lower(e, p)
-        emit_marks(e, p)
+        vf0 = emit_pair_ops(e, blk, k)
+        if p.fmac:
+            e(f'fc{k} = vu.m_cycle;', 3)
+            pending.append(k)
+        emit_marks(e, blk, k, vf_writer, vi_writer)
         if vf0:
             e('s.vf[0][0] = 0.0f; s.vf[0][1] = 0.0f; s.vf[0][2] = 0.0f; s.vf[0][3] = 1.0f;', 3)
         if blk.kind == 'ebit' and k == n - 2:
             e('s.ebit = true;', 3)
-        e('A::tick(vu);', 3)
+        e('A::step(vu, xg);', 3)
         e('}', 2)
+    fold(n - FMAC_LATENCY)
+    flush(1)
     last = blk.pairs[-1]
     if last.backup_reg:
         e(f'vu.m_viBranchBackupValid = true;', 1)
@@ -1002,6 +1127,8 @@ def emit_block(e, blk, name):
         e('vu.m_viBranchBackupValue = ov;', 1)
     else:
         e('vu.m_viBranchBackupValid = false;', 1)
+    e('A::xgCatchUp(vu, xg, vu.m_cycle);', 1)
+    e('vu.m_state.cycles = vu.m_cycle;', 1)
     e('A::blockEnd(vu);', 1)
     if blk.kind == 'branch':
         bop = (blk.pairs[-2].lower >> 25) & 0x7F
