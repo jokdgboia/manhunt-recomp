@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-26T20:26:36+01:00",
+  "updated": "2026-11-27T00:36:20+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -33,12 +33,12 @@
    {
     "step": "Frame-rate drops in busy places",
     "status": "in progress",
-    "detail": "Found and fixed a stall: after any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame, and the slow mode stuck. A long scene 2 stretch went from 25-26 to 30 frames a second. Remaining drops: 3D unit work (about 2 million instructions a frame in scene 2) and bursts where the software renderer falls behind."
+    "detail": "Two fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code now works out its bookkeeping (flags, waits) when it is generated instead of at every instruction: 20% less work per frame in the heaviest intro cutscene, checked against the exact model on 56 million blocks. That cutscene still shows 20-23 frames a second: it needs the 3D work of a frame done within one vblank to reach 30."
    },
    {
     "step": "Higher internal resolution",
-    "status": "todo",
-    "detail": "After the items above."
+    "status": "in progress",
+    "detail": "Measured: the software renderer cannot draw 4x the pixels in time, so it needs a GPU renderer that redraws each frame at a higher scale. Mapped how Manhunt builds a frame (3D into one buffer, a shadow texture, a copy plus a glow pass into the shown buffer, then the HUD); the GPU renderer has to keep those buffers scaled and reuse them as textures. Building it next, first checked at the normal size against the current picture, then scaled. A multi-day job."
    }
   ]
  },
@@ -288,6 +288,18 @@
    "area": "Speed",
    "change": "A flip no longer makes the 3D unit wait for the picture worker after a slow frame (the lag limit now counts from the oldest flip still queued)",
    "effect": "Long scene 2 stretch: 25-26 -> 30 frames a second; intro and scene 2 routes have fewer slow stretches"
+  },
+  {
+   "when": "2026-11-27T00:36:20+01:00",
+   "area": "Speed",
+   "change": "Translated 3D-unit code: flag and wait bookkeeping decided when the code is generated",
+   "effect": "20% less 3D-unit work per frame in the heaviest intro cutscene (25.6 -> 20.5 ms); exact (56 million blocks checked)"
+  },
+  {
+   "when": "2026-11-27T00:36:20+01:00",
+   "area": "Tools",
+   "change": "Diagnostics: frame timeline (PS2X_FRAMELOG) and a per-draw frame listing (PS2X_FRAMEDUMP)",
+   "effect": "Found the flip stall; mapped how Manhunt composes a frame for the high-resolution renderer"
   }
  ],
  "backlog": [
@@ -332,8 +344,8 @@
   },
   {
    "item": "Higher internal resolution (sharper 3D)",
-   "status": "to do",
-   "note": "Asked by the player. The graphics chip is emulated in software at the PS2's own size; 2x means 4x the pixels, and Manhunt's screen effects read the picture back as a texture, which must keep working at the new size. Measure the renderer's load first, then estimate."
+   "status": "in progress",
+   "note": "GPU renderer that redraws the frame at a scale (plan in RECOMP_LEARNINGS.md section 14)."
   },
   {
    "item": "Black world in the new-game intro after a late movie skip",

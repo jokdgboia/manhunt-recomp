@@ -1,6 +1,18 @@
 {
  "rows": [
   {
+   "when": "2026-11-27T00:36:20+01:00",
+   "area": "Speed",
+   "change": "Translated 3D-unit code: flag and wait bookkeeping decided when the code is generated",
+   "effect": "20% less 3D-unit work per frame in the heaviest intro cutscene (25.6 -> 20.5 ms); exact (56 million blocks checked)"
+  },
+  {
+   "when": "2026-11-27T00:36:20+01:00",
+   "area": "Tools",
+   "change": "Diagnostics: frame timeline (PS2X_FRAMELOG) and a per-draw frame listing (PS2X_FRAMEDUMP)",
+   "effect": "Found the flip stall; mapped how Manhunt composes a frame for the high-resolution renderer"
+  },
+  {
    "when": "2026-11-26T20:26:36+01:00",
    "area": "Saves",
    "change": "The emulated memory card keeps each folder's file order in a hidden file, as a real card does",
@@ -260,7 +272,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T19:26:37Z"
+   "value": "2026-11-26T23:36:21Z"
   }
  ]
 }
