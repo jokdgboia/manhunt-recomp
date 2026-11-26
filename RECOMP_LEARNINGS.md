@@ -124,9 +124,15 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   table: Manhunt reads its 8 save slots from entries 5–12 (after `icon.sys`, the icon and
   its data file) and never looks at 0–4. Upstream sorted names alphabetically, which put
   `MANHUNT0.SAV` at entry 4, so every slot showed EMPTY and saves could not be loaded
-  (the game still wrote them). List by host creation time (`st_birthtimespec`; `cp -p`
-  keeps it close) and skip host dot-files such as `.DS_Store`, which would shift the
-  indices. The `[MC]` log now prints opened paths and the listing order.
+  (the game still wrote them). Host creation times are not enough either: copying a
+  card folder rewrites them (`cp -R`: copy order, so saves can land before `icon.sys`
+  and show EMPTY again; `cp -p`/Finder-like copies: modification times). So each card
+  directory keeps its own order in a hidden `.ps2x_mc_order` (one name per line, an
+  empty line for a free entry, as on the card: a new file takes the first free entry,
+  a rename keeps its place); copies carry it along, and directories without one start
+  from the creation times. Skip host dot-files such as `.DS_Store` (they would shift the
+  indices, and a directory holding only them counts as empty for deletes). The `[MC]`
+  log prints opened paths and the listing order.
 - **The IOP clock must not run ahead of the EE clock.** RPC bursts (the synchronous-RPC
   wait, up to 10 ms of IOP time, and a 0.5 ms catch-up after each call) advanced IOP time
   without advancing EE time, and every EE step then ran the IOP by its full share again.
@@ -285,6 +291,11 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   to return into its own start). `PS2X_PAD_TRACE=1`: pad state changes, a line every 300
   reads, and when reads stop for 3 s of game time a `[freeze]` thread report, a 3 s call
   profile and the transfer history.
+- **Frame timeline:** `PS2X_FRAMELOG=start:secs` writes `framelog.txt` (in the game
+  folder) with host-time events: transfers handed to the DMA worker (K), worker jobs
+  (S/E, with their duration), completions applied (A), the game thread waiting for the
+  worker (W), vblanks with a flag for a new frame (V) and vblank pacing waits (P). Group
+  it per game frame to see whether VU1 work, GS drawing or a wait sets the frame time.
 - **Comparing two runs** (found where the intro bug lives, see section 14):
   `PS2X_PAGEHASH="v1,v2"` prints a hash of every 4 KB page of EE RAM, the scratchpad and
   the IOP's 2 MB at those vsyncs (diff two bad runs for noise, then against a good one);
@@ -407,6 +418,15 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   (applied in order, the presentation shows those values), let CSR/SIGLBLID reads return
   what the drawing has reached (hardware never waits; games poll FINISH/SIGNAL), and bound
   the lag to two vblanks. gswait went to 0; gameplay to 100% with every frame shown.
+- **Measure that lag bound from the oldest flip still queued, not from the last one
+  applied.** "Wait if this write is more than two vblanks after the last applied one"
+  made the *second* register write of every flip wait, after any 3-vblank frame, until
+  the whole previous frame was drawn; the waiting thread was the DMA worker, so VU1 work
+  stopped while the GS drew, and the next frame was slow again (a sticky slow mode:
+  25-26 frames/s, DMA worker 24% blocked, neither worker busy). Wait only while a
+  display write from more than two vblanks earlier is still queued: 30 frames/s there.
+  Found with the frame timeline (`PS2X_FRAMELOG=start:secs`, section 5): per frame,
+  VU1 time vs. time the worker sat in display jobs.
 
 ---
 
@@ -643,6 +663,19 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-11-26 evening: memory card entry order file (copied cards showed saves as
+  EMPTY); a `scene2` regression route (Load Game, third slot, "Doorway Into Hell");
+  the GS lag bound fixed (section 6): long scene 2 stretches at 25-26 frames/s now hold
+  30. Remaining slow spots: VU1 work (~2M instruction pairs a frame in scene 2, ~7 ns
+  each, DMA worker 55-65% busy) and bursts where the software GS falls behind (pixel
+  work on ~5 cores: texture sampling 35%, pixel writes 24%, CLUT lookups 15%).
+  **Executions** (player report: a delay before every stealth kill): the camera code
+  (FUN_00328df0, prints "TVP WORKS NOW!") runs while the game shows 5-11 frames/s with
+  the VU1 nearly idle and the game thread paced 85% of the time: the game uses more
+  *emulated* CPU time per frame than it has, not host time. Suspect the flat 32-cycle
+  charge per loop pass (section 10) on tight loops; the `[hitch]` call profile in the
+  player's next log will name the hot code (a scripted route cannot sneak up on a hunter).
 
 - 2026-11-26 morning: soft freeze in gameplay found and fixed (recursion vs. "pc
   unchanged" return rule, section 3). The scripted route now uses vsyncs and walks the

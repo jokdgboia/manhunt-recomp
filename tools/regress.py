@@ -43,6 +43,14 @@ ROUTES = {
                      # From ~2600 the walk drifts between runs (camera-relative
                      # steering, timing): later shots are for looking at only.
                      loose={3000: 1.0, 3600: 1.0, 4200: 1.0, 4800: 1.0, 6000: 1.0, 7500: 1.0}),
+    # Scene 2 from the player's end-of-scene-1 save: Load Game, Load Game, the
+    # third slot ("Born Again", complete), the "Doorway Into Hell" title and
+    # camcorder intro, then a walk through the first dark alleys.
+    'scene2': dict(seconds=85, card='player-scene2',
+                   presses='v880:X,v1150:D,v1180:D,v1220:X,v1350:X,v1450:D,v1480:D,v1540:X'
+                           ',v2400:LU:400,v2850:RR:40,v2900:LU:400,v3350:RL:40,v3400:LU:500',
+                   shots=[1500, 1800, 2000, 2300, 2600, 3000, 3300, 3700, 4000],
+                   loose={2000: 0.35}),
 }
 
 # Shots are compared as 64x48 thumbnails (grain, scan lines and one-pixel
@@ -130,9 +138,9 @@ def compare(name, route, latest):
             small_ref = ref.resize(THUMB, Image.BOX).convert('L')
             small_new = new.resize(THUMB, Image.BOX).convert('L')
             diff = ImageChops.difference(small_ref, small_new)
-            values = list(diff.getdata())
+            values = list(diff.tobytes())  # one byte per pixel ('L')
             share = sum(1 for v in values if v > THUMB_LEVEL) / len(values)
-            brightness = sum(small_new.getdata()) / len(values)
+            brightness = sum(small_new.tobytes()) / len(values)
             limit = route.get('loose', {}).get(vsync, THUMB_SHARE)
             verdicts.append(f'{vsync}: {"CHANGED" if share > limit else "same"} '
                             f'({100 * share:.0f}% of the picture differs; brightness {brightness:.0f})')
