@@ -606,6 +606,18 @@ interpreter's own shortcut), never zero ring entries you are about to overwrite.
   unchanged" return rule, section 3). The scripted route now uses vsyncs and walks the
   player again. Next: later scenes from card snapshots, regression screenshots, card
   backups, Mac app polish; then higher internal resolution (asked by the player).
+- **Open: black world in the new-game intro after a late movie skip.** New game (card
+  snapshot `scene2`), skip the reporter movie 4-6 s in (X at vsync 1700) and let the
+  "Born Again" title card play: from the first camera cut of the camcorder intro the
+  3D world is not drawn (HUD, subtitles and camcorder overlay are; VIF1 load drops from
+  ~50% to ~18%, so the geometry is not sent: culled, not dark), for the rest of the
+  level. 6 runs in 6. Skipping earlier (vsync 1450/1550), or also skipping the title
+  card, is fine. Ruled out: NaN/Inf floats in RAM, queued movie sound callbacks (now
+  cancelled on sceMpegDelete/Reset anyway), disc stream activity after the skip.
+  Suspects: something the movie player leaves running or allocated when stopped late
+  (IPU/decoder state, a buffer the level then reuses), the intro camera's splines.
+- Movies are shown without game flips: the `[freeze]` watchdog now ignores time when a
+  movie is playing (it reported false freezes during the reporter movie).
 
 - 2026-11-26 night: VIF1/VU1 on a worker thread (intro at 100% of real speed), movie
   sound, steady menu music, the texture-cache override freeze fixed. Open: the

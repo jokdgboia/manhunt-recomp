@@ -24,7 +24,7 @@
   {
    "order": 4,
    "item": "Test the later scenes",
-   "status": "in progress",
+   "status": "waiting",
    "detail": "Only scene 1 has been checked. Card snapshots from the player's progress (tools/card.sh save) let test runs start each later scene directly",
    "added": "2026-11-25"
   },
@@ -48,6 +48,13 @@
    "status": "to do",
    "detail": "",
    "added": ""
+  },
+  {
+   "order": 8,
+   "item": "Black world in the new-game intro after a late movie skip",
+   "status": "to do",
+   "detail": "",
+   "added": ""
   }
  ],
  "meta": [
@@ -63,7 +70,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T12:53:44Z"
+   "value": "2026-11-26T13:43:16Z"
   }
  ]
 }

@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-26T14:43:15+01:00",
+   "area": "Movies",
+   "change": "A movie sound packet still waiting for the game is dropped when the game deletes or resets the movie; movie playback no longer counts as a freeze in the logs",
+   "effect": "Safety fix (a late packet could land in memory the game had freed); no false freeze reports during movies"
+  },
+  {
    "when": "2026-11-26T13:53:00+01:00",
    "area": "Stability",
    "change": "A call the scheduler pauses is no longer mistaken for a call that returned (two of the game's drawing routines call each other, and a paused inner call looked like a finished outer one)",
@@ -218,7 +224,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T12:53:44Z"
+   "value": "2026-11-26T13:43:16Z"
   }
  ]
 }

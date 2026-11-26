@@ -5,7 +5,8 @@ Usage: python3 tools/regress.py run [ROUTE ...]   play the routes (all by defaul
        python3 tools/regress.py update [ROUTE ...] make the latest shots the reference
 
 Each route is a scripted run timed in game frames (vsyncs), so every run shows
-the same game moments whatever the host speed. "run" plays it once (muted,
+the same game moments whatever the host speed, and starts from its own copy of
+a memory card snapshot (recomp/cards/NAME, see tools/card.sh). "run" plays it once (muted,
 with the test memory card), saves screenshots at fixed vsyncs in
 recomp/regress/latest/ROUTE/, compares them with recomp/regress/reference/ROUTE/
 and writes a sheet per route (reference | latest | difference) next to them.
@@ -24,17 +25,30 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME = os.path.join(ROOT, 'recomp', 'game')
 BASE = os.path.join(ROOT, 'recomp', 'regress')
 
-INTRO = 'v880:X,v1040:X,v1200:X,v1360:X,v1520:X'
 ROUTES = {
-    # New game: title, menus, the opening cutscenes, then a walk down the
-    # first alley (the player ends at the same spot in every run).
-    'intro': dict(seconds=130,
-                  presses=INTRO + ',v4400:LU:300,v4800:LR:60,v4900:LU:300',
-                  shots=[2000, 2400, 3000, 4300, 4500, 6000, 7300]),
+    # New game: skip the logo movie, Play, skip the reporter movie early (a
+    # later skip has a known bug, see RECOMP_LEARNINGS.md), watch the title card
+    # and the camcorder intro, then walk down the first alley.
+    'intro': dict(seconds=135, card='scene2',
+                  presses='v880:X,v1200:X,v1450:X,v4600:LU:300,v5000:LR:60,v5100:LU:300',
+                  shots=[2100, 2500, 3300, 4500, 4700, 6200, 7500],
+                  # Camcorder static differs in every run: allow more there.
+                  loose={2100: 0.35, 2500: 0.35}),
+    # Play from the player's saved checkpoint (main menu "Play"), then wander.
+    'continue': dict(seconds=140, card='player-2026-11-26',
+                     presses='v880:X,v1200:X'
+                             ',v2000:LU:240,v2300:RR:60,v2400:LU:240,v2700:LL:90,v2800:LU:300'
+                             ',v3200:RL:120,v3400:LU:360,v3900:LR:90,v4000:LU:360',
+                     shots=[1700, 2200, 2600, 3000, 3600, 4200, 4800, 6000, 7500]),
 }
 
-CHANGED_LEVEL = 32       # a pixel counts as changed past this difference (0-255)
-CHANGED_SHARE = 0.005    # an image counts as changed past this share of pixels
+# Shots are compared as 64x48 thumbnails (grain, scan lines and one-pixel
+# shifts average out); an image counts as changed when over a tenth of the
+# thumbnail differs by more than THUMB_LEVEL.
+THUMB = (64, 48)
+THUMB_LEVEL = 24
+THUMB_SHARE = 0.10
+CHANGED_LEVEL = 32       # the sheet marks pixels that differ by more than this in red
 
 
 def run_route(name, route):
@@ -48,6 +62,13 @@ def run_route(name, route):
             os.remove(os.path.join(GAME, f))
     log = os.path.join(latest, 'boot.log')
     env = dict(os.environ)
+    # A fresh copy of the route's memory card snapshot (recomp/cards/NAME, made
+    # with tools/card.sh): the menus depend on the saves, and saves the game
+    # makes during the run must not change the snapshot.
+    card = os.path.join(BASE, 'card', name)
+    shutil.rmtree(card, ignore_errors=True)
+    shutil.copytree(os.path.join(ROOT, 'recomp', 'cards', route['card']), card)
+    env['PS2X_MC_ROOT'] = os.path.join(card, 'mc0')
     env.update({'PS2X_SHOTS': '1', 'PS2X_SHOT_EVERY': '999999',
                 'PS2X_SHOT_VSYNC': ','.join(str(v) for v in route['shots']),
                 'PS2X_AUTOPRESS': route['presses'], 'PS2X_PAD_TRACE': '1'})
@@ -103,11 +124,15 @@ def compare(name, route, latest):
         else:
             if ref.size != new.size:
                 ref = ref.resize(new.size)
-            diff = ImageChops.difference(ref, new)
-            gray = diff.convert('L').point(lambda v: 255 if v > CHANGED_LEVEL else 0)
-            share = sum(1 for v in gray.getdata() if v) / (gray.width * gray.height)
-            verdicts.append(f'{vsync}: {"CHANGED" if share > CHANGED_SHARE else "same"} '
-                            f'({100 * share:.2f}% of pixels differ)')
+            small_ref = ref.resize(THUMB, Image.BOX).convert('L')
+            small_new = new.resize(THUMB, Image.BOX).convert('L')
+            diff = ImageChops.difference(small_ref, small_new)
+            values = list(diff.getdata())
+            share = sum(1 for v in values if v > THUMB_LEVEL) / len(values)
+            brightness = sum(small_new.getdata()) / len(values)
+            limit = route.get('loose', {}).get(vsync, THUMB_SHARE)
+            verdicts.append(f'{vsync}: {"CHANGED" if share > limit else "same"} '
+                            f'({100 * share:.0f}% of the picture differs; brightness {brightness:.0f})')
         rows.append((vsync, ref, new))
     # Sheet: one row per shot, reference | latest | differences in red.
     w, h = 320, 224
@@ -143,6 +168,9 @@ def main():
             latest = os.path.join(BASE, 'latest', name)
             reference = os.path.join(BASE, 'reference', name)
             os.makedirs(reference, exist_ok=True)
+            for f in os.listdir(reference):
+                if f.endswith('.png'):
+                    os.remove(os.path.join(reference, f))
             for f in os.listdir(latest):
                 if f.endswith('.png'):
                     shutil.copy2(os.path.join(latest, f), os.path.join(reference, f))

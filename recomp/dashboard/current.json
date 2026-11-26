@@ -7,7 +7,7 @@
    "detail": "Scripted presses can now be timed in game frames instead of seconds, so a route replays the same game moment in every run whatever the load times. The walk into the first level moves the player again, to the same spot in every run.",
    "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
    "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
-   "updated": "2026-11-26T13:53:00+01:00"
+   "updated": "2026-11-26T14:43:15+01:00"
   },
   {
    "order": 2,
@@ -16,43 +16,52 @@
    "detail": "Found while retiming the walk: in about every second test run the game stopped reading the controller and kept showing one frame. Cause: two of the game's drawing routines call each other; when the scheduler paused the inner call, the runtime took the pause for a return and let the outer routine run on with the inner one's stack, which sent the frame presenter into an endless loop. The runtime now tells a paused call from a finished one. Before: 1 run in 2 froze; after: 0 in 6.",
    "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
    "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
-   "updated": "2026-11-26T13:53:00+01:00"
+   "updated": "2026-11-26T14:43:15+01:00"
   },
   {
    "order": 3,
-   "step": "Later scenes from saved games",
-   "status": "next",
-   "detail": "The player's card (last saved Tuesday 20:44) is copied as snapshot player-2026-11-26 for test runs (the player's own card is never written by tests). Next: a scripted Load Game route, then check speed, sound and freezes there.",
+   "step": "Black world in the new-game intro after a late movie skip",
+   "status": "open",
+   "detail": "Found by the new tests: skipping the reporter movie 4-6 s in, then letting the 'Born Again' title card play, leaves the 3D world undrawn from the first camera cut on (HUD and subtitles stay). 6 runs in 6; earlier skips are fine. Several causes ruled out; it only matters when starting a new game. Workaround: skip the movie at once, or skip the title card too.",
    "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
    "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
-   "updated": "2026-11-26T13:53:00+01:00"
+   "updated": "2026-11-26T14:43:15+01:00"
   },
   {
    "order": 4,
-   "step": "Safety nets",
-   "status": "todo",
-   "detail": "Regression screenshots at fixed game frames after each change; an automatic backup of the memory card at every launch.",
+   "step": "Later scenes from saved games",
+   "status": "done",
+   "detail": "The player's card (last saved Tuesday 20:44) is snapshot player-2026-11-26. With it the main menu's Play continues at the saved checkpoint, still inside the first scene (the yard with the burning barrel): a test route plays from there and walks around at 100% speed with no freeze. Scenes further on need saves from there; tests never write to the player's own card.",
    "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
    "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
-   "updated": "2026-11-26T13:53:00+01:00"
+   "updated": "2026-11-26T14:43:15+01:00"
   },
   {
    "order": 5,
+   "step": "Safety nets",
+   "status": "done",
+   "detail": "tools/regress.py plays two routes timed in game frames (new game with the intro and a walk; Play from the player's save and a walk), compares screenshots at fixed frames with a reference (tolerant of the camcorder grain), and reports speed, sound gaps, freezes and whether the controller is still read. The launcher backs up the memory card before every session.",
+   "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
+   "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
+   "updated": "2026-11-26T14:43:15+01:00"
+  },
+  {
+   "order": 6,
    "step": "Mac app polish",
    "status": "todo",
    "detail": "A double-clickable .app, key remapping, fullscreen toggle.",
    "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
    "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
-   "updated": "2026-11-26T13:53:00+01:00"
+   "updated": "2026-11-26T14:43:15+01:00"
   },
   {
-   "order": 6,
+   "order": 7,
    "step": "Higher internal resolution",
    "status": "todo",
    "detail": "Asked by the player. The graphics chip is emulated in software at the PS2's own resolution; rendering 3D at 2x means 4x the pixels and keeping Manhunt's screen effects (which read the picture back as a texture) working at the new size. To be measured and estimated after the list above.",
    "task": "The rest of the list: later scenes from saved games, safety nets, Mac app polish; then a higher internal resolution",
    "why": "The overnight list (cutscene speed, movie sound, menu music, save states) is done; next come the remaining points, plus the player's question about higher resolutions.",
-   "updated": "2026-11-26T13:53:00+01:00"
+   "updated": "2026-11-26T14:43:15+01:00"
   }
  ],
  "meta": [
@@ -68,7 +77,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T12:53:44Z"
+   "value": "2026-11-26T13:43:16Z"
   }
  ]
 }
