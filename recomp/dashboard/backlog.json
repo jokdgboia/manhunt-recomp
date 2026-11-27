@@ -46,15 +46,22 @@
    "order": 7,
    "item": "Higher internal resolution (sharper 3D)",
    "status": "done",
-   "detail": "",
+   "detail": "GPU redraw at 4x by default (RECOMP_LEARNINGS.md 11c).",
    "added": ""
   },
   {
    "order": 8,
    "item": "Black world in the new-game intro after a late movie skip",
    "status": "to do",
-   "detail": "",
+   "detail": "Skip the reporter movie 4-6 s in and let the title card play: the 3D world is not drawn from the first camera cut on. Reproducible; earlier skips are fine. Causes ruled out so far: NaN floats, late movie sound, disc streaming.",
    "added": ""
+  },
+  {
+   "order": 9,
+   "item": "Higher-resolution textures (texture pack)",
+   "status": "in progress",
+   "detail": "Pipeline ready (dump, replace, tools/textures.py). Waiting on: an upscaler (install needs your OK), then upscaling the saved textures and checking them in the game.",
+   "added": "2026-11-27"
   }
  ],
  "meta": [
@@ -70,7 +77,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-27T14:20:11Z"
+   "value": "2026-11-27T15:19:14Z"
   }
  ]
 }

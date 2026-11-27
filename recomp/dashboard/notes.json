@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-27T15:20:09+01:00",
+  "updated": "2026-11-27T16:19:12+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -39,6 +39,16 @@
     "step": "Higher internal resolution",
     "status": "done",
     "detail": "The game is now also drawn on the Mac's GPU at 4x the PS2's resolution (2048x1792 instead of 512x448) and shown from there: sharp edges, readable text and lettering, at full speed. It matches the PS2 picture on all test routes, cutscenes and movies included. controls.txt 'resolution' (1-6, 1 = off); H switches to the PS2's own picture and back."
+   },
+   {
+    "step": "Smoother textures",
+    "status": "done",
+    "detail": "Distant and angled surfaces now use smaller copies of each texture (mipmaps) and 16x anisotropic filtering, as PC games do: fine patterns such as chain-link fences and window grates no longer break up and crawl in the distance. See-through cut-outs keep their outline. Close surfaces look the same (at 4x they are magnified anyway). No speed cost. T switches it while playing; controls.txt \"texture_filter = ps2\" turns it off."
+   },
+   {
+    "step": "Texture packs (higher-resolution textures)",
+    "status": "in progress",
+    "detail": "Ready to use: the game can save every texture it draws with (controls.txt \"dump_textures = yes\"), and draws a higher-resolution picture from recomp/textures/replace instead wherever one exists, at any size (Y switches the pack and reads the folder again). tools/textures.py browses the textures, imports upscaled pictures and checks them. Tested with a 4x test pack: correct placement, every 3D texture replaced, no slowdown. 401 textures from the first two scenes are saved already. Next: pick and install an upscaler (with your approval) and make the pictures."
    }
   ]
  },
@@ -324,6 +334,18 @@
    "area": "Speed",
    "change": "While the 4x picture is shown, only the GPU draws it: the CPU skips the PS2-sized picture (back on by itself if the game reads pixels only the GPU drew)",
    "effect": "Scene 2 locked at 30 frames a second using ~1.2 CPU cores instead of ~5.4; same picture on all test routes"
+  },
+  {
+   "when": "2026-11-27T16:19:12+01:00",
+   "area": "Picture",
+   "change": "Smoother textures: mipmaps and 16x anisotropic filtering on 3D surfaces (T switches; controls.txt texture_filter)",
+   "effect": "Distant fences and grates no longer break up and crawl; no speed cost"
+  },
+  {
+   "when": "2026-11-27T16:19:12+01:00",
+   "area": "Picture",
+   "change": "Texture packs: the game saves its textures (dump_textures) and draws higher-resolution replacements from recomp/textures/replace (Y switches); tools/textures.py",
+   "effect": "Pipeline checked with a 4x test pack (99.8% of 3D textures replaced, exact placement); 401 textures saved"
   }
  ],
  "backlog": [
@@ -369,12 +391,20 @@
   {
    "item": "Higher internal resolution (sharper 3D)",
    "status": "done",
-   "note": "GPU redraw at 4x by default (RECOMP_LEARNINGS.md 11c)."
+   "note": "GPU redraw at 4x by default (RECOMP_LEARNINGS.md 11c).",
+   "detail": "GPU redraw at 4x by default (RECOMP_LEARNINGS.md 11c)."
   },
   {
    "item": "Black world in the new-game intro after a late movie skip",
    "status": "to do",
-   "note": "Skip the reporter movie 4-6 s in and let the title card play: the 3D world is not drawn from the first camera cut on. Reproducible; earlier skips are fine. Causes ruled out so far: NaN floats, late movie sound, disc streaming."
+   "note": "Skip the reporter movie 4-6 s in and let the title card play: the 3D world is not drawn from the first camera cut on. Reproducible; earlier skips are fine. Causes ruled out so far: NaN floats, late movie sound, disc streaming.",
+   "detail": "Skip the reporter movie 4-6 s in and let the title card play: the 3D world is not drawn from the first camera cut on. Reproducible; earlier skips are fine. Causes ruled out so far: NaN floats, late movie sound, disc streaming."
+  },
+  {
+   "item": "Higher-resolution textures (texture pack)",
+   "status": "in progress",
+   "added": "2026-11-27",
+   "detail": "Pipeline ready (dump, replace, tools/textures.py). Waiting on: an upscaler (install needs your OK), then upscaling the saved textures and checking them in the game."
   }
  ]
 }

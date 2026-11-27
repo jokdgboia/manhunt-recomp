@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""Texture packs for the recompiled Manhunt: browse the game's textures, bring in
+higher-resolution versions, check the pipeline.
+
+The game saves each texture it draws with to recomp/textures/dump/ when
+controls.txt says "dump_textures = yes" (play normally; every place you visit adds
+its textures). Pictures in recomp/textures/replace/ with the same name (the first 16
+characters, a hash of the texture's pixels) are drawn instead, at any size; Y
+switches the pack on and off while playing (and reads the folder again).
+
+    python3 tools/textures.py status              what is dumped and replaced
+    python3 tools/textures.py sheet [FILE.png]    contact sheet of the dumped textures
+    python3 tools/textures.py import FOLDER       copy upscaled pictures (from an
+                                                  upscaler's output folder) into replace/
+    python3 tools/textures.py upscale [--scale N] [--model NAME] [--only-new]
+                                                  run an installed upscaler on dump/
+                                                  and import the results (see below)
+    python3 tools/textures.py test-pack [--scale N] [--tint]
+                                                  check the pipeline: plain resized
+                                                  copies of every dump in replace/_test/
+    python3 tools/textures.py remove-test-pack
+    python3 tools/textures.py readme              write recomp/textures/README.txt
+
+Needs Pillow (python3 -m pip show pillow). The texture folder is game content and
+stays out of git. PS2X_TEXTURE_DIR overrides the folder (as for the game).
+
+"upscale" uses an upscaler that is already installed (it installs nothing): the
+Real-ESRGAN command-line tool (realesrgan-ncnn-vulkan, on the PATH or in
+third_party/realesrgan/) or the one inside the Upscayl app
+(/Applications/Upscayl.app). UPSCALER=/path/to/binary picks another one with the
+same options (-i -o -s -n -m -f).
+"""
+import csv
+import os
+import re
+import shutil
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FOLDER = os.environ.get('PS2X_TEXTURE_DIR') or os.path.join(ROOT, 'recomp', 'textures')
+DUMP = os.path.join(FOLDER, 'dump')
+REPLACE = os.path.join(FOLDER, 'replace')
+TEST = os.path.join(REPLACE, '_test')
+NAME = re.compile(r'^([0-9a-fA-F]{16})')
+
+README = """Texture pack folder for the recompiled Manhunt
+==============================================
+
+dump/      The game's textures, one PNG per texture (and per palette), saved while
+           playing with "dump_textures = yes" in controls.txt. index.csv lists their
+           sizes. Play through the places you want covered; nothing is saved twice.
+replace/   Your higher-resolution versions. A picture here is drawn instead of the
+           dumped texture with the same name:
+             - keep the first 16 characters of the name (the hash); anything after
+               them is ignored, so "0123456789abcdef_x4.png" works too;
+             - any size, same proportions (2x, 4x or 8x the original is typical);
+             - PNG with transparency where the original has it (255 = opaque);
+             - subfolders are fine (they are searched too).
+           Y in the game switches the pack on and off and reads this folder again,
+           so you can drop new pictures in while playing.
+
+Making the pictures: upscale the files in dump/ with any image upscaler (AI
+upscalers do well on these photographic textures), into a folder of your choice,
+then copy them over with
+
+    python3 tools/textures.py import <that folder>
+
+which matches the names, checks the proportions and reports what it took
+(it also puts transparency back if the upscaler dropped it). With an upscaler
+installed (the Upscayl app, or Real-ESRGAN's command-line tool),
+
+    python3 tools/textures.py upscale --only-new
+
+does both steps for every texture that has no picture yet.
+"python3 tools/textures.py status" shows what is covered.
+
+Notes: the pack is drawn in the sharp picture (controls.txt "resolution" 2-6, 4 by
+default), not in the PS2's own picture (H, or resolution = 1). Textures with fine
+see-through detail (fences, foliage, hair) need their
+transparency upscaled cleanly; some textures are fonts and HUD pieces (upscale
+those with a sharp, non-AI filter or leave them out). The name is a hash of the
+decoded pixels: a texture that looks the same but differs in one pixel (another
+palette, a variant) has its own name.
+"""
+
+
+def need_pillow():
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        raise SystemExit('this needs Pillow (python3 -m pip install pillow); nothing was changed')
+
+
+def dumped():
+    if not os.path.isdir(DUMP):
+        return {}
+    out = {}
+    for f in os.listdir(DUMP):
+        m = NAME.match(f)
+        if m and f.lower().endswith('.png'):
+            out[m.group(1).lower()] = os.path.join(DUMP, f)
+    return out
+
+
+def replaced():
+    out = {}
+    if not os.path.isdir(REPLACE):
+        return out
+    for base, _, files in os.walk(REPLACE):
+        for f in files:
+            m = NAME.match(f)
+            if m and f.lower().endswith('.png'):
+                out[m.group(1).lower()] = os.path.join(base, f)
+    return out
+
+
+def index_rows():
+    path = os.path.join(DUMP, 'index.csv')
+    if not os.path.exists(path):
+        return {}
+    rows = {}
+    with open(path) as f:
+        for row in csv.DictReader(f):
+            rows[row['hash'].lower()] = row
+    return rows
+
+
+def size_of(path):
+    from PIL import Image
+    with Image.open(path) as im:
+        return im.size
+
+
+def cmd_status(_args):
+    d, r = dumped(), replaced()
+    print(f'folder: {FOLDER}')
+    if not d:
+        print('dump/: empty. Set "dump_textures = yes" in controls.txt and play to fill it.')
+    else:
+        total = sum(os.path.getsize(p) for p in d.values())
+        print(f'dump/: {len(d)} textures, {total / 1e6:.1f} MB')
+        rows = index_rows()
+        sizes = {}
+        for h in d:
+            row = rows.get(h)
+            key = f"{row['width']}x{row['height']}" if row else '?'
+            sizes[key] = sizes.get(key, 0) + 1
+        common = ', '.join(f'{k}: {v}' for k, v in sorted(sizes.items(), key=lambda kv: -kv[1])[:6])
+        print(f'       sizes: {common}')
+    test = {h for h, p in r.items() if os.sep + '_test' + os.sep in p}
+    real = set(r) - test
+    print(f'replace/: {len(real)} pictures' + (f' (+ {len(test)} test copies in replace/_test)' if test else ''))
+    if d:
+        covered = len(real & set(d))
+        print(f'covered: {covered} of {len(d)} dumped textures ({100 * covered / len(d):.0f}%)')
+    unknown = real - set(d)
+    if unknown and d:
+        print(f'{len(unknown)} pictures in replace/ match no dumped texture (from places not dumped yet, or renamed?)')
+
+
+def cmd_sheet(args):
+    need_pillow()
+    from PIL import Image, ImageDraw
+    d = dumped()
+    if not d:
+        raise SystemExit('dump/ is empty')
+    out = args[0] if args else os.path.join(FOLDER, 'sheet.png')
+    cell, cols = 140, 12
+    names = sorted(d)
+    sheet = Image.new('RGB', (cols * cell, ((len(names) + cols - 1) // cols) * (cell + 14)), (30, 30, 30))
+    draw = ImageDraw.Draw(sheet)
+    for i, h in enumerate(names):
+        with Image.open(d[h]) as im:
+            im = im.convert('RGBA')
+            bg = Image.new('RGBA', im.size, (110, 110, 110, 255))
+            bg.alpha_composite(im)
+            thumb = bg.convert('RGB')
+            thumb.thumbnail((cell - 6, cell - 6))
+        x, y = (i % cols) * cell, (i // cols) * (cell + 14)
+        sheet.paste(thumb, (x + 3, y + 3))
+        draw.text((x + 3, y + cell - 2), h[:10], fill=(200, 200, 200))
+    sheet.save(out)
+    print(f'{len(names)} textures -> {out}')
+
+
+def cmd_import(args):
+    need_pillow()
+    from PIL import Image
+    if not args:
+        raise SystemExit('usage: textures.py import FOLDER')
+    src = args[0]
+    d = dumped()
+    os.makedirs(REPLACE, exist_ok=True)
+    took = skipped = fixed = 0
+    for base, _, files in os.walk(src):
+        for f in sorted(files):
+            m = NAME.match(f)
+            if not m or not f.lower().endswith(('.png', '.webp', '.tif', '.tiff', '.jpg', '.jpeg')):
+                continue
+            h = m.group(1).lower()
+            path = os.path.join(base, f)
+            with Image.open(path) as im:
+                w, hh = im.size
+                if h in d:
+                    ow, oh = size_of(d[h])
+                    if abs(w / ow - hh / oh) > 0.02 * max(w / ow, hh / oh):
+                        print(f'  {f}: {w}x{hh} has other proportions than the texture ({ow}x{oh}); skipped')
+                        skipped += 1
+                        continue
+                    if w < ow or hh < oh:
+                        print(f'  {f}: smaller than the texture ({ow}x{oh}); skipped')
+                        skipped += 1
+                        continue
+                out = os.path.join(REPLACE, h + '.png')
+                im = im.convert('RGBA')
+                if h in d:
+                    # Some upscalers drop transparency: take it from the original then.
+                    with Image.open(d[h]) as orig:
+                        oa = orig.convert('RGBA').getchannel('A')
+                    if oa.getextrema()[0] < 255 and im.getchannel('A').getextrema()[0] == 255:
+                        im.putalpha(oa.resize(im.size, Image.LANCZOS))
+                        fixed += 1
+                im.save(out)
+                took += 1
+    print(f'{took} pictures copied into {REPLACE}' + (f', {skipped} skipped' if skipped else '') +
+          (f'; transparency taken from the original for {fixed}' if fixed else ''))
+    print('In the game, press Y twice (off, on) to read the folder again, or restart it.')
+
+
+def find_upscaler():
+    """(binary, models folder or None) of an installed Real-ESRGAN-style upscaler."""
+    candidates = []
+    if os.environ.get('UPSCALER'):
+        candidates.append(os.environ['UPSCALER'])
+    on_path = shutil.which('realesrgan-ncnn-vulkan')
+    if on_path:
+        candidates.append(on_path)
+    candidates += [os.path.join(ROOT, 'third_party', 'realesrgan', 'realesrgan-ncnn-vulkan'),
+                   '/Applications/Upscayl.app/Contents/Resources/bin/upscayl-bin']
+    for binary in candidates:
+        if binary and os.path.isfile(binary) and os.access(binary, os.X_OK):
+            here = os.path.dirname(binary)
+            for models in (os.path.join(here, 'models'), os.path.join(os.path.dirname(here), 'models')):
+                if os.path.isdir(models):
+                    return binary, models
+            return binary, None
+    return None, None
+
+
+def cmd_upscale(args):
+    import subprocess
+    import tempfile
+    scale = int(args[args.index('--scale') + 1]) if '--scale' in args else 4
+    binary, models = find_upscaler()
+    if not binary:
+        raise SystemExit('No upscaler found (realesrgan-ncnn-vulkan, or the Upscayl app). Nothing was changed.\n'
+                         'Install one first, or upscale dump/ with any tool you like and run:\n'
+                         '    python3 tools/textures.py import <its output folder>')
+    model = args[args.index('--model') + 1] if '--model' in args else None
+    if not model and models:
+        names = sorted({f.rsplit('.', 1)[0] for f in os.listdir(models) if f.endswith('.param')})
+        for preferred in ('realesrgan-x4plus', 'realesrgan-x4fast', 'ultrasharp-4x'):
+            if preferred in names:
+                model = preferred
+                break
+        model = model or (names[0] if names else None)
+    d = dumped()
+    if not d:
+        raise SystemExit('dump/ is empty: play with "dump_textures = yes" first')
+    todo = dict(d)
+    if '--only-new' in args:
+        have = replaced()
+        todo = {h: p for h, p in d.items() if h not in have}
+    if not todo:
+        print('every dumped texture has a picture already')
+        return
+    with tempfile.TemporaryDirectory(prefix='mh_textures_') as work:
+        src, out = os.path.join(work, 'in'), os.path.join(work, 'out')
+        os.makedirs(src)
+        os.makedirs(out)
+        for h, p in todo.items():
+            os.symlink(p, os.path.join(src, h + '.png'))
+        cmd = [binary, '-i', src, '-o', out, '-s', str(scale), '-f', 'png']
+        if models:
+            cmd += ['-m', models]
+        if model:
+            cmd += ['-n', model]
+        print(f'upscaling {len(todo)} textures {scale}x with {os.path.basename(binary)}' + (f' ({model})' if model else ''))
+        result = subprocess.run(cmd)
+        if result.returncode != 0:
+            raise SystemExit(f'the upscaler stopped with code {result.returncode}; nothing was imported')
+        cmd_import([out])
+
+
+def cmd_test_pack(args):
+    need_pillow()
+    from PIL import Image
+    scale = 4
+    tint = '--tint' in args
+    if '--scale' in args:
+        scale = int(args[args.index('--scale') + 1])
+    d = dumped()
+    if not d:
+        raise SystemExit('dump/ is empty: dump some textures first')
+    os.makedirs(TEST, exist_ok=True)
+    for h, path in d.items():
+        with Image.open(path) as im:
+            im = im.convert('RGBA')
+            # Premultiplied, so see-through texels don't bleed their colour in.
+            big = im.convert('RGBa').resize((im.width * scale, im.height * scale), Image.LANCZOS).convert('RGBA')
+            if tint:
+                r, g, b, a = big.split()
+                r = r.point(lambda v: v * 6 // 10)
+                b = b.point(lambda v: v * 6 // 10)
+                big = Image.merge('RGBA', (r, g, b, a))
+            big.save(os.path.join(TEST, f'{h}_test.png'))
+    print(f'{len(d)} test pictures ({scale}x{", green tint" if tint else ""}) in {TEST}')
+    print('Remove them with: python3 tools/textures.py remove-test-pack')
+
+
+def cmd_remove_test_pack(_args):
+    if os.path.isdir(TEST):
+        n = len(os.listdir(TEST))
+        shutil.rmtree(TEST)
+        print(f'removed {n} test pictures ({TEST})')
+    else:
+        print('no test pictures')
+
+
+def cmd_readme(_args):
+    os.makedirs(DUMP, exist_ok=True)
+    os.makedirs(REPLACE, exist_ok=True)
+    with open(os.path.join(FOLDER, 'README.txt'), 'w') as f:
+        f.write(README)
+    print(f'wrote {os.path.join(FOLDER, "README.txt")}')
+
+
+COMMANDS = {
+    'status': cmd_status, 'sheet': cmd_sheet, 'import': cmd_import, 'upscale': cmd_upscale, 'test-pack': cmd_test_pack,
+    'remove-test-pack': cmd_remove_test_pack, 'readme': cmd_readme,
+}
+
+if __name__ == '__main__':
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        print(__doc__)
+        sys.exit(1)
+    COMMANDS[sys.argv[1]](sys.argv[2:])

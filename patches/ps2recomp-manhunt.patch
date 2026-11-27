@@ -4190,22 +4190,23 @@ index a2bcb77..85a9894 100644
  
  
 diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
-index 589d768..bd0d01d 100644
+index 589d768..4837030 100644
 --- a/ps2xRuntime/CMakeLists.txt
 +++ b/ps2xRuntime/CMakeLists.txt
-@@ -383,8 +383,11 @@ add_library(ps2_runtime STATIC
+@@ -383,8 +383,12 @@ add_library(ps2_runtime STATIC
      src/lib/gs/ps2_gs_memory.cpp
      src/lib/gs/gs_frontend.cpp
      src/lib/gs/gs_cpu_backend.cpp
 +    src/lib/gs/gs_hires.cpp
 +    src/lib/gs/gs_hires_gl.cpp
++    src/lib/gs/gs_texture_pack.cpp
      src/lib/ps2_iop_host.cpp
      src/lib/ps2_memory.cpp
 +    src/lib/ps2_savestate.cpp
      src/lib/ps2_pad.cpp
      src/lib/ps2_rom_device.cpp
      src/lib/ps2_vfs.cpp
-@@ -393,9 +396,20 @@ add_library(ps2_runtime STATIC
+@@ -393,9 +397,20 @@ add_library(ps2_runtime STATIC
      src/lib/vu/ps2_vu1_core.cpp
      src/lib/vu/ps2_vu1_upper.cpp
      src/lib/vu/ps2_vu1_lower.cpp
@@ -4226,7 +4227,7 @@ index 589d768..bd0d01d 100644
  if(PS2X_ENABLE_RUNTIME_LOGS)
      target_compile_definitions(ps2_runtime PUBLIC
          PS2_RUNTIME_LOGS=1
-@@ -405,6 +419,14 @@ endif()
+@@ -405,6 +420,14 @@ endif()
  if(PS2X_ENABLE_AGRESSIVE_LOGS)
      target_compile_definitions(ps2_runtime PUBLIC
          AGRESSIVE_LOGS=1
@@ -4994,15 +4995,16 @@ index 4c3f641..83d17f2 100644
      uint32_t m_hostPresentationHeight = 0;
 diff --git a/ps2xRuntime/include/runtime/gs/gs_hires.h b/ps2xRuntime/include/runtime/gs/gs_hires.h
 new file mode 100644
-index 0000000..c6e5622
+index 0000000..876d6cc
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_hires.h
-@@ -0,0 +1,154 @@
+@@ -0,0 +1,166 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_types.h"
 +
 +#include <array>
++#include <atomic>
 +#include <cstdint>
 +#include <memory>
 +#include <mutex>
@@ -5027,6 +5029,7 @@ index 0000000..c6e5622
 +    struct Texture
 +    {
 +        uint64_t id = 0;
++        uint64_t hash = 0;  // of the pixels and size (contentHash): names dumped and replacement pictures
 +        uint32_t width = 0;
 +        uint32_t height = 0;
 +        uint8_t minAlpha = 0; // lowest texel alpha (lets the GPU side skip alpha-test passes)
@@ -5107,6 +5110,8 @@ index 0000000..c6e5622
 +        void pushPrim(const State &state, Prim prim);
 +        void pushUpload(Upload upload);
 +        void pushDisplay(uint32_t fbp, uint32_t x, uint32_t y);
++        // Display changes recorded so far (about one per game frame).
++        uint64_t displayCount() const { return m_displays.load(std::memory_order_relaxed); }
 +
 +        // Window side: everything recorded since the last call.
 +        std::unique_ptr<Stream> take();
@@ -5121,7 +5126,11 @@ index 0000000..c6e5622
 +        std::array<uint32_t, 512> m_pageGen{};
 +        std::unordered_map<uint64_t, std::shared_ptr<const Texture>> m_textures;
 +        uint64_t m_nextTextureId = 1;
++        std::atomic<uint64_t> m_displays{0};
 +    };
++
++    // The content hash of decoded pixels. Fixed: texture packs are named by it.
++    uint64_t contentHash(uint32_t width, uint32_t height, const uint32_t *rgba, size_t count);
 +
 +    Recorder &recorder();
 +
@@ -5131,6 +5140,10 @@ index 0000000..c6e5622
 +    // It stops for good (tripped) when the game reads back pixels that only
 +    // the GPU drew. PS2X_GPU_ONLY=0 keeps the CPU drawing everything.
 +    bool gpuOnlyAllowed();
++    // Smoother textures on 3D surfaces: mip levels and anisotropic filtering
++    // (controls.txt "texture_filter", PS2X_TEXTURE_FILTER=0/1); T switches it.
++    bool smoothTextures();
++    void setSmoothTextures(bool on);
 +    void setGpuOnly(bool on);
 +    bool gpuOnly();
 +    void tripGpuOnly(const char *why);
@@ -5150,6 +5163,60 @@ index 0000000..c6e5622
 +    bool shownTexture(uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale, uint32_t &originX, uint32_t &originY);
 +    // The scaled copy of the frame buffer at FBP (debugging).
 +    bool frameTexture(uint32_t fbp, uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale);
++    void shutdown();
++}
+diff --git a/ps2xRuntime/include/runtime/gs/gs_texture_pack.h b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
+new file mode 100644
+index 0000000..cfbb6a4
+--- /dev/null
++++ b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
+@@ -0,0 +1,48 @@
++#pragma once
++
++#include "runtime/gs/gs_hires.h"
++
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <vector>
++
++// Texture dumps and replacement packs for the GPU redraw (runtime/gs/gs_hires.h).
++//
++// Folder: PS2X_TEXTURE_DIR, else ../textures from the game folder.
++//   dump/<hash>.png      each texture the game draws with, once per content
++//                        (controls.txt "dump_textures = yes", PS2X_TEXTURE_DUMP=1),
++//                        plus dump/index.csv (hash, size, highest alpha)
++//   replace/<hash>*.png  drawn instead of the texture with that hash: any size
++//                        (usually 2-8x), anything after the 16 hex digits of the
++//                        name is ignored (controls.txt "texture_pack"; Y switches)
++// The hash is a fixed function of the decoded pixels (gs_hires::contentHash),
++// the same in every run. PNG alpha is the usual 0-255, 255 = opaque (the GS's
++// 0x80); dump/index.csv lists textures that use alpha above that.
++namespace gs_texture_pack
++{
++    std::string folder();
++
++    // GS worker: the game drew with this decoded texture in display frame
++    // `frame` (gs_hires::Recorder::displayCount). It is written out in the
++    // background once it has been used in three frames, so movie frames and
++    // other one-frame pictures are left out.
++    bool dumping();
++    void noteUse(const std::shared_ptr<const gs_hires::Texture> &texture, uint64_t frame);
++
++    // Window thread (the one drawing with OpenGL).
++    // The pack: replace/ has pictures and texture_pack is not "no".
++    bool available();
++    size_t pictureCount();
++    bool shown();
++    // Turning it on reads replace/ again (pictures added while playing) and
++    // counts up generation(): drop pictures already on the GPU.
++    void setShown(bool on);
++    uint64_t generation();
++    // A replacement for this content hash? False: none. True and !ready: it is
++    // being loaded in the background (ask again later). True and ready: the
++    // pixels (RGBA8 with the GS's alpha, 0x80 = opaque), handed over once.
++    bool lookup(uint64_t hash, bool &ready, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height);
++
 +    void shutdown();
 +}
 diff --git a/ps2xRuntime/include/runtime/gs/gs_texture_page_cache.h b/ps2xRuntime/include/runtime/gs/gs_texture_page_cache.h
@@ -10326,15 +10393,16 @@ index 9614016..66446d7 100644
  
          if (heapSize != 0u && heapSize != 0xFFFFFFFFu)
 diff --git a/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp b/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
-index f0ad507..83b87f4 100644
+index f0ad507..1a90e4d 100644
 --- a/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
 +++ b/ps2xRuntime/src/lib/gs/gs_cpu_backend.cpp
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 +#include "runtime/gs/gs_hires.h"
++#include "runtime/gs/gs_texture_pack.h"
  #include "runtime/gs/gs_cpu_backend.h"
  #include "runtime/gs/ps2_gs_common.h"
  #include "runtime/gs/ps2_gs_psmct16.h"
-@@ -11,9 +12,104 @@
+@@ -11,9 +13,104 @@
  #include <cmath>
  #include <cstdio>
  #include <cstring>
@@ -10439,7 +10507,7 @@ index f0ad507..83b87f4 100644
  
  using namespace GSInternal;
  
-@@ -292,6 +388,327 @@ namespace
+@@ -292,6 +389,327 @@ namespace
          return psm == GS_PSM_T8 || psm == GS_PSM_T8H;
      }
  
@@ -10767,7 +10835,7 @@ index f0ad507..83b87f4 100644
      uint8_t lerpChannel(uint8_t c00, uint8_t c10, uint8_t c01, uint8_t c11, float fx, float fy)
      {
          const float top = static_cast<float>(c00) + (static_cast<float>(c10) - static_cast<float>(c00)) * fx;
-@@ -394,8 +811,26 @@ namespace
+@@ -394,8 +812,26 @@ namespace
          return {(smode2 & 0x1ull) != 0ull, ((smode2 >> 1) & 0x1ull) != 0ull};
      }
  
@@ -10794,7 +10862,7 @@ index f0ad507..83b87f4 100644
          if (pixels.empty() || width == 0u || height < 2u)
              return;
          const std::vector<uint8_t> source = pixels;
-@@ -513,12 +948,23 @@ GSCpuBackend::GSCpuBackend()
+@@ -513,12 +949,23 @@ GSCpuBackend::GSCpuBackend()
      Reset();
  }
  
@@ -10818,7 +10886,7 @@ index f0ad507..83b87f4 100644
      m_vram = vram;
      m_vramSize = vramSize;
      ResetUnlocked();
-@@ -527,6 +973,7 @@ void GSCpuBackend::Initialize(uint8_t *vram, uint32_t vramSize)
+@@ -527,6 +974,7 @@ void GSCpuBackend::Initialize(uint8_t *vram, uint32_t vramSize)
  void GSCpuBackend::Reset()
  {
      std::lock_guard<std::mutex> lock(m_mutex);
@@ -10826,7 +10894,7 @@ index f0ad507..83b87f4 100644
      ResetUnlocked();
  }
  
-@@ -543,12 +990,524 @@ void GSCpuBackend::ResetUnlocked()
+@@ -543,12 +991,524 @@ void GSCpuBackend::ResetUnlocked()
      m_localToHostReadPos = 0u;
  }
  
@@ -11351,7 +11419,7 @@ index f0ad507..83b87f4 100644
  }
  
  void GSCpuBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
-@@ -585,11 +1544,44 @@ void GSCpuBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
+@@ -585,11 +1545,44 @@ void GSCpuBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)
          return;
      }
  
@@ -11396,7 +11464,7 @@ index f0ad507..83b87f4 100644
      const bool fourBit = isFourBitIndexedPsm(tex0.psm);
      const bool sixteenBit = tex0.cpsm == GS_PSM_CT16 || tex0.cpsm == GS_PSM_CT16S;
      const bool thirtyTwoBit = tex0.cpsm == GS_PSM_CT32 || tex0.cpsm == GS_PSM_CT24;
-@@ -638,7 +1630,8 @@ void GSCpuBackend::LoadClutUnlocked(const GSTex0Reg &tex0, const GSTexClutReg &t
+@@ -638,7 +1631,8 @@ void GSCpuBackend::LoadClutUnlocked(const GSTex0Reg &tex0, const GSTexClutReg &t
  
  void GSCpuBackend::Flush()
  {
@@ -11406,7 +11474,7 @@ index f0ad507..83b87f4 100644
  }
  
  void GSCpuBackend::TextureFlush()
-@@ -649,12 +1642,14 @@ void GSCpuBackend::TextureFlush()
+@@ -649,12 +1643,14 @@ void GSCpuBackend::TextureFlush()
  
  void GSCpuBackend::Sync(GSSyncReason)
  {
@@ -11422,7 +11490,7 @@ index f0ad507..83b87f4 100644
      return ReadVramUnlocked(psm, base, bw, x, y);
  }
  
-@@ -676,6 +1671,7 @@ uint32_t GSCpuBackend::ReadTextureVramUnlocked(uint32_t psm, uint32_t base, uint
+@@ -676,6 +1672,7 @@ uint32_t GSCpuBackend::ReadTextureVramUnlocked(uint32_t psm, uint32_t base, uint
  void GSCpuBackend::WriteVram(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x, uint32_t y, uint32_t value)
  {
      std::lock_guard<std::mutex> lock(m_mutex);
@@ -11430,7 +11498,7 @@ index f0ad507..83b87f4 100644
      WriteVramUnlocked(psm, base, bw, x, y, value);
  }
  
-@@ -689,6 +1685,7 @@ void GSCpuBackend::WriteVramUnlocked(uint32_t psm, uint32_t base, uint32_t bw, u
+@@ -689,6 +1686,7 @@ void GSCpuBackend::WriteVramUnlocked(uint32_t psm, uint32_t base, uint32_t bw, u
  void GSCpuBackend::SnapshotVram(std::vector<uint8_t> &out) const
  {
      std::lock_guard<std::mutex> lock(m_mutex);
@@ -11438,7 +11506,7 @@ index f0ad507..83b87f4 100644
      if (!m_vram || m_vramSize == 0u)
      {
          out.clear();
-@@ -708,6 +1705,39 @@ GSTransferSnapshot GSCpuBackend::GetTransferSnapshot() const
+@@ -708,6 +1706,39 @@ GSTransferSnapshot GSCpuBackend::GetTransferSnapshot() const
      return result;
  }
  
@@ -11478,7 +11546,7 @@ index f0ad507..83b87f4 100644
  void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
  {
      const GSDrawState &state = batch.state;
-@@ -818,31 +1848,345 @@ void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
+@@ -818,31 +1849,345 @@ void GSCpuBackend::DrawPrimitive(const GSPrimitiveBatch &batch)
          }
      });
  
@@ -11846,7 +11914,7 @@ index f0ad507..83b87f4 100644
      }
  }
  
-@@ -1033,21 +2377,22 @@ uint32_t GSCpuBackend::LookupCLUT(const GSDrawState &state,
+@@ -1033,21 +2378,22 @@ uint32_t GSCpuBackend::LookupCLUT(const GSDrawState &state,
          clutIndex = block + (sourceIndex & 0x0Fu);
      }
  
@@ -11872,7 +11940,7 @@ index f0ad507..83b87f4 100644
      default:
          break;
      }
-@@ -1055,6 +2400,25 @@ uint32_t GSCpuBackend::LookupCLUT(const GSDrawState &state,
+@@ -1055,6 +2401,25 @@ uint32_t GSCpuBackend::LookupCLUT(const GSDrawState &state,
      return 0xFFFF00FFu;
  }
  
@@ -11898,7 +11966,7 @@ index f0ad507..83b87f4 100644
  uint32_t GSCpuBackend::SampleTexture(const GSDrawState &state, float s, float t, float q, uint16_t u, uint16_t v)
  {
      const auto &ctx = state.context;
-@@ -1083,38 +2447,101 @@ uint32_t GSCpuBackend::SampleTexture(const GSDrawState &state, float s, float t,
+@@ -1083,38 +2448,101 @@ uint32_t GSCpuBackend::SampleTexture(const GSDrawState &state, float s, float t,
          texVf = t * invQ * static_cast<float>(texH);
      }
  
@@ -12006,7 +12074,7 @@ index f0ad507..83b87f4 100644
          return samplePoint(static_cast<int>(texUf), static_cast<int>(texVf));
      }
  
-@@ -1180,12 +2607,29 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1180,12 +2608,29 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
      if (y0 > y1)
          std::swap(y0, y1);
  
@@ -12040,7 +12108,7 @@ index f0ad507..83b87f4 100644
  
      // If the sprite rectangle is fully outside scissor, nothing should render.
      if (unclippedX1 < ctx.scissor.x0 || unclippedX0 > ctx.scissor.x1 ||
-@@ -1193,9 +2637,16 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1193,9 +2638,16 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
          return;
  
      const int drawX0 = clampInt(unclippedX0, ctx.scissor.x0, ctx.scissor.x1);
@@ -12059,7 +12127,7 @@ index f0ad507..83b87f4 100644
  
      const uint64_t alphaReg = ctx.alpha;
      const uint8_t alphaMode = static_cast<uint8_t>(alphaReg & 0xFFu);
-@@ -1210,7 +2661,14 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1210,7 +2662,14 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
          const int texH = state.textureHeight;
  
          float u0f, v0f, u1f, v1f;
@@ -12075,7 +12143,7 @@ index f0ad507..83b87f4 100644
          {
              u0f = static_cast<float>(v0.u >> 4);
              v0f = static_cast<float>(v0.v >> 4);
-@@ -1234,14 +2692,18 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1234,14 +2693,18 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
          if (spriteH < 1.0f)
              spriteH = 1.0f;
  
@@ -12097,7 +12165,7 @@ index f0ad507..83b87f4 100644
                  float texUf = u0f + (u1f - u0f) * tx;
                  uint32_t texel = 0xFFFF00FFu;
                  if (state.prim.fst)
-@@ -1266,12 +2728,16 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
+@@ -1266,12 +2729,16 @@ void GSCpuBackend::DrawSprite(const GSPrimitiveBatch &batch)
                  WritePixel(state, x, y, z1, color.r, color.g, color.b, color.a, v1.fog);
              }
          }
@@ -12115,7 +12183,7 @@ index f0ad507..83b87f4 100644
      }
  }
  
-@@ -1283,15 +2749,19 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
+@@ -1283,15 +2750,19 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
      const GSVertex &v2 = batch.vertices[2];
      const auto &ctx = state.context;
  
@@ -12143,7 +12211,7 @@ index f0ad507..83b87f4 100644
  
      int minX = static_cast<int>(std::floor(std::min({fx0, fx1, fx2})));
      int maxX = static_cast<int>(std::ceil(std::max({fx0, fx1, fx2})));
-@@ -1302,6 +2772,13 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
+@@ -1302,6 +2773,13 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
      maxX = clampInt(maxX, ctx.scissor.x0, ctx.scissor.x1);
      minY = clampInt(minY, ctx.scissor.y0, ctx.scissor.y1);
      maxY = clampInt(maxY, ctx.scissor.y0, ctx.scissor.y1);
@@ -12157,7 +12225,7 @@ index f0ad507..83b87f4 100644
  
      float denom = (fy1 - fy2) * (fx0 - fx2) + (fx2 - fx1) * (fy0 - fy2);
      if (std::fabs(denom) < 0.001f)
-@@ -1311,19 +2788,85 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
+@@ -1311,19 +2789,85 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
      const float invAbsDenom = 1.0f / std::fabs(denom);
      constexpr float kEdgeEpsilon = 1.0e-4f;
  
@@ -12253,7 +12321,7 @@ index f0ad507..83b87f4 100644
  
              double z = v0.z * w0 + v1.z * w1 + v2.z * w2;
  
-@@ -1391,6 +2934,7 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
+@@ -1391,6 +2935,7 @@ void GSCpuBackend::DrawTriangle(const GSPrimitiveBatch &batch)
              WritePixel(state, x, y, static_cast<u32>(z + 0.5), r, g, b, a, fog);
          }
      }
@@ -12261,7 +12329,7 @@ index f0ad507..83b87f4 100644
  }
  
  void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
-@@ -1440,7 +2984,8 @@ void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
+@@ -1440,7 +2985,8 @@ void GSCpuBackend::DrawLine(const GSPrimitiveBatch &batch)
  
          double z = (v0.z + (v1.z - v0.z) * t);
          const uint8_t fog = clampU8(static_cast<int>(v0.fog + (v1.fog - v0.fog) * t));
@@ -12271,7 +12339,7 @@ index f0ad507..83b87f4 100644
  
          if (x0 == x1 && y0 == y1)
              break;
-@@ -1471,6 +3016,45 @@ void GSCpuBackend::BeginTransfer(const GSTransferCommand &command)
+@@ -1471,6 +3017,45 @@ void GSCpuBackend::BeginTransfer(const GSTransferCommand &command)
      m_transferState.direction = command.direction;
      m_transferState.localToHostPendingBytes = 0u;
  
@@ -12317,7 +12385,7 @@ index f0ad507..83b87f4 100644
      if (command.direction == 2u)
          PerformLocalToLocalTransfer();
      else if (command.direction == 1u)
-@@ -1492,6 +3076,18 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
+@@ -1492,6 +3077,18 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
      const uint32_t dsax = m_transfer.trxpos.dsax;
      uint32_t offset = 0u;
  
@@ -12336,7 +12404,7 @@ index f0ad507..83b87f4 100644
      auto advancePixel = [&](uint32_t count)
      {
          const uint32_t totalPixels = m_transferState.totalPixels;
-@@ -1500,6 +3096,8 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
+@@ -1500,6 +3097,8 @@ void GSCpuBackend::UploadImage(const uint8_t *data, uint32_t sizeBytes)
  
          if (m_transferState.copiedPixels >= totalPixels)
          {
@@ -12345,7 +12413,7 @@ index f0ad507..83b87f4 100644
              m_transferState.direction = 3u;
              m_transferState.totalPixels = 0u;
              return;
-@@ -1622,6 +3220,9 @@ void GSCpuBackend::PerformLocalToLocalTransfer()
+@@ -1622,6 +3221,9 @@ void GSCpuBackend::PerformLocalToLocalTransfer()
  
      m_transferState.copiedPixels = total;
      m_transferState.direction = 3u;
@@ -12355,7 +12423,7 @@ index f0ad507..83b87f4 100644
  }
  
  void GSCpuBackend::PerformLocalToHostTransfer()
-@@ -1709,6 +3310,7 @@ uint32_t GSCpuBackend::ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes)
+@@ -1709,6 +3311,7 @@ uint32_t GSCpuBackend::ConsumeLocalToHostBytes(uint8_t *dst, uint32_t maxBytes)
  bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
  {
      std::lock_guard<std::mutex> lock(m_mutex);
@@ -12363,7 +12431,7 @@ index f0ad507..83b87f4 100644
      if (!m_vram || context.frame.fbw == 0u)
          return false;
  
-@@ -1742,6 +3344,8 @@ bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
+@@ -1742,6 +3345,8 @@ bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
                  }
                  WriteVramUnlocked(context.frame.psm, fbp, fbw, x, y, pixel);
              }
@@ -12372,7 +12440,7 @@ index f0ad507..83b87f4 100644
          return true;
      }
  
-@@ -1760,11 +3364,374 @@ bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
+@@ -1760,11 +3365,377 @@ bool GSCpuBackend::ClearFramebuffer(const GSContext &context, uint32_t rgba)
                  }
                  WriteVramUnlocked(context.frame.psm, fbp, fbw, x, y, pixel);
              }
@@ -12695,6 +12763,9 @@ index f0ad507..83b87f4 100644
 +                                                                         ctx.zbuf.psm, ctx.scissor.y0, ctx.scissor.y1)));
 +            m_trackLastSoftwareOk = !feedback;
 +        }
++        // controls.txt "dump_textures": save the textures drawn with.
++        if (st.texture && gs_texture_pack::dumping())
++            gs_texture_pack::noteUse(st.texture, rec.displayCount());
 +        m_hiresHaveLast = true;
 +        m_hiresLastDraw = state;
 +        m_hiresLastWriteGen = m_hiresWriteGen;
@@ -12747,7 +12818,7 @@ index f0ad507..83b87f4 100644
  bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
                                         uint32_t width,
                                         uint32_t height,
-@@ -1843,14 +3810,79 @@ bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
+@@ -1843,14 +3814,79 @@ bool GSCpuBackend::CopyFrameToHostRgba(const GSFrameReg &frame,
      return true;
  }
  
@@ -13035,10 +13106,10 @@ index 9281d5f..766df87 100644
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires.cpp b/ps2xRuntime/src/lib/gs/gs_hires.cpp
 new file mode 100644
-index 0000000..fc3d6a5
+index 0000000..6a1a951
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires.cpp
-@@ -0,0 +1,202 @@
+@@ -0,0 +1,252 @@
 +#include "runtime/gs/gs_hires.h"
 +
 +#include <algorithm>
@@ -13048,6 +13119,7 @@ index 0000000..fc3d6a5
 +#include <cstring>
 +
 +int ps2xResolutionSetting(); // ps2_pad.cpp: controls.txt "resolution"
++bool ps2xSmoothTexturesSetting(); // ps2_pad.cpp: controls.txt "texture_filter"
 +
 +namespace gs_hires
 +{
@@ -13154,6 +13226,7 @@ index 0000000..fc3d6a5
 +        for (uint32_t texel : texture->rgba)
 +            minAlpha = std::min(minAlpha, texel >> 24);
 +        texture->minAlpha = static_cast<uint8_t>(minAlpha);
++        texture->hash = contentHash(width, height, texture->rgba.data(), texture->rgba.size());
 +        m_textures[key] = texture;
 +        return texture;
 +    }
@@ -13184,6 +13257,32 @@ index 0000000..fc3d6a5
 +    {
 +        std::lock_guard<std::mutex> lock(m_mutex);
 +        m_stream->displays.push_back(Display{m_stream->prims.size(), fbp, x, y});
++        m_displays.fetch_add(1u, std::memory_order_relaxed);
++    }
++
++    uint64_t contentHash(uint32_t width, uint32_t height, const uint32_t *rgba, size_t count)
++    {
++        // Never change this: dumped textures and replacement packs are named
++        // by it. Two texels (RGBA8, the GS's alpha) at a time, multiply and
++        // xor-shift, then a final mix.
++        uint64_t h = 0x4D414E48554E5458ull ^ ((static_cast<uint64_t>(width) << 32) | height);
++        size_t i = 0;
++        for (; i + 1u < count; i += 2u)
++        {
++            uint64_t pair;
++            std::memcpy(&pair, rgba + i, sizeof(pair));
++            h = (h ^ pair) * 0x9E3779B97F4A7C15ull;
++            h ^= h >> 29;
++        }
++        if (i < count)
++        {
++            h = (h ^ rgba[i]) * 0x9E3779B97F4A7C15ull;
++            h ^= h >> 29;
++        }
++        h ^= h >> 33;
++        h *= 0xFF51AFD7ED558CCDull;
++        h ^= h >> 33;
++        return h;
 +    }
 +
 +    std::unique_ptr<Stream> Recorder::take()
@@ -13207,6 +13306,28 @@ index 0000000..fc3d6a5
 +    {
 +        std::atomic<bool> g_gpuOnly{false};
 +        std::atomic<bool> g_gpuOnlyTripped{false};
++    }
++
++    namespace
++    {
++        std::atomic<int> g_smoothTextures{-1};
++    }
++
++    bool smoothTextures()
++    {
++        int value = g_smoothTextures.load(std::memory_order_relaxed);
++        if (value < 0)
++        {
++            const char *text = std::getenv("PS2X_TEXTURE_FILTER");
++            value = text ? (text[0] != '0' ? 1 : 0) : (ps2xSmoothTexturesSetting() ? 1 : 0);
++            g_smoothTextures.store(value, std::memory_order_relaxed);
++        }
++        return value != 0;
++    }
++
++    void setSmoothTextures(bool on)
++    {
++        g_smoothTextures.store(on ? 1 : 0, std::memory_order_relaxed);
 +    }
 +
 +    bool gpuOnlyAllowed()
@@ -13243,10 +13364,10 @@ index 0000000..fc3d6a5
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
 new file mode 100644
-index 0000000..0f5c112
+index 0000000..0877405
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
-@@ -0,0 +1,1029 @@
+@@ -0,0 +1,1210 @@
 +// Higher-resolution redraw of the recorded GS stream (runtime/gs/gs_hires.h)
 +// with OpenGL, on the thread that owns the window's GL context.
 +//
@@ -13258,9 +13379,16 @@ index 0000000..0f5c112
 +// half a texel back for both filters, (Ct*Cf)>>7 texture functions, fog >>8.
 +
 +#include "runtime/gs/gs_hires.h"
++#include "runtime/gs/gs_texture_pack.h"
 +
 +#define GL_SILENCE_DEPRECATION
 +#include <OpenGL/gl3.h>
++#ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
++#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
++#endif
++#ifndef GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
++#define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
++#endif
 +
 +#include <algorithm>
 +#include <cmath>
@@ -13306,7 +13434,7 @@ index 0000000..0f5c112
 +uniform sampler2D uTexture;
 +uniform vec2 uTexSize;       // texture size in PS2 texels
 +uniform vec2 uTexDims;       // TW, TH (STQ scale)
-+uniform float uSrcScale;     // scale of a frame buffer copy (1 for decoded textures)
++uniform vec2 uSrcScale;      // scale of a frame buffer copy or point-sampled replacement (else 1)
 +uniform int uFst;
 +uniform int uLinear;
 +uniform int uWrapU, uWrapV;  // 0 repeat, 1 clamp
@@ -13317,13 +13445,15 @@ index 0000000..0f5c112
 +uniform int uAtst;
 +uniform float uAref;
 +uniform int uAlphaPass;      // 0 all, 1 passing the alpha test, 2 failing it
++uniform int uMip;            // mip levels + anisotropic filtering (smooth textures)
++uniform int uAlphaBase;      // alpha from the full-size texture (alpha-tested cut-outs)
 +out vec4 outColor;
 +
 +vec2 wrapCoord(vec2 c)
 +{
-+    if (uWrapU == 1) c.x = clamp(c.x, 0.5 / (uTexSize.x * uSrcScale), 1.0 - 0.5 / (uTexSize.x * uSrcScale));
++    if (uWrapU == 1) c.x = clamp(c.x, 0.5 / (uTexSize.x * uSrcScale.x), 1.0 - 0.5 / (uTexSize.x * uSrcScale.x));
 +    else c.x = fract(c.x);
-+    if (uWrapV == 1) c.y = clamp(c.y, 0.5 / (uTexSize.y * uSrcScale), 1.0 - 0.5 / (uTexSize.y * uSrcScale));
++    if (uWrapV == 1) c.y = clamp(c.y, 0.5 / (uTexSize.y * uSrcScale.y), 1.0 - 0.5 / (uTexSize.y * uSrcScale.y));
 +    else c.y = fract(c.y);
 +    return c;
 +}
@@ -13335,7 +13465,17 @@ index 0000000..0f5c112
 +    {
 +        // Bilinear from (u - 0.5): GL blends around coordinate * size - 0.5.
 +        vec2 c = (uv - 0.5 + 0.5 / uSrcScale) / uTexSize;
-+        if (uWrapU == 0 && uWrapV == 0)
++        if (uMip != 0)
++        {
++            // Mip level and anisotropy from the derivatives of the unwrapped
++            // coordinate (fract() would make a seam of the smallest level).
++            vec2 dx = dFdx(c), dy = dFdy(c);
++            vec2 w = (uWrapU == 0 && uWrapV == 0) ? c : wrapCoord(c);
++            t = textureGrad(uTexture, w, dx, dy);
++            if (uAlphaBase != 0)
++                t.a = textureLod(uTexture, w, 0.0).a; // cut-outs keep their full-size outline
++        }
++        else if (uWrapU == 0 && uWrapV == 0)
 +            t = texture(uTexture, c);
 +        else
 +            t = texture(uTexture, wrapCoord(c));
@@ -13423,14 +13563,28 @@ index 0000000..0f5c112
 +        GLuint program = 0, vao = 0, vbo = 0;
 +        GLint uTarget = -1, uScale = -1, uTexMode = -1, uTexture = -1, uTexSize = -1, uTexDims = -1, uSrcScale = -1,
 +              uFst = -1, uLinear = -1, uWrapU = -1, uWrapV = -1, uTfx = -1, uTcc = -1, uIip = -1, uFog = -1,
-+              uFogColor = -1, uAtst = -1, uAref = -1, uAlphaPass = -1;
++              uFogColor = -1, uAtst = -1, uAref = -1, uAlphaPass = -1, uMip = -1, uAlphaBase = -1;
++        float maxAniso = 1.0f; // 1: anisotropic filtering unavailable
 +        std::unordered_map<uint32_t, Surface> surfaces;
 +        struct CachedTexture
 +        {
 +            GLuint id = 0;
 +            uint64_t lastUse = 0;
++            bool mips = false; // mip levels made (first smooth use)
 +        };
 +        std::unordered_map<uint64_t, CachedTexture> textures;
++        // Replacement pictures (gs_texture_pack), by content hash; id 0: none.
++        struct HdTexture
++        {
++            GLuint id = 0;
++            float scaleX = 1.0f, scaleY = 1.0f; // picture size / texture size
++            uint8_t minAlpha = 0;
++            uint64_t lastUse = 0;
++        };
++        std::unordered_map<uint64_t, HdTexture> hd;
++        uint64_t hdGeneration = 0;
++        uint64_t hdUploaded = 0;
++        int hdBudget = 0; // pictures still to upload this window frame (a new place brings hundreds)
 +        uint64_t updates = 0;
 +        std::vector<GlVertex> vertices;
 +        GLuint uploadTexture = 0, uploadFbo = 0;
@@ -13547,6 +13701,16 @@ index 0000000..0f5c112
 +        r.uAtst = loc("uAtst");
 +        r.uAref = loc("uAref");
 +        r.uAlphaPass = loc("uAlphaPass");
++        r.uMip = loc("uMip");
++        r.uAlphaBase = loc("uAlphaBase");
++        {
++            while (glGetError() != GL_NO_ERROR)
++            {
++            }
++            GLfloat maxAniso = 0.0f;
++            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
++            r.maxAniso = (glGetError() == GL_NO_ERROR && maxAniso >= 1.0f) ? std::min(maxAniso, 16.0f) : 1.0f;
++        }
 +
 +        glGenVertexArrays(1, &r.vao);
 +        glGenBuffers(1, &r.vbo);
@@ -13564,7 +13728,8 @@ index 0000000..0f5c112
 +
 +        glGenTextures(1, &r.uploadTexture);
 +        glGenFramebuffers(1, &r.uploadFbo);
-+        std::fprintf(stderr, "[hires] GPU redraw at %dx\n", gs_hires::scale());
++        std::fprintf(stderr, "[hires] GPU redraw at %dx; smooth textures %s (anisotropic up to %.0fx)\n", gs_hires::scale(),
++                     gs_hires::smoothTextures() ? "on" : "off", r.maxAniso);
 +        return true;
 +    }
 +
@@ -13609,13 +13774,13 @@ index 0000000..0f5c112
 +        return s;
 +    }
 +
-+    GLuint textureFor(Renderer &r, const gs_hires::Texture &texture)
++    Renderer::CachedTexture &textureFor(Renderer &r, const gs_hires::Texture &texture)
 +    {
 +        auto it = r.textures.find(texture.id);
 +        if (it != r.textures.end())
 +        {
 +            it->second.lastUse = r.updates;
-+            return it->second.id;
++            return it->second;
 +        }
 +        if (r.textures.size() > 2000u)
 +        {
@@ -13636,8 +13801,80 @@ index 0000000..0f5c112
 +        glBindTexture(GL_TEXTURE_2D, id);
 +        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(texture.width), static_cast<GLsizei>(texture.height), 0,
 +                     GL_RGBA, GL_UNSIGNED_BYTE, texture.rgba.data());
-+        r.textures[texture.id] = Renderer::CachedTexture{id, r.updates};
-+        return id;
++        Renderer::CachedTexture &entry = r.textures[texture.id];
++        entry = Renderer::CachedTexture{id, r.updates, false};
++        return entry;
++    }
++
++    // The texture pack's picture for this texture, once loaded (null: none,
++    // or still loading in the background).
++    const Renderer::HdTexture *hdTextureFor(Renderer &r, const gs_hires::Texture &texture)
++    {
++        if (!gs_texture_pack::shown())
++            return nullptr;
++        if (r.hdGeneration != gs_texture_pack::generation())
++        {
++            // The pack was read again (Y): pictures may have changed.
++            for (auto &entry : r.hd)
++                if (entry.second.id)
++                    glDeleteTextures(1, &entry.second.id);
++            r.hd.clear();
++            r.hdGeneration = gs_texture_pack::generation();
++        }
++        auto it = r.hd.find(texture.hash);
++        if (it != r.hd.end())
++        {
++            it->second.lastUse = r.updates;
++            return it->second.id ? &it->second : nullptr;
++        }
++        if (r.hdBudget <= 0)
++            return nullptr; // the original this frame; the picture comes in a later one
++        bool ready = false;
++        std::vector<uint32_t> rgba;
++        uint32_t width = 0, height = 0;
++        if (!gs_texture_pack::lookup(texture.hash, ready, rgba, width, height))
++        {
++            r.hd[texture.hash] = Renderer::HdTexture{0, 1.0f, 1.0f, 0, r.updates}; // none: don't ask again
++            return nullptr;
++        }
++        if (!ready)
++            return nullptr; // loading
++        if (r.hd.size() > 4000u)
++            for (auto e = r.hd.begin(); e != r.hd.end();)
++            {
++                if (e->second.lastUse + 600u < r.updates)
++                {
++                    if (e->second.id)
++                        glDeleteTextures(1, &e->second.id);
++                    e = r.hd.erase(e);
++                }
++                else
++                    ++e;
++            }
++        --r.hdBudget;
++        GLuint id = 0;
++        glGenTextures(1, &id);
++        glBindTexture(GL_TEXTURE_2D, id);
++        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA,
++                     GL_UNSIGNED_BYTE, rgba.data());
++        glGenerateMipmap(GL_TEXTURE_2D);
++        uint32_t minAlpha = 255u;
++        for (const uint32_t texel : rgba)
++            minAlpha = std::min(minAlpha, texel >> 24);
++        Renderer::HdTexture &entry = r.hd[texture.hash];
++        entry.id = id;
++        entry.scaleX = static_cast<float>(width) / static_cast<float>(std::max<uint32_t>(texture.width, 1u));
++        entry.scaleY = static_cast<float>(height) / static_cast<float>(std::max<uint32_t>(texture.height, 1u));
++        entry.minAlpha = static_cast<uint8_t>(minAlpha);
++        entry.lastUse = r.updates;
++        if (std::fabs(entry.scaleX - entry.scaleY) > 0.02f * std::max(entry.scaleX, entry.scaleY))
++            std::fprintf(stderr, "[textures] %016llx: the picture is %ux%u, the texture %ux%u (other proportions)\n",
++                         static_cast<unsigned long long>(texture.hash), width, height, texture.width, texture.height);
++        if (++r.hdUploaded <= 3u || r.hdUploaded % 100u == 0u)
++            std::fprintf(stderr, "[textures] %llu pack pictures in use (last %016llx, %ux%u for %ux%u)\n",
++                         static_cast<unsigned long long>(r.hdUploaded), static_cast<unsigned long long>(texture.hash), width,
++                         height, texture.width, texture.height);
++        return &entry;
 +    }
 +
 +    // (A - B) * C + D with A, B, D in {Cs, Cd, 0} and C in {As, Ad, FIX}, as
@@ -13826,7 +14063,9 @@ index 0000000..0f5c112
 +        int texMode = 0;
 +        bool feedback = false;
 +        GLuint textureId = 0;
-+        float srcScale = 1.0f, sizeU = d.textureWidth, sizeV = d.textureHeight;
++        float srcScaleX = 1.0f, srcScaleY = 1.0f, sizeU = d.textureWidth, sizeV = d.textureHeight;
++        Renderer::CachedTexture *cached = nullptr;
++        const Renderer::HdTexture *hd = nullptr;
 +        if (d.prim.tme)
 +        {
 +            if (st.sourceFbp >= 0)
@@ -13836,7 +14075,7 @@ index 0000000..0f5c112
 +                {
 +                    feedback = it->second.fbo == target.fbo;
 +                    textureId = feedback ? feedbackTexture(r, target) : it->second.color;
-+                    srcScale = static_cast<float>(it->second.scale);
++                    srcScaleX = srcScaleY = static_cast<float>(it->second.scale);
 +                    sizeU = static_cast<float>(it->second.width);
 +                    sizeV = static_cast<float>(it->second.height);
 +                    texMode = 2;
@@ -13844,8 +14083,51 @@ index 0000000..0f5c112
 +            }
 +            else if (st.texture)
 +            {
-+                textureId = textureFor(r, *st.texture);
++                cached = &textureFor(r, *st.texture);
++                textureId = cached->id;
 +                texMode = 1;
++                hd = hdTextureFor(r, *st.texture);
++                if (hd)
++                {
++                    // Bilinear: the same coordinates at any size. Point
++                    // sampling picks the picture's own texels, like a scaled copy.
++                    textureId = hd->id;
++                    if (!d.linearFilter)
++                    {
++                        srcScaleX = hd->scaleX;
++                        srcScaleY = hd->scaleY;
++                    }
++                }
++            }
++        }
++        // Smooth textures: mip levels and anisotropic filtering for bilinear
++        // 3D surfaces (not sprites: text, HUD, movies, screen effects), and
++        // for pack pictures (which are bigger than the screen needs).
++        const bool triangles = d.prim.type == GS_PRIM_TRIANGLE || d.prim.type == GS_PRIM_TRISTRIP ||
++                               d.prim.type == GS_PRIM_TRIFAN;
++        const bool mip = texMode == 1 && d.linearFilter && (hd != nullptr || (triangles && gs_hires::smoothTextures()));
++        {
++            // PS2X_TEXTURE_STATS=1: every 2 s, how the textured draw runs were filtered.
++            static const bool s_stats = std::getenv("PS2X_TEXTURE_STATS") != nullptr;
++            static uint64_t s_runs[6] = {};
++            static double s_last = 0.0;
++            if (s_stats && texMode != 0)
++            {
++                ++s_runs[0];
++                s_runs[1] += texMode == 1;
++                s_runs[2] += texMode == 1 && triangles;
++                s_runs[3] += texMode == 1 && triangles && d.linearFilter;
++                s_runs[4] += mip;
++                s_runs[5] += hd != nullptr;
++                if (const double now = ps2xHostSeconds(); now - s_last >= 2.0)
++                {
++                    s_last = now;
++                    std::fprintf(stderr, "[textures] runs %llu: decoded %llu, 3D %llu, 3D bilinear %llu, smooth %llu, pack %llu\n",
++                                 static_cast<unsigned long long>(s_runs[0]), static_cast<unsigned long long>(s_runs[1]),
++                                 static_cast<unsigned long long>(s_runs[2]), static_cast<unsigned long long>(s_runs[3]),
++                                 static_cast<unsigned long long>(s_runs[4]), static_cast<unsigned long long>(s_runs[5]));
++                    std::fill(std::begin(s_runs), std::end(s_runs), 0u);
++                }
 +            }
 +        }
 +
@@ -13893,16 +14175,23 @@ index 0000000..0f5c112
 +            glActiveTexture(GL_TEXTURE0);
 +            glBindTexture(GL_TEXTURE_2D, textureId);
 +            {
++                if (mip && !hd && !cached->mips)
++                {
++                    glGenerateMipmap(GL_TEXTURE_2D);
++                    cached->mips = true;
++                }
 +                const GLint filter = d.linearFilter ? GL_LINEAR : GL_NEAREST;
-+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
++                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mip ? GL_LINEAR_MIPMAP_LINEAR : filter);
 +                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
++                if (r.maxAniso > 1.0f)
++                    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, mip ? r.maxAniso : 1.0f);
 +                const uint32_t wrapU = ctx.clamp & 3u, wrapV = (ctx.clamp >> 2) & 3u;
 +                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapU == 0u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
 +                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrapV == 0u ? GL_REPEAT : GL_CLAMP_TO_EDGE);
 +                glUniform1i(r.uTexture, 0);
 +                glUniform2f(r.uTexSize, sizeU, sizeV);
 +                glUniform2f(r.uTexDims, static_cast<float>(d.textureWidth), static_cast<float>(d.textureHeight));
-+                glUniform1f(r.uSrcScale, srcScale);
++                glUniform2f(r.uSrcScale, srcScaleX, srcScaleY);
 +                glUniform1i(r.uFst, d.prim.fst ? 1 : 0);
 +                glUniform1i(r.uLinear, d.linearFilter ? 1 : 0);
 +                glUniform1i(r.uWrapU, wrapU == 0u ? 0 : 1);
@@ -13912,6 +14201,7 @@ index 0000000..0f5c112
 +            }
 +        }
 +        glUniform1i(r.uTexMode, texMode);
++        glUniform1i(r.uMip, mip ? 1 : 0);
 +
 +        // Tests and masks.
 +        const uint64_t test = ctx.test;
@@ -13949,7 +14239,9 @@ index 0000000..0f5c112
 +            uint32_t minA = minAv; // untextured, or the texture's alpha unused
 +            if (texMode != 0 && ctx.tex0.tcc != 0u)
 +            {
-+                const uint32_t minAt = (texMode == 1 && st.texture) ? st.texture->minAlpha : 0u;
++                uint32_t minAt = (texMode == 1 && st.texture) ? st.texture->minAlpha : 0u;
++                if (hd)
++                    minAt = std::min<uint32_t>(minAt, hd->minAlpha);
 +                if (ctx.tex0.tfx == 0u)
 +                    minA = (minAt * minAv) >> 7;
 +                else if (ctx.tex0.tfx == 2u)
@@ -13961,6 +14253,11 @@ index 0000000..0f5c112
 +            if ((atst == 5u && minA >= aref) || (atst == 6u && minA > aref))
 +                testNeeded = false;
 +        }
++
++        // A test that drops failing pixels (AFAIL KEEP): averaged alpha would
++        // thin cut-outs (fences, foliage) out with distance; keep the
++        // full-size alpha there and smooth only the colour.
++        glUniform1i(r.uAlphaBase, (mip && testNeeded && afail == 0u) ? 1 : 0);
 +
 +        const auto drawPasses = [&]()
 +        {
@@ -14140,6 +14437,7 @@ index 0000000..0f5c112
 +        if (gs_hires::scale() == 0)
 +            return false;
 +        Renderer &r = renderer();
++        r.hdBudget = 8;
 +        if (!r.tried)
 +        {
 +            r.tried = true;
@@ -14273,7 +14571,470 @@ index 0000000..0f5c112
 +        for (auto &entry : r.textures)
 +            glDeleteTextures(1, &entry.second.id);
 +        r.textures.clear();
++        for (auto &entry : r.hd)
++            if (entry.second.id)
++                glDeleteTextures(1, &entry.second.id);
++        r.hd.clear();
 +        r.ready = false;
++    }
++}
+diff --git a/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp b/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp
+new file mode 100644
+index 0000000..c04b799
+--- /dev/null
++++ b/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp
+@@ -0,0 +1,453 @@
++// Texture dumps and replacement packs (runtime/gs/gs_texture_pack.h).
++
++#include "runtime/gs/gs_texture_pack.h"
++#include "raylib.h"
++
++#include <algorithm>
++#include <atomic>
++#include <cctype>
++#include <condition_variable>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <deque>
++#include <filesystem>
++#include <mutex>
++#include <thread>
++#include <unordered_map>
++#include <unordered_set>
++
++bool ps2xDumpTexturesSetting(); // ps2_pad.cpp: controls.txt "dump_textures"
++bool ps2xTexturePackSetting();  // ps2_pad.cpp: controls.txt "texture_pack"
++
++namespace gs_texture_pack
++{
++    namespace
++    {
++        namespace fs = std::filesystem;
++
++        bool envFlag(const char *name, bool fallback)
++        {
++            const char *text = std::getenv(name);
++            return text ? text[0] != '0' : fallback;
++        }
++
++        // "0123456789abcdef..." -> the hash; false if the name does not start
++        // with 16 hex digits.
++        bool hashFromName(const std::string &name, uint64_t &hash)
++        {
++            if (name.size() < 16u)
++                return false;
++            uint64_t value = 0;
++            for (size_t i = 0; i < 16u; ++i)
++            {
++                const char c = name[i];
++                uint64_t digit;
++                if (c >= '0' && c <= '9')
++                    digit = static_cast<uint64_t>(c - '0');
++                else if (c >= 'a' && c <= 'f')
++                    digit = static_cast<uint64_t>(c - 'a' + 10);
++                else if (c >= 'A' && c <= 'F')
++                    digit = static_cast<uint64_t>(c - 'A' + 10);
++                else
++                    return false;
++                value = (value << 4) | digit;
++            }
++            hash = value;
++            return true;
++        }
++
++        std::string hashName(uint64_t hash)
++        {
++            char text[17];
++            std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash));
++            return text;
++        }
++
++        bool lowerExtensionIs(const fs::path &path, const char *ext)
++        {
++            std::string e = path.extension().string();
++            for (char &c : e)
++                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
++            return e == ext;
++        }
++
++        // GS alpha (0x80 = opaque) <-> PNG alpha (255 = opaque).
++        uint8_t alphaToPng(uint32_t a)
++        {
++            return a >= 128u ? 255u : static_cast<uint8_t>((a * 255u + 64u) / 128u);
++        }
++        uint32_t alphaFromPng(uint32_t a)
++        {
++            return (a * 128u + 127u) / 255u;
++        }
++
++        // ---- Dumping (written on a background thread) ----
++
++        struct Seen
++        {
++            uint64_t lastFrame = 0;
++            uint8_t frames = 0;
++            bool queued = false;
++        };
++
++        struct Dumper
++        {
++            std::mutex mutex;
++            std::condition_variable wake;
++            std::deque<std::shared_ptr<const gs_hires::Texture>> queue;
++            std::thread thread;
++            bool stop = false;
++            bool started = false;
++            std::unordered_set<uint64_t> onDisk; // dumped in earlier sessions
++            std::unordered_map<uint64_t, Seen> seen; // GS worker only
++            uint64_t written = 0;
++        };
++
++        // Never destroyed: its thread may still run at exit (shutdown() drains it).
++        Dumper &dumper()
++        {
++            static Dumper *s_dumper = new Dumper;
++            return *s_dumper;
++        }
++
++        void writeDump(Dumper &d, const gs_hires::Texture &t)
++        {
++            const fs::path dir = fs::path(folder()) / "dump";
++            std::vector<uint8_t> bytes(t.rgba.size() * 4u);
++            uint32_t maxAlpha = 0;
++            for (size_t i = 0; i < t.rgba.size(); ++i)
++            {
++                const uint32_t v = t.rgba[i];
++                bytes[i * 4u + 0u] = static_cast<uint8_t>(v);
++                bytes[i * 4u + 1u] = static_cast<uint8_t>(v >> 8);
++                bytes[i * 4u + 2u] = static_cast<uint8_t>(v >> 16);
++                bytes[i * 4u + 3u] = alphaToPng(v >> 24);
++                maxAlpha = std::max(maxAlpha, v >> 24);
++            }
++            Image image{bytes.data(), static_cast<int>(t.width), static_cast<int>(t.height), 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
++            int size = 0;
++            unsigned char *png = ExportImageToMemory(image, ".png", &size);
++            if (!png || size <= 0)
++                return;
++            const std::string name = hashName(t.hash) + ".png";
++            const fs::path temp = dir / (name + ".part");
++            if (std::FILE *file = std::fopen(temp.c_str(), "wb"))
++            {
++                const bool ok = std::fwrite(png, 1, static_cast<size_t>(size), file) == static_cast<size_t>(size);
++                std::fclose(file);
++                std::error_code ec;
++                if (ok)
++                    fs::rename(temp, dir / name, ec);
++                else
++                    fs::remove(temp, ec);
++            }
++            MemFree(png);
++            if (std::FILE *index = std::fopen((dir / "index.csv").c_str(), "a"))
++            {
++                std::fprintf(index, "%s,%u,%u,%u\n", hashName(t.hash).c_str(), t.width, t.height, maxAlpha);
++                std::fclose(index);
++            }
++            if (++d.written % 100u == 0u)
++                std::fprintf(stderr, "[textures] %llu textures saved to %s\n", static_cast<unsigned long long>(d.written),
++                             dir.c_str());
++        }
++
++        void startDumper(Dumper &d)
++        {
++            d.started = true;
++            const fs::path dir = fs::path(folder()) / "dump";
++            std::error_code ec;
++            fs::create_directories(dir, ec);
++            if (ec)
++            {
++                std::fprintf(stderr, "[textures] cannot create %s: %s (not saving textures)\n", dir.c_str(),
++                             ec.message().c_str());
++                d.stop = true;
++                return;
++            }
++            const bool newIndex = !fs::exists(dir / "index.csv");
++            if (newIndex)
++                if (std::FILE *index = std::fopen((dir / "index.csv").c_str(), "a"))
++                {
++                    std::fprintf(index, "hash,width,height,max_alpha\n");
++                    std::fclose(index);
++                }
++            for (const auto &entry : fs::directory_iterator(dir, ec))
++            {
++                uint64_t hash = 0;
++                if (lowerExtensionIs(entry.path(), ".png") && hashFromName(entry.path().filename().string(), hash))
++                    d.onDisk.insert(hash);
++            }
++            std::fprintf(stderr, "[textures] saving the game's textures to %s (%zu there already)\n", dir.c_str(),
++                         d.onDisk.size());
++            d.thread = std::thread([&d]()
++                                   {
++                for (;;)
++                {
++                    std::shared_ptr<const gs_hires::Texture> texture;
++                    {
++                        std::unique_lock<std::mutex> lock(d.mutex);
++                        d.wake.wait(lock, [&]() { return d.stop || !d.queue.empty(); });
++                        if (d.queue.empty())
++                            return; // stopping, all written
++                        texture = std::move(d.queue.front());
++                        d.queue.pop_front();
++                    }
++                    writeDump(d, *texture);
++                } });
++        }
++
++        // ---- Replacement pack (loaded on a background thread) ----
++
++        struct Loaded
++        {
++            enum State
++            {
++                Loading,
++                Ready,
++                Failed
++            } state = Loading;
++            std::vector<uint32_t> rgba;
++            uint32_t width = 0, height = 0;
++        };
++
++        struct Pack
++        {
++            // Window thread only.
++            bool scanned = false;
++            int shown = -1;
++            uint64_t generation = 0;
++            std::unordered_map<uint64_t, std::string> index; // hash -> file
++            // Shared with the loader thread.
++            std::mutex mutex;
++            std::condition_variable wake;
++            std::deque<std::pair<uint64_t, std::string>> queue;
++            std::unordered_map<uint64_t, Loaded> loaded;
++            std::thread thread;
++            bool stop = false;
++            bool started = false;
++        };
++
++        Pack &pack()
++        {
++            static Pack *s_pack = new Pack;
++            return *s_pack;
++        }
++
++        void scan(Pack &p)
++        {
++            p.scanned = true;
++            p.index.clear();
++            const fs::path dir = fs::path(folder()) / "replace";
++            std::error_code ec;
++            if (!fs::is_directory(dir, ec))
++                return;
++            for (const auto &entry : fs::recursive_directory_iterator(dir, ec))
++            {
++                uint64_t hash = 0;
++                if (entry.is_regular_file(ec) && lowerExtensionIs(entry.path(), ".png") &&
++                    hashFromName(entry.path().filename().string(), hash))
++                    p.index[hash] = entry.path().string();
++            }
++            if (!p.index.empty())
++                std::fprintf(stderr, "[textures] texture pack: %zu pictures in %s\n", p.index.size(), dir.c_str());
++        }
++
++        bool loadPicture(const std::string &path, Loaded &out)
++        {
++            int size = 0;
++            unsigned char *data = LoadFileData(path.c_str(), &size);
++            if (!data)
++                return false;
++            Image image = LoadImageFromMemory(".png", data, size);
++            UnloadFileData(data);
++            if (!image.data || image.width <= 0 || image.height <= 0)
++                return false;
++            ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
++            const uint8_t *bytes = static_cast<const uint8_t *>(image.data);
++            out.width = static_cast<uint32_t>(image.width);
++            out.height = static_cast<uint32_t>(image.height);
++            out.rgba.resize(static_cast<size_t>(out.width) * out.height);
++            for (size_t i = 0; i < out.rgba.size(); ++i)
++                out.rgba[i] = bytes[i * 4u] | (static_cast<uint32_t>(bytes[i * 4u + 1u]) << 8) |
++                              (static_cast<uint32_t>(bytes[i * 4u + 2u]) << 16) | (alphaFromPng(bytes[i * 4u + 3u]) << 24);
++            UnloadImage(image);
++            return true;
++        }
++
++        void startLoader(Pack &p)
++        {
++            p.started = true;
++            p.thread = std::thread([&p]()
++                                   {
++                for (;;)
++                {
++                    std::pair<uint64_t, std::string> job;
++                    {
++                        std::unique_lock<std::mutex> lock(p.mutex);
++                        p.wake.wait(lock, [&]() { return p.stop || !p.queue.empty(); });
++                        if (p.stop)
++                            return;
++                        job = std::move(p.queue.front());
++                        p.queue.pop_front();
++                    }
++                    Loaded result;
++                    const bool ok = loadPicture(job.second, result);
++                    if (!ok)
++                        std::fprintf(stderr, "[textures] cannot read %s (not a PNG?)\n", job.second.c_str());
++                    std::lock_guard<std::mutex> lock(p.mutex);
++                    Loaded &slot = p.loaded[job.first];
++                    if (ok)
++                    {
++                        slot.state = Loaded::Ready;
++                        slot.rgba = std::move(result.rgba);
++                        slot.width = result.width;
++                        slot.height = result.height;
++                    }
++                    else
++                        slot.state = Loaded::Failed;
++                } });
++        }
++    }
++
++    std::string folder()
++    {
++        static const std::string s_folder = []()
++        {
++            const char *dir = std::getenv("PS2X_TEXTURE_DIR");
++            return std::string(dir && dir[0] ? dir : "../textures");
++        }();
++        return s_folder;
++    }
++
++    bool dumping()
++    {
++        static const bool s_dumping = envFlag("PS2X_TEXTURE_DUMP", ps2xDumpTexturesSetting());
++        return s_dumping;
++    }
++
++    void noteUse(const std::shared_ptr<const gs_hires::Texture> &texture, uint64_t frame)
++    {
++        if (!texture || !dumping() || texture->width < 8u || texture->height < 8u)
++            return;
++        Dumper &d = dumper();
++        Seen &seen = d.seen[texture->hash];
++        if (seen.queued)
++            return;
++        if (seen.frames == 0u || seen.lastFrame != frame)
++        {
++            seen.lastFrame = frame;
++            ++seen.frames;
++        }
++        if (seen.frames < 3u)
++            return;
++        seen.queued = true;
++        std::lock_guard<std::mutex> lock(d.mutex);
++        if (!d.started)
++            startDumper(d);
++        if (d.stop || d.onDisk.count(texture->hash))
++            return;
++        d.queue.push_back(texture);
++        d.wake.notify_one();
++    }
++
++    bool available()
++    {
++        Pack &p = pack();
++        if (!p.scanned)
++        {
++            if (!envFlag("PS2X_TEXTURE_PACK", ps2xTexturePackSetting()))
++            {
++                p.scanned = true;
++                p.shown = 0;
++                return false;
++            }
++            scan(p);
++        }
++        return !p.index.empty();
++    }
++
++    size_t pictureCount()
++    {
++        return pack().index.size();
++    }
++
++    bool shown()
++    {
++        Pack &p = pack();
++        if (p.shown < 0)
++            p.shown = available() ? 1 : 0;
++        return p.shown != 0;
++    }
++
++    void setShown(bool on)
++    {
++        Pack &p = pack();
++        if (on)
++        {
++            scan(p); // pictures added or changed while playing
++            ++p.generation;
++            std::lock_guard<std::mutex> lock(p.mutex);
++            p.loaded.clear();
++        }
++        p.shown = on && !p.index.empty() ? 1 : 0;
++    }
++
++    uint64_t generation()
++    {
++        return pack().generation;
++    }
++
++    bool lookup(uint64_t hash, bool &ready, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height)
++    {
++        ready = false;
++        if (!shown())
++            return false;
++        Pack &p = pack();
++        const auto file = p.index.find(hash);
++        if (file == p.index.end())
++            return false;
++        std::lock_guard<std::mutex> lock(p.mutex);
++        auto it = p.loaded.find(hash);
++        if (it == p.loaded.end())
++        {
++            if (!p.started)
++                startLoader(p);
++            p.loaded[hash].state = Loaded::Loading;
++            p.queue.emplace_back(hash, file->second);
++            p.wake.notify_one();
++            return true;
++        }
++        if (it->second.state == Loaded::Loading)
++            return true;
++        if (it->second.state == Loaded::Failed)
++            return false;
++        rgba = std::move(it->second.rgba);
++        width = it->second.width;
++        height = it->second.height;
++        p.loaded.erase(it); // asked again (after the GPU copy was dropped): loaded again
++        ready = true;
++        return true;
++    }
++
++    void shutdown()
++    {
++        Dumper &d = dumper();
++        {
++            std::lock_guard<std::mutex> lock(d.mutex);
++            d.stop = true;
++        }
++        d.wake.notify_all();
++        if (d.thread.joinable())
++            d.thread.join(); // writes what is queued first
++        Pack &p = pack();
++        {
++            std::lock_guard<std::mutex> lock(p.mutex);
++            p.stop = true;
++        }
++        p.wake.notify_all();
++        if (p.thread.joinable())
++            p.thread.join();
 +    }
 +}
 diff --git a/ps2xRuntime/src/lib/gs/ps2_gif_arbiter.cpp b/ps2xRuntime/src/lib/gs/ps2_gif_arbiter.cpp
@@ -15161,7 +15922,7 @@ index 37b6a4d..1d1c2ae 100644
 +    m_dmaWorkerWork.notify_one();
 +}
 diff --git a/ps2xRuntime/src/lib/ps2_pad.cpp b/ps2xRuntime/src/lib/ps2_pad.cpp
-index 8590f14..4f64498 100644
+index 8590f14..256ab4c 100644
 --- a/ps2xRuntime/src/lib/ps2_pad.cpp
 +++ b/ps2xRuntime/src/lib/ps2_pad.cpp
 @@ -1,6 +1,14 @@
@@ -15179,7 +15940,7 @@ index 8590f14..4f64498 100644
  
  namespace
  {
-@@ -25,6 +33,437 @@ namespace
+@@ -25,6 +33,481 @@ namespace
      constexpr uint16_t PAD_L2 = 0x0100u;
  }
  
@@ -15202,6 +15963,7 @@ index 8590f14..4f64498 100644
 +        ActMoveUp, ActMoveDown, ActMoveLeft, ActMoveRight,
 +        ActLookUp, ActLookDown, ActLookLeft, ActLookRight,
 +        ActSaveState, ActLoadState, ActPicture, ActFullscreen, ActSwitchResolution,
++        ActSwitchTextureFilter, ActSwitchTexturePack,
 +        ActCount
 +    };
 +
@@ -15224,6 +15986,7 @@ index 8590f14..4f64498 100644
 +            {"look_up", {KEY_I}}, {"look_down", {KEY_K}}, {"look_left", {KEY_J}}, {"look_right", {KEY_L}},
 +            {"save_state", {KEY_F5}}, {"load_state", {KEY_F9}}, {"picture", {KEY_G}}, {"fullscreen", {KEY_F11}},
 +            {"switch_resolution", {KEY_H}},
++            {"switch_texture_filter", {KEY_T}}, {"switch_texture_pack", {KEY_Y}},
 +        };
 +        return s_info;
 +    }
@@ -15287,6 +16050,9 @@ index 8590f14..4f64498 100644
 +        std::vector<std::vector<int>> keys; // per Action
 +        bool fullscreenAtStart = false;
 +        int resolution = 4; // GPU redraw scale; 1 = the PS2's own picture
++        bool smoothTextures = true; // texture_filter = smooth (or ps2)
++        bool texturePack = true;    // texture_pack = yes: use recomp/textures/replace if it has pictures
++        bool dumpTextures = false;  // dump_textures = yes: save the game's textures to recomp/textures/dump
 +    };
 +
 +    std::string trimmed(const std::string &text)
@@ -15336,6 +16102,28 @@ index 8590f14..4f64498 100644
 +                if (action == "fullscreen_at_start")
 +                {
 +                    map.fullscreenAtStart = !value.empty() && (value[0] == 'y' || value[0] == 'Y' || value[0] == '1');
++                    continue;
++                }
++                const auto yes = [&]() { return !value.empty() && (value[0] == 'y' || value[0] == 'Y' || value[0] == '1'); };
++                if (action == "texture_filter")
++                {
++                    std::string v = value;
++                    for (char &c : v)
++                        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
++                    if (v == "smooth" || v == "ps2")
++                        map.smoothTextures = v == "smooth";
++                    else
++                        std::fprintf(stderr, "[keys] line %d: texture_filter is smooth or ps2 (ignored)\n", lineNumber);
++                    continue;
++                }
++                if (action == "texture_pack")
++                {
++                    map.texturePack = yes();
++                    continue;
++                }
++                if (action == "dump_textures")
++                {
++                    map.dumpTextures = yes();
 +                    continue;
 +                }
 +                if (action == "resolution")
@@ -15430,6 +16218,23 @@ index 8590f14..4f64498 100644
 +int ps2xResolutionSetting()
 +{
 +    return keyMap().resolution;
++}
++
++// controls.txt "texture_filter", "texture_pack", "dump_textures" (gs_hires,
++// gs_texture_pack).
++bool ps2xSmoothTexturesSetting()
++{
++    return keyMap().smoothTextures;
++}
++
++bool ps2xTexturePackSetting()
++{
++    return keyMap().texturePack;
++}
++
++bool ps2xDumpTexturesSetting()
++{
++    return keyMap().dumpTextures;
 +}
 +
 +// Seconds since the runner started; shared by the scripted presses and the
@@ -15617,7 +16422,7 @@ index 8590f14..4f64498 100644
  bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t size)
  {
      if (!data || size < 32)
-@@ -38,87 +477,73 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+@@ -38,87 +521,73 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
      data[4] = data[5] = data[6] = data[7] = kPadStickCenter;
  
      uint16_t btns = 0xFFFFu;
@@ -15768,7 +16573,7 @@ index 8590f14..4f64498 100644
      data[3] = static_cast<uint8_t>(btns >> 8);
      return true;
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..f75bb46 100644
+index 45cb9d2..1ea9376 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -15779,12 +16584,13 @@ index 45cb9d2..f75bb46 100644
  #include "ps2_runtime.h"
  #include "ps2_log.h"
  #include "ps2_stubs.h"
-@@ -6,15 +10,23 @@
+@@ -6,15 +10,24 @@
  #include "ps2_runtime_macros.h"
  #include "runtime/gs/gs_frontend.h"
  #include "runtime/ee_scheduler.h"
 +#include "runtime/ps2_framelog.h"
 +#include "runtime/gs/gs_hires.h"
++#include "runtime/gs/gs_texture_pack.h"
  #include "ThreadNaming.h"
  #include "Kernel/Stubs/Audio.h"
  #include "Kernel/Stubs/GS.h"
@@ -15803,7 +16609,7 @@ index 45cb9d2..f75bb46 100644
  #include <stdexcept>
  #include <fstream>
  #include <algorithm>
-@@ -24,6 +36,8 @@
+@@ -24,6 +37,8 @@
  #include <chrono>
  #include <atomic>
  #include <thread>
@@ -15812,7 +16618,7 @@ index 45cb9d2..f75bb46 100644
  #include <unordered_map>
  #include <sstream>
  
-@@ -46,8 +60,10 @@ static constexpr uint32_t DEFAULT_FB_ADDR = (PS2_RAM_SIZE - DEFAULT_FB_SIZE - 0x
+@@ -46,8 +61,10 @@ static constexpr uint32_t DEFAULT_FB_ADDR = (PS2_RAM_SIZE - DEFAULT_FB_SIZE - 0x
  static constexpr int HOST_WINDOW_WIDTH = 960;
  static constexpr int HOST_WINDOW_HEIGHT = 544;
  #else
@@ -15825,7 +16631,7 @@ index 45cb9d2..f75bb46 100644
  #endif
  struct ElfHeader
  {
-@@ -90,7 +106,16 @@ namespace
+@@ -90,7 +107,16 @@ namespace
      constexpr uint32_t kGuestHeapDefaultBase = 0x00100000u;
      constexpr uint32_t kGuestHeapDefaultAlignment = 16u;
      constexpr uint32_t kGuestHeapSafetyPad = 0x1000u;
@@ -15843,7 +16649,7 @@ index 45cb9d2..f75bb46 100644
  
      constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
      constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
-@@ -373,6 +398,589 @@ namespace
+@@ -373,6 +399,589 @@ namespace
      }
  }
  
@@ -16433,7 +17239,7 @@ index 45cb9d2..f75bb46 100644
  static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
  {
      static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
-@@ -387,14 +995,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -387,14 +996,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
  
      const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
@@ -16532,7 +17338,8 @@ index 45cb9d2..f75bb46 100644
 +                          << " all4MB=" << nonzero(0u, 0x400000u) << std::endl;
 +            }
 +        }
-+    }
+     }
+-    else if (s_hasUploadedFrame)
 +    bool needsLatch = false;
 +    static QueuedFrame s_queued;
 +    const bool fromPresenter = g_presenterRunning.load(std::memory_order_acquire);
@@ -16540,8 +17347,7 @@ index 45cb9d2..f75bb46 100644
 +    {
 +        // The presenter thread picked frames up; show the next one in turn.
 +        needsLatch = popPresentedFrame(s_queued);
-     }
--    else if (s_hasUploadedFrame)
++    }
 +    else
 +    {
 +        needsLatch = !s_hasLatchedInitialFrame || currentTick != s_lastPresentationTick;
@@ -16557,7 +17363,7 @@ index 45cb9d2..f75bb46 100644
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
          outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
-@@ -407,12 +1118,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -407,12 +1119,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      uint32_t displayFbp = 0u;
      uint32_t sourceFbp = 0u;
      bool usedPreferredDisplaySource = false;
@@ -16592,7 +17398,7 @@ index 45cb9d2..f75bb46 100644
      {
          Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
          UpdateTexture(tex, blank.data);
-@@ -427,9 +1154,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -427,9 +1155,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
  
      PS2_IF_AGRESSIVE_LOGS({
          static uint32_t s_uploadDebugCount = 0u;
@@ -16603,7 +17409,7 @@ index 45cb9d2..f75bb46 100644
              usedPreferredDisplaySource != s_lastPreferred ||
              width != s_lastWidth ||
              height != s_lastHeight)
-@@ -444,6 +1170,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -444,6 +1171,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          }
          ++s_uploadDebugCount;
      });
@@ -16615,7 +17421,7 @@ index 45cb9d2..f75bb46 100644
      s_lastDisplayFbp = displayFbp;
      s_lastSourceFbp = sourceFbp;
      s_lastPreferred = usedPreferredDisplaySource;
-@@ -451,7 +1182,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -451,7 +1183,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      s_lastHeight = height;
  
      std::fill(s_uploadBuffer.begin(), s_uploadBuffer.end(), 0u);
@@ -16624,7 +17430,7 @@ index 45cb9d2..f75bb46 100644
      {
          const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
          const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
-@@ -462,25 +1193,279 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -462,25 +1194,279 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          {
              const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
              const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
@@ -16906,7 +17712,7 @@ index 45cb9d2..f75bb46 100644
  
      m_eeScheduler = std::make_unique<EeScheduler>(*this);
  
-@@ -503,8 +1488,8 @@ PS2Runtime::PS2Runtime()
+@@ -503,8 +1489,8 @@ PS2Runtime::PS2Runtime()
      m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
      m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
      m_guestHeapConfigured = false;
@@ -16917,7 +17723,7 @@ index 45cb9d2..f75bb46 100644
  }
  
  void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
-@@ -529,6 +1514,7 @@ PS2Runtime::~PS2Runtime()
+@@ -529,6 +1515,7 @@ PS2Runtime::~PS2Runtime()
      try
      {
          requestStop();
@@ -16925,7 +17731,7 @@ index 45cb9d2..f75bb46 100644
          m_iopSubsystem.reset();
          m_iopHost.reset();
  #if defined(PLATFORM_VITA)
-@@ -537,6 +1523,7 @@ PS2Runtime::~PS2Runtime()
+@@ -537,6 +1524,7 @@ PS2Runtime::~PS2Runtime()
  #else
          if (IsAudioDeviceReady())
          {
@@ -16933,7 +17739,7 @@ index 45cb9d2..f75bb46 100644
              CloseAudioDevice();
              m_audioBackend.setAudioReady(false);
          }
-@@ -596,7 +1583,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
+@@ -596,7 +1584,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
  {
      auto scope = m_iopHost->enterCall(ctx, rdram);
      request.callToken = scope.token();
@@ -16953,10 +17759,14 @@ index 45cb9d2..f75bb46 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -665,45 +1663,78 @@ bool PS2Runtime::syncCoreSubsystems()
+@@ -663,47 +1662,80 @@ bool PS2Runtime::syncCoreSubsystems()
+     {
+         return true;
      }
- 
-     m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
+-
+-    m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
++
++    m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
 +    {
 +        const char *asyncGs = std::getenv("PS2X_GS_ASYNC");
 +        if (!(asyncGs && asyncGs[0] == '0'))
@@ -17053,7 +17863,7 @@ index 45cb9d2..f75bb46 100644
      resetIop();
      m_vu0.reset();
      m_vu1.reset();
-@@ -728,15 +1759,59 @@ bool PS2Runtime::initialize(const char *title)
+@@ -728,15 +1760,59 @@ bool PS2Runtime::initialize(const char *title)
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
@@ -17115,7 +17925,7 @@ index 45cb9d2..f75bb46 100644
          if (m_debugUiInitCallback)
          {
              m_debugUiInitCallback(*this, m_debugUiUserData);
-@@ -971,9 +2046,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+@@ -971,9 +2047,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
      }
      {
          std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
@@ -17127,7 +17937,7 @@ index 45cb9d2..f75bb46 100644
      }
  
      LoadedModule module;
-@@ -1064,6 +2138,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+@@ -1064,6 +2139,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
          paths.cdRoot = paths.elfDirectory;
          paths.mcRoot = paths.elfDirectory / "mc0";
      }
@@ -17138,7 +17948,7 @@ index 45cb9d2..f75bb46 100644
  
      setIoPaths(paths);
  }
-@@ -1317,6 +2395,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1317,6 +2396,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
@@ -17167,7 +17977,7 @@ index 45cb9d2..f75bb46 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1342,6 +2442,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1342,6 +2443,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
      }
  }
  
@@ -17182,7 +17992,7 @@ index 45cb9d2..f75bb46 100644
  bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                       R5900Context *ctx,
                                       uint32_t targetPc,
-@@ -1353,6 +2461,90 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1353,6 +2462,90 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
      ctx->pc = targetPc;
      const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
  
@@ -17273,7 +18083,7 @@ index 45cb9d2..f75bb46 100644
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
      // this charge bounds straight-line call chains that have no local loop.
-@@ -1369,6 +2561,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1369,6 +2562,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -17281,7 +18091,7 @@ index 45cb9d2..f75bb46 100644
          return false;
      }
  
-@@ -1387,15 +2580,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2581,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -17300,7 +18110,7 @@ index 45cb9d2..f75bb46 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2599,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2600,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -17320,7 +18130,7 @@ index 45cb9d2..f75bb46 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3154,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3155,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -17403,7 +18213,7 @@ index 45cb9d2..f75bb46 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3383,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3384,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -17435,7 +18245,7 @@ index 45cb9d2..f75bb46 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3519,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3520,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -17449,7 +18259,7 @@ index 45cb9d2..f75bb46 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3635,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3636,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -17707,7 +18517,7 @@ index 45cb9d2..f75bb46 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3904,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3905,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -17715,7 +18525,7 @@ index 45cb9d2..f75bb46 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +3912,11 @@ void PS2Runtime::run()
+@@ -2367,6 +3913,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -17727,7 +18537,7 @@ index 45cb9d2..f75bb46 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +3935,491 @@ void PS2Runtime::run()
+@@ -2385,13 +3936,491 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -18220,7 +19030,7 @@ index 45cb9d2..f75bb46 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4432,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4433,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -18241,7 +19051,7 @@ index 45cb9d2..f75bb46 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2423,27 +4457,374 @@ void PS2Runtime::run()
+@@ -2423,27 +4458,406 @@ void PS2Runtime::run()
          uint32_t presentWidth = FB_WIDTH;
          uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
          UploadFrame(frameTex, this, presentWidth, presentHeight);
@@ -18252,8 +19062,34 @@ index 45cb9d2..f75bb46 100644
 +        Rectangle hiresSrc{};
 +        static bool s_hiresView = true;       // H switches to the PS2's own picture and back
 +        static double s_hiresNoticeUntil = 0.0;
++        // T: smooth textures on/off; Y: the texture pack on/off (read again).
++        static double s_textureNoticeUntil = 0.0;
++        static std::string s_textureNotice;
++        if (gs_hires::scale() != 0 && ps2xHotkeyPressed("switch_texture_filter"))
++        {
++            gs_hires::setSmoothTextures(!gs_hires::smoothTextures());
++            s_textureNotice = gs_hires::smoothTextures() ? "Textures: smooth  (T to change)" : "Textures: as on the PS2  (T to change)";
++            s_textureNoticeUntil = GetTime() + 2.0;
++            s_hiresNoticeUntil = 0.0;
++            std::cerr << "[video] textures: " << (gs_hires::smoothTextures() ? "smooth" : "as on the PS2") << std::endl;
++        }
++        if (gs_hires::scale() != 0 && ps2xHotkeyPressed("switch_texture_pack"))
++        {
++            const bool on = !gs_texture_pack::shown();
++            gs_texture_pack::setShown(on);
++            if (gs_texture_pack::shown())
++                s_textureNotice = "Texture pack: on, " + std::to_string(gs_texture_pack::pictureCount()) + " pictures  (Y to change)";
++            else if (on)
++                s_textureNotice = "Texture pack: no pictures in recomp/textures/replace";
++            else
++                s_textureNotice = "Texture pack: off  (Y to change)";
++            s_textureNoticeUntil = GetTime() + 2.0;
++            s_hiresNoticeUntil = 0.0;
++            std::cerr << "[video] " << s_textureNotice << std::endl;
++        }
 +        if (gs_hires::scale() != 0 && ps2xHotkeyPressed("switch_resolution"))
 +        {
++            s_textureNoticeUntil = 0.0;
 +            s_hiresView = !s_hiresView;
 +            s_hiresNoticeUntil = GetTime() + 2.0;
 +            std::cerr << "[video] picture: " << (s_hiresView ? "sharp" : "PS2 resolution") << std::endl;
@@ -18590,7 +19426,13 @@ index 45cb9d2..f75bb46 100644
          {
              m_debugUiDrawCallback(*this, m_debugUiUserData);
          }
-+        if (GetTime() < s_hiresNoticeUntil)
++        if (GetTime() < s_textureNoticeUntil)
++        {
++            const int fontSize = std::max(20, GetScreenHeight() / 30);
++            DrawRectangle(16, 16, MeasureText(s_textureNotice.c_str(), fontSize) + 24, fontSize + 16, Fade(BLACK, 0.6f));
++            DrawText(s_textureNotice.c_str(), 28, 24, fontSize, RAYWHITE);
++        }
++        else if (GetTime() < s_hiresNoticeUntil)
 +        {
 +            const std::string notice = s_hiresView ? "Picture: sharp (drawn at " + std::to_string(gs_hires::scale()) + "x)  (H to change)"
 +                                                   : std::string("Picture: PS2 resolution  (H to change)");
@@ -18622,7 +19464,7 @@ index 45cb9d2..f75bb46 100644
          EndDrawing();
  
          if (WindowShouldClose())
-@@ -2455,10 +4836,19 @@ void PS2Runtime::run()
+@@ -2455,10 +4869,20 @@ void PS2Runtime::run()
      }
  
      requestStop();
@@ -18639,6 +19481,7 @@ index 45cb9d2..f75bb46 100644
 +    g_ps2GsDisplayWriteHook = nullptr;
 +    g_dmaOrderMemory = nullptr;
 +    g_gsAsync.stop();
++    gs_texture_pack::shutdown(); // textures still queued for saving are written
  
      if (m_debugUiInitialized && m_debugUiShutdownCallback)
      {

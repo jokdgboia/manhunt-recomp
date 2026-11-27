@@ -45,7 +45,15 @@ load_state = F9          # go back to it
 picture = G              # picture: soft (like a TV), smooth, sharp
 fullscreen = F11         # Cmd+F works as well
 switch_resolution = H    # sharp picture <-> the PS2's own resolution
+switch_texture_filter = T # smooth textures <-> textures as on the PS2
+switch_texture_pack = Y  # texture pack on <-> off (reads the pictures again)
 
 fullscreen_at_start = no # yes: start in fullscreen
 resolution = 4           # 2-4: draw the game 2-4 times as sharp (on the GPU);
                          # 1: the PS2's own 512x448 picture
+texture_filter = smooth  # smooth: steadier, sharper distant and angled surfaces;
+                         # ps2: textures filtered as on the PS2
+texture_pack = yes       # yes: draw pictures from recomp/textures/replace
+                         # instead of the game's textures (see tools/textures.py)
+dump_textures = no       # yes: save each texture the game draws with to
+                         # recomp/textures/dump (to make a texture pack from)

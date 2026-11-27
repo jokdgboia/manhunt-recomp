@@ -296,7 +296,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   buffers), `PS2X_HIRES_SHOW=fbp` (present that buffer instead), `PS2X_GPU_ONLY=0` (the
   CPU keeps drawing frame buffers while the GPU picture is shown),
   `PS2X_GPUONLY_DEBUG=1` (pages, writers and the primitive at a GPU-only stop; `=2`
-  logs would-be stops without stopping).
+  logs would-be stops without stopping), `PS2X_TEXTURE_FILTER=0/1` (smooth textures),
+  `PS2X_TEXTURE_STATS=1` (how textured draw runs were filtered, every 2 s),
+  `PS2X_TEXTURE_DUMP=1` / `PS2X_TEXTURE_PACK=0/1` / `PS2X_TEXTURE_DIR` (texture packs).
 - **Frame composition:** `PS2X_FRAMEDUMP=seconds` lists every draw of ~3 frames from then
   on (runs of equal state on one line: target buffers, texture source, blend, tests).
 - **Frame timeline:** `PS2X_FRAMELOG=start:secs` writes `framelog.txt` (in the game
@@ -692,6 +694,30 @@ again ...`). Getting the check precise enough for Manhunt to never trip took:
 - **A 1x1 texture is a placeholder, not a read-back**: models without a texture use
   TEX0 = 0 (the frame buffer's first pixel), here as a near-black additive glow.
 
+**Smooth textures** (controls.txt `texture_filter`, T): mip levels made on a texture's
+first smooth use and 16x anisotropic filtering, for bilinear 3D draws (not sprites).
+Sample with `textureGrad` and the derivatives of the *unwrapped* coordinate: the
+`fract()` used for repeat modes makes implicit derivatives jump at every seam (a line
+of the smallest level). Keep the full-size alpha for alpha tests that drop pixels
+(AFAIL KEEP) so cut-outs don't thin out with distance. At 4x most of Manhunt's surfaces
+are magnified, so the visible gain is on distant fine patterns (fences, grates) and in
+motion; no cost. Manhunt adds new film grain every frame: compare filters on averaged
+frames of a still scene (16 window shots), not on single shots.
+
+**Texture packs** (`gs_texture_pack`, `tools/textures.py`): each decoded texture gets a
+fixed content hash of its RGBA8 pixels and size, which names the dumped PNG and the
+replacement. Stable across runs (two runs of the scene 2 route dumped the same 173
+textures). Dump a texture only once it is used in three display frames (movie frames
+are one-frame textures), on a background thread; convert the GS's alpha (0x80 = opaque)
+to PNG's 255 and back. A bilinear replacement of any size samples with the same
+normalized coordinate as the original (uv / size). Do *not* reuse the scaled-frame-buffer
+formula there: it places texel centres for pictures rendered at pixel corners and would
+shift an upscaled texture by a fraction of a texel. Point sampling uses that formula
+(the scaled copy's own texels). Decode PNGs on a loader thread and upload at most a few
+per window frame (a new place brings hundreds). A green-tinted 4x test pack showed 99.8%
+of textured 3D draw runs replaced; a plain 4x pack against the originals showed no
+offset.
+
 ## 12. Working alongside a player
 
 - Test runs and rebuilds while the user plays make the game laggy (two copies share the
@@ -776,6 +802,11 @@ again ...`). Getting the check precise enough for Manhunt to never trip took:
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-11-27 afternoon: smooth textures (mip levels + 16x anisotropic, on by default,
+  T) and texture packs (dump, replace, Y; `tools/textures.py`), section 11c. The
+  three regression routes' textures are in recomp/textures/dump; an upscaler is not
+  installed yet (ask the player first).
 
 - 2026-11-27: scene 2 performance, in three steps (section 6): batches drawn while the GS
   worker reads on (25.2 -> 28.1 frames/s), textures sampled from the decoded copies

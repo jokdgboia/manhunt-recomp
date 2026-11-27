@@ -1,6 +1,18 @@
 {
  "rows": [
   {
+   "when": "2026-11-27T16:19:12+01:00",
+   "area": "Picture",
+   "change": "Smoother textures: mipmaps and 16x anisotropic filtering on 3D surfaces (T switches; controls.txt texture_filter)",
+   "effect": "Distant fences and grates no longer break up and crawl; no speed cost"
+  },
+  {
+   "when": "2026-11-27T16:19:12+01:00",
+   "area": "Picture",
+   "change": "Texture packs: the game saves its textures (dump_textures) and draws higher-resolution replacements from recomp/textures/replace (Y switches); tools/textures.py",
+   "effect": "Pipeline checked with a 4x test pack (99.8% of 3D textures replaced, exact placement); 401 textures saved"
+  },
+  {
    "when": "2026-11-27T15:20:09+01:00",
    "area": "Speed",
    "change": "The picture worker keeps reading the game's drawing commands while a batch of triangles is drawn (one batch in flight)",
@@ -296,7 +308,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-27T14:20:11Z"
+   "value": "2026-11-27T15:19:14Z"
   }
  ]
 }
