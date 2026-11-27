@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-27T00:36:20+01:00",
+  "updated": "2026-11-27T02:22:43+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -37,8 +37,8 @@
    },
    {
     "step": "Higher internal resolution",
-    "status": "in progress",
-    "detail": "Measured: the software renderer cannot draw 4x the pixels in time, so it needs a GPU renderer that redraws each frame at a higher scale. Mapped how Manhunt builds a frame (3D into one buffer, a shadow texture, a copy plus a glow pass into the shown buffer, then the HUD); the GPU renderer has to keep those buffers scaled and reuse them as textures. Building it next, first checked at the normal size against the current picture, then scaled. A multi-day job."
+    "status": "done",
+    "detail": "The game is now also drawn on the Mac's GPU at 4x the PS2's resolution (2048x1792 instead of 512x448) and shown from there: sharp edges, readable text and lettering, at full speed. It matches the PS2 picture on all test routes, cutscenes and movies included. controls.txt 'resolution' (1-6, 1 = off); H switches to the PS2's own picture and back."
    }
   ]
  },
@@ -300,6 +300,12 @@
    "area": "Tools",
    "change": "Diagnostics: frame timeline (PS2X_FRAMELOG) and a per-draw frame listing (PS2X_FRAMEDUMP)",
    "effect": "Found the flip stall; mapped how Manhunt composes a frame for the high-resolution renderer"
+  },
+  {
+   "when": "2026-11-27T02:22:43+01:00",
+   "area": "Picture",
+   "change": "Higher internal resolution: every draw is redrawn on the GPU at 4x (controls.txt 'resolution'; H to compare)",
+   "effect": "Sharp 3D, text and HUD on a 4K screen; same picture as the PS2 otherwise; full speed in the heaviest scene 2 stretch"
   }
  ],
  "backlog": [
@@ -344,8 +350,8 @@
   },
   {
    "item": "Higher internal resolution (sharper 3D)",
-   "status": "in progress",
-   "note": "GPU renderer that redraws the frame at a scale (plan in RECOMP_LEARNINGS.md section 14)."
+   "status": "done",
+   "note": "GPU redraw at 4x by default (RECOMP_LEARNINGS.md 11c)."
   },
   {
    "item": "Black world in the new-game intro after a late movie skip",

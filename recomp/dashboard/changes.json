@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-27T02:22:43+01:00",
+   "area": "Picture",
+   "change": "Higher internal resolution: every draw is redrawn on the GPU at 4x (controls.txt 'resolution'; H to compare)",
+   "effect": "Sharp 3D, text and HUD on a 4K screen; same picture as the PS2 otherwise; full speed in the heaviest scene 2 stretch"
+  },
+  {
    "when": "2026-11-27T00:36:20+01:00",
    "area": "Speed",
    "change": "Translated 3D-unit code: flag and wait bookkeeping decided when the code is generated",
@@ -272,7 +278,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T23:36:21Z"
+   "value": "2026-11-27T01:22:44Z"
   }
  ]
 }

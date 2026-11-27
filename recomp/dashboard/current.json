@@ -7,7 +7,7 @@
    "detail": "The controller (Xbox Series, firmware 5.23) was seen but its buttons were unknown to the input library, which only knew firmware 5.01/5.05, and while it was connected the keyboard was ignored. All 5.x firmware now gets the right layout; keyboard and controller work together.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T00:36:20+01:00"
+   "updated": "2026-11-27T02:22:43+01:00"
   },
   {
    "order": 2,
@@ -16,7 +16,7 @@
    "detail": "The runtime's stand-in for the game's text formatting read the second value of a formatted line from the wrong place (the PS2 compiler gives every value 8 bytes, the stand-in assumed 4). Fixed for all such text; numbers with decimals were affected too.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T00:36:20+01:00"
+   "updated": "2026-11-27T02:22:43+01:00"
   },
   {
    "order": 3,
@@ -25,7 +25,7 @@
    "detail": "Found while setting up a scene 2 test: the game reads its save slots by position in the card's file list, and copying a card folder changed that order. Each card folder now keeps its own order file, so backups and copies list every save.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T00:36:20+01:00"
+   "updated": "2026-11-27T02:22:43+01:00"
   },
   {
    "order": 4,
@@ -34,7 +34,7 @@
    "detail": "Load Game, third slot (your end-of-scene-1 save), the \"Doorway Into Hell\" intro and a walk; replays the same in every run and is part of the regression screenshots.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T00:36:20+01:00"
+   "updated": "2026-11-27T02:22:43+01:00"
   },
   {
    "order": 5,
@@ -43,7 +43,7 @@
    "detail": "At each execution the game searches for a camera position (its log says \"TVP WORKS NOW!\") and shows 5-11 frames a second for 1-2 s. Your session log shows the 3D unit nearly idle and the CPU thread waiting 85% of the time then: the game runs out of emulated PS2 CPU time per frame, not Mac time. Suspect: the runtime's flat charge of PS2 time per loop pass. The current build profiles such moments by itself: a session with a few executions will name the code.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T00:36:20+01:00"
+   "updated": "2026-11-27T02:22:43+01:00"
   },
   {
    "order": 6,
@@ -52,16 +52,16 @@
    "detail": "Two fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code now works out its bookkeeping (flags, waits) when it is generated instead of at every instruction: 20% less work per frame in the heaviest intro cutscene, checked against the exact model on 56 million blocks. That cutscene still shows 20-23 frames a second: it needs the 3D work of a frame done within one vblank to reach 30.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T00:36:20+01:00"
+   "updated": "2026-11-27T02:22:43+01:00"
   },
   {
    "order": 7,
    "step": "Higher internal resolution",
-   "status": "in progress",
-   "detail": "Measured: the software renderer cannot draw 4x the pixels in time, so it needs a GPU renderer that redraws each frame at a higher scale. Mapped how Manhunt builds a frame (3D into one buffer, a shadow texture, a copy plus a glow pass into the shown buffer, then the HUD); the GPU renderer has to keep those buffers scaled and reuse them as textures. Building it next, first checked at the normal size against the current picture, then scaled. A multi-day job.",
+   "status": "done",
+   "detail": "The game is now also drawn on the Mac's GPU at 4x the PS2's resolution (2048x1792 instead of 512x448) and shown from there: sharp edges, readable text and lettering, at full speed. It matches the PS2 picture on all test routes, cutscenes and movies included. controls.txt 'resolution' (1-6, 1 = off); H switches to the PS2's own picture and back.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T00:36:20+01:00"
+   "updated": "2026-11-27T02:22:43+01:00"
   }
  ],
  "meta": [
@@ -77,7 +77,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-26T23:36:21Z"
+   "value": "2026-11-27T01:22:44Z"
   }
  ]
 }
