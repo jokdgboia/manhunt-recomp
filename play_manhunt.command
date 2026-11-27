@@ -8,6 +8,8 @@
 # controller works too. Manhunt.app (tools/make_app.sh) starts it without Terminal.
 # G changes the picture: soft (like a TV, the default), smooth (strongest edge
 # smoothing), sharp. PS2X_SMOOTH=0/1/2 picks the starting one.
+# The game is drawn at 4x the PS2's resolution on the GPU ("resolution" in
+# controls.txt, 1 = off); H switches to the PS2's own picture and back.
 #
 # PS2X_SKIP_MOVIES=1 skips the intro movies.
 #

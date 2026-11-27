@@ -291,6 +291,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   to return into its own start). `PS2X_PAD_TRACE=1`: pad state changes, a line every 300
   reads, and when reads stop for 3 s of game time a `[freeze]` thread report, a 3 s call
   profile and the transfer history.
+- **GPU redraw:** `PS2X_HIRES=N` (scale; 1 = off), `PS2X_HIRES_DUMP=seconds` (every scaled
+  buffer and some decoded textures as PPM), `PS2X_HIRES_TRACE=n` (draws reading frame
+  buffers), `PS2X_HIRES_SHOW=fbp` (present that buffer instead).
 - **Frame composition:** `PS2X_FRAMEDUMP=seconds` lists every draw of ~3 frames from then
   on (runs of equal state on one line: target buffers, texture source, blend, tests).
 - **Frame timeline:** `PS2X_FRAMELOG=start:secs` writes `framelog.txt` (in the game
@@ -617,6 +620,37 @@ vblank and waits for it; under ~15.5 ms the frame takes 2 vblanks (30 fps), abov
 (20 fps). Measure with `PS2X_FRAMELOG` per frame, not with average fps over a walk (the
 walk drifts with frame timing and changes the view).
 
+## 11c. Higher resolution: redraw the GS stream on the GPU (reusable)
+
+The software GS cannot draw 4x the pixels in time (~50 ms of single-core work per heavy
+frame already), so `gs_hires` keeps it as the reference and *also* records every draw
+on the GS worker (registers, vertices minus XYOFFSET, the texture) and replays the
+stream with OpenGL into scaled copies of the frame buffers (`PS2X_HIRES=N` /
+controls.txt `resolution`). What it took for Manhunt to match the PS2 picture exactly
+at 1x (check at 1x first, with window captures next to the native shots):
+
+- **Render targets as textures.** A draw whose TBP0 is a frame buffer drawn earlier
+  (same width, colour format) samples that buffer's scaled copy; everything else is
+  decoded from VRAM with the software sampler's own fetch + CLUT code. Cache decoded
+  textures by *content* (the game re-uploads the same textures every frame), with a
+  fast path keyed by registers + VRAM page write versions + CLUT content hash.
+- **raylib enables back-face culling.** The GS has none: half of every triangle strip
+  and the full-screen copy fans vanished until culling was switched off for the replay.
+- **Record state and primitive in one locked step**: the window thread takes the
+  stream at any moment; a state index pushed separately pointed into the old stream.
+- **Present the buffer shown at that point of the stream**, not the CPU-side display
+  registers: Manhunt clears the old front buffer before its flip lands on the GS.
+- **Feedback draws go primitive by primitive.** A draw reading the buffer it writes must
+  see earlier primitives of the same run (light visibility is averaged down
+  16->8->4->2->1 pixels in place): snapshot just the region each primitive samples.
+- **The alpha test with AFAIL is two passes** (pixels passing, pixels failing). That
+  doubled the 3D fill and halved the frame rate at 4x (unified memory: GPU load slows
+  the CPU threads too). Skip the second pass when the draw's lowest possible alpha
+  (texture minimum x vertex minimum) already passes: back to full speed.
+- Rules copied from the software renderer: pixel corners (+0.5 scaled pixel), texels
+  half a texel back for both filters, (Ct*Cf)>>7, fog >>8, stored alpha = A/128 so GL's
+  DST_ALPHA is the GS's Ad; lines as one-PS2-pixel quads (no wide GL lines on macOS).
+
 ## 12. Working alongside a player
 
 - Test runs and rebuilds while the user plays make the game laggy (two copies share the
@@ -702,7 +736,8 @@ walk drifts with frame timing and changes the view).
 
 ## 14. In progress / open
 
-- **Higher internal resolution: plan (2026-11-27).** The software GS draws ~6x the screen
+- **Higher internal resolution: done (2026-11-27), section 11c.** 4x by default; matches
+  the PS2 picture on all regression routes, movies included, at full speed. Original plan: The software GS draws ~6x the screen
   area per gameplay frame at ~4 ns per pixel (~50 ms of single-core work per frame,
   spread over ~5-8 band threads); 2x resolution (4x pixels) does not fit on the CPU.
   It needs a GPU renderer that redraws the frame's primitives at a scale. Manhunt's frame
