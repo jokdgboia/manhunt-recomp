@@ -1,6 +1,24 @@
 {
  "rows": [
   {
+   "when": "2026-11-27T15:20:09+01:00",
+   "area": "Speed",
+   "change": "The picture worker keeps reading the game's drawing commands while a batch of triangles is drawn (one batch in flight)",
+   "effect": "Scene 2 route: 25.2 -> 28.1 frames a second on average"
+  },
+  {
+   "when": "2026-11-27T15:20:09+01:00",
+   "area": "Speed",
+   "change": "The PS2-sized renderer reads textures from the decoded copies the GPU path keeps, instead of decoding every texel",
+   "effect": "Scene 2 route: 28.1 -> 29.0 frames a second; pixel-exact"
+  },
+  {
+   "when": "2026-11-27T15:20:09+01:00",
+   "area": "Speed",
+   "change": "While the 4x picture is shown, only the GPU draws it: the CPU skips the PS2-sized picture (back on by itself if the game reads pixels only the GPU drew)",
+   "effect": "Scene 2 locked at 30 frames a second using ~1.2 CPU cores instead of ~5.4; same picture on all test routes"
+  },
+  {
    "when": "2026-11-27T02:22:43+01:00",
    "area": "Picture",
    "change": "Higher internal resolution: every draw is redrawn on the GPU at 4x (controls.txt 'resolution'; H to compare)",
@@ -278,7 +296,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-27T01:22:44Z"
+   "value": "2026-11-27T14:20:11Z"
   }
  ]
 }
