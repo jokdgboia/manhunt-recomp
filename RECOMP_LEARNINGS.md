@@ -293,7 +293,10 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   profile and the transfer history.
 - **GPU redraw:** `PS2X_HIRES=N` (scale; 1 = off), `PS2X_HIRES_DUMP=seconds` (every scaled
   buffer and some decoded textures as PPM), `PS2X_HIRES_TRACE=n` (draws reading frame
-  buffers), `PS2X_HIRES_SHOW=fbp` (present that buffer instead).
+  buffers), `PS2X_HIRES_SHOW=fbp` (present that buffer instead), `PS2X_GPU_ONLY=0` (the
+  CPU keeps drawing frame buffers while the GPU picture is shown),
+  `PS2X_GPUONLY_DEBUG=1` (pages, writers and the primitive at a GPU-only stop; `=2`
+  logs would-be stops without stopping).
 - **Frame composition:** `PS2X_FRAMEDUMP=seconds` lists every draw of ~3 frames from then
   on (runs of equal state on one line: target buffers, texture source, blend, tests).
 - **Frame timeline:** `PS2X_FRAMELOG=start:secs` writes `framelog.txt` (in the game
@@ -330,7 +333,10 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_DI_HOLDS_IRQ=0` (deliver interrupts even while the thread has them off).
 - **GS renderer:** `PS2X_GS_BATCH=0` (no batching), `PS2X_GS_BATCHCHECK=1` (byte-exact
   batch checker), `PS2X_GSLOAD=1` (time per primitive kind; turns batching off),
-  `PS2X_GS_PIXEL=center` (old pixel-centre rules, for comparison).
+  `PS2X_GS_PIXEL=center` (old pixel-centre rules, for comparison),
+  `PS2X_GS_ASYNC_DRAW=0` (draw each batch before taking the next packets),
+  `PS2X_GS_DECODED=0` (sample textures from VRAM, not from the decoded copies),
+  `PS2X_GS_TEXCHECK=1` (sample both ways and report differences).
 - **Picture:** `PS2X_SMOOTH=0/1/2` (sharp, soft, smooth; G cycles while playing),
   `PS2X_DEINTERLACE=bob`, `PS2X_SHOT_WINDOW=1` (with `PS2X_SHOT_VSYNC`: also save the
   window as shown, after smoothing and scaling).
@@ -432,6 +438,17 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   display write from more than two vblanks earlier is still queued: 30 frames/s there.
   Found with the frame timeline (`PS2X_FRAMELOG=start:secs`, section 5): per frame,
   VU1 time vs. time the worker sat in display jobs.
+- **Let the GS worker take the next packets while a batch draws.** Queued batches were
+  drawn band-parallel, but the GS worker waited for the bands before reading on. Launch
+  the bands asynchronously (one batch in flight) and wait only where something needs
+  their pixels: a texture, CLUT or transfer reading pages the batch writes, the next
+  batch, presentation. Scene 2: 25.2 -> 28.1 frames/s.
+- **Sample textures from the decoded copies.** The GPU redraw already decodes every
+  texture to RGBA8 (cached by content); the software sampler reads those texels too
+  instead of swizzle + CLUT per texel (not with a feedback/region-clamp draw). Exact
+  (`PS2X_GS_TEXCHECK=1` found no difference), scene 2 28.1 -> 29.0 frames/s.
+- **When the GPU picture is shown, don't draw it on the CPU too** (section 11c, "GPU-only
+  drawing"): scene 2 at a locked 30 frames/s with ~1.2 cores busy instead of ~5.4.
 
 ---
 
@@ -651,6 +668,30 @@ at 1x (check at 1x first, with window captures next to the native shots):
   half a texel back for both filters, (Ct*Cf)>>7, fog >>8, stored alpha = A/128 so GL's
   DST_ALPHA is the GS's Ad; lines as one-PS2-pixel quads (no wide GL lines on macOS).
 
+**GPU-only drawing.** While the scaled picture is shown, the software GS only records:
+it skips drawing into frame buffers (the expensive part, ~4 cores in scene 2). VRAM then
+holds stale pixels where only the GPU drew, which is fine until the game *reads* them
+(a texture, a CLUT, a transfer to the EE). Track those pages (512-bit mask) and switch
+CPU drawing back on for the session at the first such read (`[gs] drawing on the CPU
+again ...`). Getting the check precise enough for Manhunt to never trip took:
+- **Pages per primitive, not per state.** Mark the pages under each primitive's bounding
+  box (frame, and depth when written). The scissor rectangle is often far taller than
+  what is drawn (a 512-wide buffer with a tall scissor reached into a texture area).
+- **Texels per primitive, not the declared texture size.** Movie frames are drawn from a
+  1024x1024 texture whose extent wraps around VRAM onto the frame buffer; use the UV/STQ
+  range (s/q is bounded by the vertices when q keeps its sign), through the wrap modes,
+  with half a texel of tolerance at the far edge (v 0.5..480.5 touches row 480, past the
+  uploaded picture, with weight 0). Only check per primitive when the state's full
+  extent touches marked pages (cheap otherwise).
+- **Keep drawing opaque fills on the CPU** (untextured sprites, no blend/alpha/dest-alpha
+  test, no frame mask, depth test off or ALWAYS): cheap, and the pages they cover
+  completely hold real pixels again. Manhunt clears all 4 MB of VRAM with one sprite.
+- **Uploads and local copies make pages real again** (clear them from the mask).
+- **A CSM1 palette is blocks CBP..CBP+3**; the generic "base not page aligned spills
+  into the next page" rule wrapped from page 511 to page 0 (the frame buffer).
+- **A 1x1 texture is a placeholder, not a read-back**: models without a texture use
+  TEX0 = 0 (the frame buffer's first pixel), here as a near-black additive glow.
+
 ## 12. Working alongside a player
 
 - Test runs and rebuilds while the user plays make the game laggy (two copies share the
@@ -735,6 +776,13 @@ at 1x (check at 1x first, with window captures next to the native shots):
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-11-27: scene 2 performance, in three steps (section 6): batches drawn while the GS
+  worker reads on (25.2 -> 28.1 frames/s), textures sampled from the decoded copies
+  (-> 29.0), and GPU-only drawing while the scaled picture is shown (locked 30, ~1.2
+  instead of ~5.4 cores; no stops on the intro, continue and scene 2 routes). Open: the
+  presenter still converts the PS2-sized frame every vsync (~1.6 ms, unused while the
+  GPU picture is shown); the window loop runs at ~200 Hz with the GPU picture.
 
 - **Higher internal resolution: done (2026-11-27), section 11c.** 4x by default; matches
   the PS2 picture on all regression routes, movies included, at full speed. Original plan: The software GS draws ~6x the screen

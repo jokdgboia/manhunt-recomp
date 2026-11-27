@@ -83,7 +83,9 @@ def run_route(name, route):
     env['PS2X_MC_ROOT'] = os.path.join(card, 'mc0')
     env.update({'PS2X_SHOTS': '1', 'PS2X_SHOT_EVERY': '999999',
                 'PS2X_SHOT_VSYNC': ','.join(str(v) for v in route['shots']),
-                'PS2X_AUTOPRESS': route['presses'], 'PS2X_PAD_TRACE': '1'})
+                'PS2X_AUTOPRESS': route['presses'], 'PS2X_PAD_TRACE': '1',
+                # The shots are the PS2-sized picture: keep the CPU drawing it.
+                'PS2X_GPU_ONLY': '0'})
     for attempt in range(3):
         subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'run_boot.py'),
                         str(route['seconds']), log], env=env, check=False,

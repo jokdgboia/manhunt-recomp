@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-27T02:22:43+01:00",
+  "updated": "2026-11-27T15:20:09+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -33,7 +33,7 @@
    {
     "step": "Frame-rate drops in busy places",
     "status": "in progress",
-    "detail": "Two fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code now works out its bookkeeping (flags, waits) when it is generated instead of at every instruction: 20% less work per frame in the heaviest intro cutscene, checked against the exact model on 56 million blocks. That cutscene still shows 20-23 frames a second: it needs the 3D work of a frame done within one vblank to reach 30."
+    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work)."
    },
    {
     "step": "Higher internal resolution",
@@ -306,6 +306,24 @@
    "area": "Picture",
    "change": "Higher internal resolution: every draw is redrawn on the GPU at 4x (controls.txt 'resolution'; H to compare)",
    "effect": "Sharp 3D, text and HUD on a 4K screen; same picture as the PS2 otherwise; full speed in the heaviest scene 2 stretch"
+  },
+  {
+   "when": "2026-11-27T15:20:09+01:00",
+   "area": "Speed",
+   "change": "The picture worker keeps reading the game's drawing commands while a batch of triangles is drawn (one batch in flight)",
+   "effect": "Scene 2 route: 25.2 -> 28.1 frames a second on average"
+  },
+  {
+   "when": "2026-11-27T15:20:09+01:00",
+   "area": "Speed",
+   "change": "The PS2-sized renderer reads textures from the decoded copies the GPU path keeps, instead of decoding every texel",
+   "effect": "Scene 2 route: 28.1 -> 29.0 frames a second; pixel-exact"
+  },
+  {
+   "when": "2026-11-27T15:20:09+01:00",
+   "area": "Speed",
+   "change": "While the 4x picture is shown, only the GPU draws it: the CPU skips the PS2-sized picture (back on by itself if the game reads pixels only the GPU drew)",
+   "effect": "Scene 2 locked at 30 frames a second using ~1.2 CPU cores instead of ~5.4; same picture on all test routes"
   }
  ],
  "backlog": [
