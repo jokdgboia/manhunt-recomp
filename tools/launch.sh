@@ -24,6 +24,20 @@ cd "$ROOT/recomp/game" || exit 1
 if [ ! -f "$ROOT/controls.txt" ] && [ -f "$ROOT/tools/controls_default.txt" ]; then
     cp "$ROOT/tools/controls_default.txt" "$ROOT/controls.txt"
 fi
+# Settings and keys added by later updates go to the end of controls.txt (with
+# their default values); lines already there are left as they are.
+if [ -f "$ROOT/controls.txt" ] && [ -f "$ROOT/tools/controls_default.txt" ]; then
+    ADDED=""
+    while IFS= read -r line; do
+        key=$(printf '%s\n' "$line" | sed -n 's/^\([a-z_0-9]*\)[[:space:]]*=.*/\1/p')
+        [ -n "$key" ] || continue
+        grep -q "^[[:space:]]*$key[[:space:]]*=" "$ROOT/controls.txt" || ADDED="$ADDED$line
+"
+    done < "$ROOT/tools/controls_default.txt"
+    if [ -n "$ADDED" ]; then
+        printf '\n# Added by an update (%s):\n%s' "$(date +%Y-%m-%d)" "$ADDED" >> "$ROOT/controls.txt"
+    fi
+fi
 export PS2X_KEYMAP="$ROOT/controls.txt"
 
 # Back up the memory card before every session, as recomp/cards/auto-<date>

@@ -49,7 +49,7 @@ switch_texture_filter = T # smooth textures <-> textures as on the PS2
 switch_texture_pack = Y  # texture pack on <-> off (reads the pictures again)
 
 fullscreen_at_start = no # yes: start in fullscreen
-resolution = 4           # 2-4: draw the game 2-4 times as sharp (on the GPU);
+resolution = 4           # 2-6: draw the game 2-6 times as sharp (on the GPU);
                          # 1: the PS2's own 512x448 picture
 texture_filter = smooth  # smooth: steadier, sharper distant and angled surfaces;
                          # ps2: textures filtered as on the PS2
