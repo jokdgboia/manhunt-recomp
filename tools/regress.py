@@ -98,6 +98,14 @@ def run_route(name, route):
     return latest, log
 
 
+def player_running():
+    """The play copy runs (matched by its executable, not by any command line
+    that mentions it: pgrep -f also matched the shell that started this tool)."""
+    play = os.path.join(ROOT, 'recomp', 'play', 'ps2EntryRunner')
+    out = subprocess.run(['ps', '-axo', 'command'], capture_output=True, text=True).stdout
+    return any(line.startswith(play) for line in out.splitlines())
+
+
 def summarise(log):
     speeds, gaps, drops, freezes, pad_stops = [], 0, 0, 0, 0
     with open(log, errors='replace') as f:
@@ -188,7 +196,7 @@ def main():
                     shutil.copy2(os.path.join(latest, f), os.path.join(reference, f))
             print(f'{name}: reference updated from the latest run')
         return
-    if subprocess.run(['pgrep', '-f', 'recomp/play/ps2EntryRunner'], stdout=subprocess.DEVNULL).returncode == 0:
+    if player_running():
         raise SystemExit('The game is being played; not running tests now.')
     for name in names:
         route = ROUTES[name]
