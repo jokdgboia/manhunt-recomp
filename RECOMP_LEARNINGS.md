@@ -747,6 +747,15 @@ shift an upscaled texture by a fraction of a texel. Point sampling uses that for
 per window frame (a new place brings hundreds). A green-tinted 4x test pack showed 99.8%
 of textured 3D draw runs replaced; a plain 4x pack against the originals showed no
 offset.
+- **Making the pack (2026-11-27):** Upscayl 2.15 (notarized app, its `upscayl-bin`
+  is Real-ESRGAN-ncnn with the same options) via `tools/textures.py upscale`: 419
+  textures in 4.5 min on an M4, 193 MB. Of its 7 models on Manhunt's photographic
+  textures, ultramix-balanced (default) and ultrasharp keep the grit sharp;
+  remacri invents cracks, digital-art flattens, upscayl-standard turns knit into
+  stripes. Fonts, menus and subtitles came out clean. Two gotchas: `upscayl-bin`
+  silently skips symbolic links in an input folder (copy the files), and cap
+  pictures at 2048 px (a 1024x1024 menu texture became 4096x4096, ~85 MB of GPU
+  memory, for a picture the 4x render never shows above 2048 wide). It keeps alpha.
 
 ## 12. Working alongside a player
 

@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-27T20:09:59+01:00",
+  "updated": "2026-11-27T21:52:22+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -47,8 +47,8 @@
    },
    {
     "step": "Texture packs (higher-resolution textures)",
-    "status": "in progress",
-    "detail": "Ready to use: the game can save every texture it draws with (controls.txt \"dump_textures = yes\"), and draws a higher-resolution picture from recomp/textures/replace instead wherever one exists, at any size (Y switches the pack and reads the folder again). tools/textures.py browses the textures, imports upscaled pictures and checks them. Tested with a 4x test pack: correct placement, every 3D texture replaced, no slowdown. 401 textures from the first two scenes are saved already. Next: pick and install an upscaler (with your approval) and make the pictures."
+    "status": "done",
+    "detail": "All 419 textures saved so far (scenes 1-2, menus, HUD) are upscaled 4x with Upscayl (installed with your OK; Apple-notarized) and drawn in the game: walls, signs, clothes, menus and subtitles are visibly sharper, nothing misplaced, no slowdown. Of its 7 models, \"ultramix-balanced\" looked best on Manhunt's gritty photo textures. The game keeps saving new textures while you play (dump_textures = yes); \"python3 tools/textures.py upscale --only-new\" adds them to the pack. Y switches the pack on and off to compare."
    }
   ]
  },
@@ -358,6 +358,12 @@
    "area": "Gameplay",
    "change": "Executions start without the 1.7 s delay: a voice line that already ended is stopped at once instead of being waited for",
    "effect": "Execution start at ~27 frames a second instead of 6-7, execution sound on time; found by replaying your save state"
+  },
+  {
+   "when": "2026-11-27T21:52:22+01:00",
+   "area": "Picture",
+   "change": "HD texture pack: the 419 saved textures upscaled 4x with Upscayl (ultramix-balanced model) and drawn in the game",
+   "effect": "Sharper walls, signs, clothes, menus and subtitles; exact placement, full speed; 193 MB"
   }
  ],
  "backlog": [
@@ -414,9 +420,9 @@
   },
   {
    "item": "Higher-resolution textures (texture pack)",
-   "status": "in progress",
+   "status": "done",
    "added": "2026-11-27",
-   "detail": "Pipeline ready (dump, replace, tools/textures.py). Waiting on: an upscaler (install needs your OK), then upscaling the saved textures and checking them in the game."
+   "detail": "Pack made with Upscayl (ultramix-balanced 4x) for scenes 1-2; new textures from play are added with tools/textures.py upscale --only-new."
   }
  ]
 }

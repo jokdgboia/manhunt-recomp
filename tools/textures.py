@@ -42,6 +42,7 @@ DUMP = os.path.join(FOLDER, 'dump')
 REPLACE = os.path.join(FOLDER, 'replace')
 TEST = os.path.join(REPLACE, '_test')
 NAME = re.compile(r'^([0-9a-fA-F]{16})')
+MAX_SIDE = 2048  # largest picture worth keeping (the game's 4x picture is 2048 wide)
 
 README = """Texture pack folder for the recompiled Manhunt
 ==============================================
@@ -213,6 +214,10 @@ def cmd_import(args):
                         continue
                 out = os.path.join(REPLACE, h + '.png')
                 im = im.convert('RGBA')
+                if max(im.size) > MAX_SIDE:
+                    # The 4x picture is 2048 pixels wide: bigger only costs memory and loading time.
+                    f2 = MAX_SIDE / max(im.size)
+                    im = im.resize((max(1, round(im.width * f2)), max(1, round(im.height * f2))), Image.LANCZOS)
                 if h in d:
                     # Some upscalers drop transparency: take it from the original then.
                     with Image.open(d[h]) as orig:
@@ -259,7 +264,9 @@ def cmd_upscale(args):
     model = args[args.index('--model') + 1] if '--model' in args else None
     if not model and models:
         names = sorted({f.rsplit('.', 1)[0] for f in os.listdir(models) if f.endswith('.param')})
-        for preferred in ('realesrgan-x4plus', 'realesrgan-x4fast', 'ultrasharp-4x'):
+        # Compared on Manhunt's textures: ultramix-balanced keeps the grit sharp without
+        # inventing cracks (remacri) or flattening (digital-art); ultrasharp is close.
+        for preferred in ('ultramix-balanced-4x', 'ultrasharp-4x', 'realesrgan-x4plus', 'realesrgan-x4fast'):
             if preferred in names:
                 model = preferred
                 break
@@ -279,7 +286,7 @@ def cmd_upscale(args):
         os.makedirs(src)
         os.makedirs(out)
         for h, p in todo.items():
-            os.symlink(p, os.path.join(src, h + '.png'))
+            shutil.copy2(p, os.path.join(src, h + '.png'))  # upscayl-bin skips symbolic links
         cmd = [binary, '-i', src, '-o', out, '-s', str(scale), '-f', 'png']
         if models:
             cmd += ['-m', models]

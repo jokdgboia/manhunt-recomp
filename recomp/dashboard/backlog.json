@@ -59,8 +59,8 @@
   {
    "order": 9,
    "item": "Higher-resolution textures (texture pack)",
-   "status": "in progress",
-   "detail": "Pipeline ready (dump, replace, tools/textures.py). Waiting on: an upscaler (install needs your OK), then upscaling the saved textures and checking them in the game.",
+   "status": "done",
+   "detail": "Pack made with Upscayl (ultramix-balanced 4x) for scenes 1-2; new textures from play are added with tools/textures.py upscale --only-new.",
    "added": "2026-11-27"
   }
  ],
@@ -77,7 +77,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-27T19:10:00Z"
+   "value": "2026-11-27T20:52:23Z"
   }
  ]
 }
