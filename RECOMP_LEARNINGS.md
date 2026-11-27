@@ -490,6 +490,19 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   later batch running someone else's microcode.
 - Gameplay starts around vsync 4500–4700 when menus are auto-pressed; the intro
   length varies between runs, so compare at fixed vsyncs.
+- **Sound streams: Sony's MultiStream V6.2** (EE side ~0x3ac000-0x3b1000, RPC sid
+  `0x12345`; IOP module 7 of `SYSTEM/ALL.IRX`). Every frame the EE calls the server and
+  gets one 9-word record per active stream (stream number = bits 4-9 of word 1, "ready"
+  = bit 31 of word 4); `0x3ae100` unpacks them into byte arrays per stream: state at
+  `0x5e5d40` (0 = not playing), ready at `0x5e5dd0`. `SOUND_GetStreamInfo` (`0x3b02a0`)
+  copies the ready byte to info+0x12. The game's voice-slot stopper `0x379250` waits
+  for that byte (vblank by vblank, up to 101) before stopping a slot's stream (12/13).
+- **The delay at every execution start was that wait** (1.7 s at 5-11 frames/s, then a
+  force-stop of all streams): the slot's voice line had already ended without ever
+  being reported ready (our disc reads finish at once, so short lines load and end
+  between two status reports; on the PS2 they are reported ready while they play).
+  Fix (game override, `PS2X_MANHUNT_STREAMWAIT=0` turns it off): for that caller only,
+  a stream that is not playing counts as ready. Executions now start at ~27 frames/s.
 
 ---
 
@@ -820,6 +833,17 @@ offset.
 
 ## 14. In progress / open
 
+- 2026-11-27 evening: **reproduce a player's report from their save state.** States
+  survive a restart (`recomp/savestates/quick.ps2state`, 42 MB). Copy it to a scratch
+  folder and run with `PS2X_SAVESTATE_DIR=<copy> PS2X_SAVESTATE_AT=load:18` plus
+  presses: skip the logo movie first (`15:X`), a load is refused while a movie plays,
+  and press right after the load (the world moves on: at +4 s the hunter had turned
+  and the attack became a punch). Tools that found the execution delay:
+  `PS2X_RPC_TRACE=12345 PS2X_RPC_TRACE_WORDS=160` (the whole status reply: 16 words
+  had suggested only two streams), `PS2X_CDTRACE=1` (every IOP disc read, timed),
+  `PS2X_WATCH=addr,...` (guest words every 0.6 s; also needed for
+  `PS2X_IOPTHREADS=1`'s IOP thread table).
+
 - 2026-11-27 afternoon: smooth textures (mip levels + 16x anisotropic, on by default,
   T) and texture packs (dump, replace, Y; `tools/textures.py`), section 11c. The
   three regression routes' textures are in recomp/textures/dump; an upscaler is not
@@ -855,10 +879,14 @@ offset.
   30. Remaining slow spots: VU1 work (~2M instruction pairs a frame in scene 2, ~7 ns
   each, DMA worker 55-65% busy) and bursts where the software GS falls behind (pixel
   work on ~5 cores: texture sampling 35%, pixel writes 24%, CLUT lookups 15%).
-  **Executions** (player report: a delay before every stealth kill; 2026-11-27: four
-  `[hitch]` profiles from the player confirmed ~7M loop passes/s, host 80% idle: loop
-  passes now cost their length, section 10; the next session's `[loopprofile]` names
-  the loop if a delay is left): the camera code
+  **Executions** (player report: a delay before every stealth kill). **Fixed
+  2026-11-27** (section 8, MultiStream): not CPU time at all but a 1.7 s wait for a
+  voice stream that had already ended. Found by loading the player's save state in a
+  test run (below) and following the hottest loop (`[loopprofile]`: a vblank-counter
+  wait, `0x226308`) up to its caller. Lesson: if cheaper loop passes only make a hot
+  loop spin *faster* (loop passes/s up 3x, frame rate unchanged), it is a wait: find
+  what it waits for. The first look (kept below) blamed the camera code:
+  the camera code
   (FUN_00328df0, prints "TVP WORKS NOW!") runs while the game shows 5-11 frames/s with
   the VU1 nearly idle and the game thread paced 85% of the time: the game uses more
   *emulated* CPU time per frame than it has, not host time. Suspect the flat 32-cycle
