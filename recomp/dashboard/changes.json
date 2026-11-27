@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-27T19:04:54+01:00",
+   "area": "Speed",
+   "change": "Loop passes in the translated game code cost their length in PS2 cycles instead of a flat 32 (short loops were overcharged several times)",
+   "effect": "Should shorten the delay at execution starts (to be tested by playing); normal play unchanged; the slow-moment profile now also names the hottest loops"
+  },
+  {
    "when": "2026-11-27T16:19:12+01:00",
    "area": "Picture",
    "change": "Smoother textures: mipmaps and 16x anisotropic filtering on 3D surfaces (T switches; controls.txt texture_filter)",
@@ -308,7 +314,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-27T15:19:14Z"
+   "value": "2026-11-27T18:04:56Z"
   }
  ]
 }

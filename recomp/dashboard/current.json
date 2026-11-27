@@ -7,7 +7,7 @@
    "detail": "The controller (Xbox Series, firmware 5.23) was seen but its buttons were unknown to the input library, which only knew firmware 5.01/5.05, and while it was connected the keyboard was ignored. All 5.x firmware now gets the right layout; keyboard and controller work together.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   },
   {
    "order": 2,
@@ -16,7 +16,7 @@
    "detail": "The runtime's stand-in for the game's text formatting read the second value of a formatted line from the wrong place (the PS2 compiler gives every value 8 bytes, the stand-in assumed 4). Fixed for all such text; numbers with decimals were affected too.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   },
   {
    "order": 3,
@@ -25,7 +25,7 @@
    "detail": "Found while setting up a scene 2 test: the game reads its save slots by position in the card's file list, and copying a card folder changed that order. Each card folder now keeps its own order file, so backups and copies list every save.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   },
   {
    "order": 4,
@@ -34,16 +34,16 @@
    "detail": "Load Game, third slot (your end-of-scene-1 save), the \"Doorway Into Hell\" intro and a walk; replays the same in every run and is part of the regression screenshots.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   },
   {
    "order": 5,
    "step": "Delay when an execution starts",
    "status": "in progress",
-   "detail": "At each execution the game searches for a camera position (its log says \"TVP WORKS NOW!\") and shows 5-11 frames a second for 1-2 s. Your session log shows the 3D unit nearly idle and the CPU thread waiting 85% of the time then: the game runs out of emulated PS2 CPU time per frame, not Mac time. Suspect: the runtime's flat charge of PS2 time per loop pass. The current build profiles such moments by itself: a session with a few executions will name the code.",
+   "detail": "Your session with seven executions confirmed the cause: at each execution start the game runs a very short piece of code about 7 million times a second for 1-2 s, and the runtime charged every pass as 32 PS2 cycles, several times what it costs on a PS2. So in PS2 time the moment took over a second (5-11 frames a second) while the Mac sat idle 80% of the time. Each loop pass now costs its real length (at most the old 32), which shortens such moments; normal play is unchanged. Next: your test of a few executions. If a delay is left, the same log now names the exact loop.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   },
   {
    "order": 6,
@@ -52,7 +52,7 @@
    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work).",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   },
   {
    "order": 7,
@@ -61,7 +61,7 @@
    "detail": "The game is now also drawn on the Mac's GPU at 4x the PS2's resolution (2048x1792 instead of 512x448) and shown from there: sharp edges, readable text and lettering, at full speed. It matches the PS2 picture on all test routes, cutscenes and movies included. controls.txt 'resolution' (1-6, 1 = off); H switches to the PS2's own picture and back.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   },
   {
    "order": 8,
@@ -70,7 +70,7 @@
    "detail": "Distant and angled surfaces now use smaller copies of each texture (mipmaps) and 16x anisotropic filtering, as PC games do: fine patterns such as chain-link fences and window grates no longer break up and crawl in the distance. See-through cut-outs keep their outline. Close surfaces look the same (at 4x they are magnified anyway). No speed cost. T switches it while playing; controls.txt \"texture_filter = ps2\" turns it off.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   },
   {
    "order": 9,
@@ -79,7 +79,7 @@
    "detail": "Ready to use: the game can save every texture it draws with (controls.txt \"dump_textures = yes\"), and draws a higher-resolution picture from recomp/textures/replace instead wherever one exists, at any size (Y switches the pack and reads the folder again). tools/textures.py browses the textures, imports upscaled pictures and checks them. Tested with a 4x test pack: correct placement, every 3D texture replaced, no slowdown. 401 textures from the first two scenes are saved already. Next: pick and install an upscaler (with your approval) and make the pictures.",
    "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
    "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-27T16:19:12+01:00"
+   "updated": "2026-11-27T19:04:54+01:00"
   }
  ],
  "meta": [
@@ -95,7 +95,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-27T15:19:14Z"
+   "value": "2026-11-27T18:04:56Z"
   }
  ]
 }

@@ -356,7 +356,10 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   disc), `PS2X_SOUND_FOLLOWS_IOP=1` (old SPU2 pacing). `[spu2:pcm]` lines give a
   movie's sound level every 2 s (peak, rms, clipped, smooth).
 - **IOP/EE:** `PS2X_RPC_TRACE=sid,…`, `PS2X_DEBUGPRINT=addr` (route the game's stripped
-  debug print to the log), `PS2X_CALLPROFILE`.
+  debug print to the log), `PS2X_CALLPROFILE=start:secs` (functions called, and with it
+  `[loopprofile]`: the loop heads passed most, sampled every 16th pass, with the cycles
+  each pass is charged), `PS2X_LOOP_CYCLES=flat` (charge every loop pass 32 cycles, as
+  before 2026-11-27).
 - Disassembly helpers: `tools/eedis.py ADDR` (annotated, from the generated C++ comments),
   `tools/irxdis.py` (IOP modules).
 
@@ -574,6 +577,20 @@ Two follow-ups that mattered:
   after minutes below real time the schedule lay far in the past, so once the game got
   fast enough it ran at 120–130% to "catch up" (fast-forward). Restart the schedule from
   now when it is more than ~6 frames behind (`EeScheduler.cpp`, VBlankStart).
+
+**Charge a loop pass by its length, not a flat 32 cycles.** The emulated clock only
+moves at checkpoints: 8 cycles per guest dispatch, 32 per backward branch in generated
+code, idle skips; straight-line code is free. A 4-10 instruction loop thus cost ~3-8x
+what it costs on the PS2. Manhunt's execution start makes ~7 million loop passes a
+second for 1-2 s: at 32 cycles that is ~80% of the EE's emulated time, so the game fell
+to 5-11 frames/s while the host sat idle ~80% of the time (`[perf] paced`): the tell
+that the *accounting*, not the host, is the limit (`guest loops=` jumps ~15x, `calls=`
+drops). Fix without retranslating: the generated code sets `ctx->pc` to the loop head
+before the checkpoint, so the scheduler reads the loop from RDRAM once (the farthest
+branch back to the head within 32 instructions, delay slot included), caches the length
+per word and charges that (2..32). Never more than before, so nothing gets slower; busy
+loops spin a little more per emulated millisecond (normal gameplay: same loop passes
+per second, same CPU).
 
 ## 11. VU1 math four lanes at once (NEON)
 
@@ -838,7 +855,10 @@ offset.
   30. Remaining slow spots: VU1 work (~2M instruction pairs a frame in scene 2, ~7 ns
   each, DMA worker 55-65% busy) and bursts where the software GS falls behind (pixel
   work on ~5 cores: texture sampling 35%, pixel writes 24%, CLUT lookups 15%).
-  **Executions** (player report: a delay before every stealth kill): the camera code
+  **Executions** (player report: a delay before every stealth kill; 2026-11-27: four
+  `[hitch]` profiles from the player confirmed ~7M loop passes/s, host 80% idle: loop
+  passes now cost their length, section 10; the next session's `[loopprofile]` names
+  the loop if a delay is left): the camera code
   (FUN_00328df0, prints "TVP WORKS NOW!") runs while the game shows 5-11 frames/s with
   the VU1 nearly idle and the game thread paced 85% of the time: the game uses more
   *emulated* CPU time per frame than it has, not host time. Suspect the flat 32-cycle

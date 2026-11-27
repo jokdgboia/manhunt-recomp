@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-27T16:19:12+01:00",
+  "updated": "2026-11-27T19:04:54+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -28,7 +28,7 @@
    {
     "step": "Delay when an execution starts",
     "status": "in progress",
-    "detail": "At each execution the game searches for a camera position (its log says \"TVP WORKS NOW!\") and shows 5-11 frames a second for 1-2 s. Your session log shows the 3D unit nearly idle and the CPU thread waiting 85% of the time then: the game runs out of emulated PS2 CPU time per frame, not Mac time. Suspect: the runtime's flat charge of PS2 time per loop pass. The current build profiles such moments by itself: a session with a few executions will name the code."
+    "detail": "Your session with seven executions confirmed the cause: at each execution start the game runs a very short piece of code about 7 million times a second for 1-2 s, and the runtime charged every pass as 32 PS2 cycles, several times what it costs on a PS2. So in PS2 time the moment took over a second (5-11 frames a second) while the Mac sat idle 80% of the time. Each loop pass now costs its real length (at most the old 32), which shortens such moments; normal play is unchanged. Next: your test of a few executions. If a delay is left, the same log now names the exact loop."
    },
    {
     "step": "Frame-rate drops in busy places",
@@ -346,6 +346,12 @@
    "area": "Picture",
    "change": "Texture packs: the game saves its textures (dump_textures) and draws higher-resolution replacements from recomp/textures/replace (Y switches); tools/textures.py",
    "effect": "Pipeline checked with a 4x test pack (99.8% of 3D textures replaced, exact placement); 401 textures saved"
+  },
+  {
+   "when": "2026-11-27T19:04:54+01:00",
+   "area": "Speed",
+   "change": "Loop passes in the translated game code cost their length in PS2 cycles instead of a flat 32 (short loops were overcharged several times)",
+   "effect": "Should shorten the delay at execution starts (to be tested by playing); normal play unchanged; the slow-moment profile now also names the hottest loops"
   }
  ],
  "backlog": [
