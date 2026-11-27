@@ -756,6 +756,10 @@ offset.
   silently skips symbolic links in an input folder (copy the files), and cap
   pictures at 2048 px (a 1024x1024 menu texture became 4096x4096, ~85 MB of GPU
   memory, for a picture the 4x render never shows above 2048 wide). It keeps alpha.
+  **Keep noise textures original:** the TV static between scenes is a 32x32 texture of
+  random pixels (`ff96343ec844c031`); the upscaler painted a leafy pattern into it.
+  Find such textures by near-zero correlation between neighbouring pixels and list
+  them in `recomp/textures/keep_original.txt` (`tools/textures.py keep`).
 
 ## 12. Working alongside a player
 

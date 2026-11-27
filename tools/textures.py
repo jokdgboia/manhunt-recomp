@@ -15,6 +15,8 @@ switches the pack on and off while playing (and reads the folder again).
     python3 tools/textures.py upscale [--scale N] [--model NAME] [--only-new]
                                                   run an installed upscaler on dump/
                                                   and import the results (see below)
+    python3 tools/textures.py keep HASH [HASH...] # always draw these originals (removes their
+                                                  pictures; upscale and import skip them)
     python3 tools/textures.py test-pack [--scale N] [--tint]
                                                   check the pipeline: plain resized
                                                   copies of every dump in replace/_test/
@@ -41,6 +43,7 @@ FOLDER = os.environ.get('PS2X_TEXTURE_DIR') or os.path.join(ROOT, 'recomp', 'tex
 DUMP = os.path.join(FOLDER, 'dump')
 REPLACE = os.path.join(FOLDER, 'replace')
 TEST = os.path.join(REPLACE, '_test')
+KEEP = os.path.join(FOLDER, 'keep_original.txt')
 NAME = re.compile(r'^([0-9a-fA-F]{16})')
 MAX_SIDE = 2048  # largest picture worth keeping (the game's 4x picture is 2048 wide)
 
@@ -74,6 +77,11 @@ installed (the Upscayl app, or Real-ESRGAN's command-line tool),
 
 does both steps for every texture that has no picture yet.
 "python3 tools/textures.py status" shows what is covered.
+
+keep_original.txt lists textures that are always drawn as the original (upscale and
+import skip them): "python3 tools/textures.py keep <name>" adds one and removes its
+picture. Use it for noise and similar effects: the TV static between scenes
+(ff96343ec844c031) is random pixels, and upscalers paint patterns into it.
 
 Notes: the pack is drawn in the sharp picture (controls.txt "resolution" 2-6, 4 by
 default), not in the PS2's own picture (H, or resolution = 1). Textures with fine
@@ -126,6 +134,18 @@ def index_rows():
     return rows
 
 
+def kept():
+    """Hashes whose original texture is always drawn (keep_original.txt)."""
+    out = set()
+    if os.path.exists(KEEP):
+        with open(KEEP) as f:
+            for line in f:
+                m = NAME.match(line.strip())
+                if m:
+                    out.add(m.group(1).lower())
+    return out
+
+
 def size_of(path):
     from PIL import Image
     with Image.open(path) as im:
@@ -154,6 +174,9 @@ def cmd_status(_args):
     if d:
         covered = len(real & set(d))
         print(f'covered: {covered} of {len(d)} dumped textures ({100 * covered / len(d):.0f}%)')
+    k = kept()
+    if k:
+        print(f'{len(k)} kept as the original (keep_original.txt)')
     unknown = real - set(d)
     if unknown and d:
         print(f'{len(unknown)} pictures in replace/ match no dumped texture (from places not dumped yet, or renamed?)')
@@ -193,12 +216,16 @@ def cmd_import(args):
     d = dumped()
     os.makedirs(REPLACE, exist_ok=True)
     took = skipped = fixed = 0
+    keep = kept()
     for base, _, files in os.walk(src):
         for f in sorted(files):
             m = NAME.match(f)
             if not m or not f.lower().endswith(('.png', '.webp', '.tif', '.tiff', '.jpg', '.jpeg')):
                 continue
             h = m.group(1).lower()
+            if h in keep:
+                skipped += 1
+                continue
             path = os.path.join(base, f)
             with Image.open(path) as im:
                 w, hh = im.size
@@ -274,10 +301,10 @@ def cmd_upscale(args):
     d = dumped()
     if not d:
         raise SystemExit('dump/ is empty: play with "dump_textures = yes" first')
-    todo = dict(d)
+    todo = {h: p for h, p in d.items() if h not in kept()}
     if '--only-new' in args:
         have = replaced()
-        todo = {h: p for h, p in d.items() if h not in have}
+        todo = {h: p for h, p in todo.items() if h not in have}
     if not todo:
         print('every dumped texture has a picture already')
         return
@@ -297,6 +324,34 @@ def cmd_upscale(args):
         if result.returncode != 0:
             raise SystemExit(f'the upscaler stopped with code {result.returncode}; nothing was imported')
         cmd_import([out])
+
+
+def cmd_keep(args):
+    if not args:
+        raise SystemExit('usage: textures.py keep HASH [HASH...]  (the first characters of the name are enough)')
+    d, r, k = dumped(), replaced(), kept()
+    lines = open(KEEP).read().splitlines() if os.path.exists(KEEP) else [
+        '# Textures drawn as the original even when replace/ has a picture for them',
+        '# (one name per line; tools/textures.py upscale and import skip them).']
+    for prefix in args:
+        prefix = prefix.lower()
+        matches = [h for h in d if h.startswith(prefix)] or ([prefix] if NAME.match(prefix) else [])
+        if len(matches) != 1:
+            print(f'{prefix}: {"no" if not matches else "several"} dumped textures match; give more characters')
+            continue
+        h = matches[0]
+        if h not in k:
+            lines.append(h)
+            k.add(h)
+        if h in r:
+            os.remove(r[h])
+            print(f'{h}: picture removed; the original is drawn')
+        else:
+            print(f'{h}: kept as the original')
+    os.makedirs(FOLDER, exist_ok=True)
+    with open(KEEP, 'w') as f:
+        f.write('\n'.join(lines) + '\n')
+    print('In the game, press Y twice (off, on) to read the folder again, or restart it.')
 
 
 def cmd_test_pack(args):
@@ -344,7 +399,7 @@ def cmd_readme(_args):
 
 COMMANDS = {
     'status': cmd_status, 'sheet': cmd_sheet, 'import': cmd_import, 'upscale': cmd_upscale, 'test-pack': cmd_test_pack,
-    'remove-test-pack': cmd_remove_test_pack, 'readme': cmd_readme,
+    'remove-test-pack': cmd_remove_test_pack, 'readme': cmd_readme, 'keep': cmd_keep,
 }
 
 if __name__ == '__main__':
