@@ -80,8 +80,8 @@
   {
    "order": 12,
    "item": "20 frames a second in very busy spots",
-   "status": "in progress",
-   "detail": "Fixed for the heaviest intro cutscene (now 30); the same cause most likely behind the scene 2 spots. To be confirmed in your next play session.",
+   "status": "done",
+   "detail": "Fixed for the heaviest intro cutscene (now 30) and the busy spots of scene 2: confirmed in your evening session (\"much better\").",
    "added": "2026-11-28"
   }
  ],
@@ -98,7 +98,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-28T12:03:32Z"
+   "value": "2026-11-28T20:54:08Z"
   }
  ]
 }

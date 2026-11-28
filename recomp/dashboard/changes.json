@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-28T21:54:06+01:00",
+   "area": "Controls",
+   "change": "Vibration fixed: macOS refuses the advanced haptic player, so each motor now uses a plain one, restarted when the strength changes; failures are logged and retried",
+   "effect": "A test pattern plays on your Xbox controller from the game with no errors (your first session had logged 'vibration not available')"
+  },
+  {
    "when": "2026-11-28T13:03:31+01:00",
    "area": "Controls",
    "change": "Controller vibration: the game's two motors play on the controller's left and right grips; the mouse pointer hides over the game picture",
@@ -344,7 +350,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-28T12:03:32Z"
+   "value": "2026-11-28T20:54:08Z"
   }
  ]
 }

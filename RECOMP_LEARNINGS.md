@@ -292,6 +292,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   reads, and when reads stop for 3 s of game time a `[freeze]` thread report, a 3 s call
   profile and the transfer history; also the motor alignment (`[pad] act align`) and
   each change of the vibration motors (`[pad] motors small=.. large=..`).
+  `PS2X_RUMBLE_TEST=1`: 0.6 s of each vibration motor once the controller is ready.
 - **GPU redraw:** `PS2X_HIRES=N` (scale; 1 = off), `PS2X_HIRES_DUMP=seconds` (every scaled
   buffer and some decoded textures as PPM), `PS2X_HIRES_TRACE=n` (draws reading frame
   buffers), `PS2X_HIRES_SHOW=fbp` (present that buffer instead), `PS2X_GPU_ONLY=0` (the
@@ -868,15 +869,29 @@ offset.
   ff ff ff ff`: byte 0 small motor, byte 1 large) and then sends the buffer with
   `scePadSetActDirect`. Small motor = on/off, large = 0-255. Keep the alignment per
   port and decode the buffer with it; don't assume byte order. Played on the Mac with
-  GameController + Core Haptics (`ps2_rumble_mac.mm`): one continuous haptic event of
-  infinite duration per handle (`GCHapticsLocalityLeftHandle` / `RightHandle`, else
-  `Default`) and an advanced pattern player whose intensity is changed with a dynamic
-  parameter; large motor on the left, small at 0.6 on the right. The game thread only
-  stores the levels; the window thread applies them (and stops them after 0.5 s without
-  an update, in the background and at exit, or a stalled frame buzzes forever). A plain
-  `.mm` in a C++ target: `LANGUAGE CXX` + `-x objective-c++ -fobjc-arc` (CMake's
-  `enable_language(OBJCXX)` failed in this project). Still to confirm with a controller:
-  that GLFW's input keeps working next to GameController.
+  GameController + Core Haptics (`ps2_rumble_mac.mm`): one haptic engine per handle
+  (`GCHapticsLocalityLeftHandle` / `RightHandle`, else `Default`), each playing a
+  **plain** pattern player (`createPlayerWithPattern`) with one continuous event of
+  `GCHapticDurationInfinite` at the motor's level, started again when the level changes
+  (16 steps); large motor on the left, small at ~0.6 on the right. **Not the advanced
+  player:** on macOS 27 with an Xbox Wireless Controller the engines start but
+  `createAdvancedPlayerWithPattern` fails with "Couldn't communicate with a helper
+  application" (NSCocoaErrorDomain 4097); plain players, transient events and
+  `playPatternFromData` all work. (SDL's MFi rumble uses the advanced player.) The
+  game thread only stores the levels; the window thread applies them (and stops them
+  after 0.5 s without an update, in the background and at exit, or a stalled frame
+  buzzes forever). Log the error of every failing step and retry: the first version
+  printed only "vibration not available". A plain `.mm` in a C++ target:
+  `LANGUAGE CXX` + `-x objective-c++ -fobjc-arc` (CMake's `enable_language(OBJCXX)`
+  failed in this project). The player's controller kept working next to GameController.
+- **Debugging controller haptics without the game:** a 60-line Objective-C++ program
+  (`clang++ -x objective-c++ -fobjc-arc … -framework GameController -framework
+  CoreHaptics -framework Foundation`) that spins the main run loop until
+  `GCController.controllers` has the pad, then tries each locality and each kind of
+  player and prints every error, found the cause in two runs (the controller must be
+  on). In the game: `PS2X_RUMBLE_TEST=1` plays 0.6 s of each motor once the controller
+  is ready; the log shows `[rumble] … vibration on`, `vibrating (first time this
+  session)`, `the game asks for vibration` and any failure with its error.
 - **Mouse pointer:** raylib's `HideCursor()` hides it only while over the window, which is
   what a player wants in a window too (`hide_mouse = yes`, default).
 
@@ -894,14 +909,16 @@ offset.
 ## 14. In progress / open
 
 - 2026-11-28: controller vibration and a hidden mouse pointer over the game (section
-  12, "Vibration"; `vibration = no` / `hide_mouse = no` in controls.txt). Not felt yet:
-  no controller was connected to the test runs, so the player confirms it.
+  12, "Vibration"; `vibration = no` / `hide_mouse = no` in controls.txt). The player's
+  evening session: performance "much better" (busy spots fixed), but no vibration: the
+  advanced haptic player fails on macOS; now plain players (PS2Recomp c54f698), tested
+  on the player's controller with `PS2X_RUMBLE_TEST=1`; the player confirms the feel.
 
 - 2026-11-28: player's scene 2 session. Window stalls in lit streets fixed (section
   11c). The stretches at 20 frames/s in busy spots (the game waiting in RenderWare's
-  flush `0x4329a8` for its 3D data) should be gone with big VIF1 transfers finished at
-  PS2 time (section 6); the player confirms in play. Card with the end-of-scene-2
-  save: `recomp/cards/player-scene3`.
+  flush `0x4329a8` for its 3D data) are fixed by big VIF1 transfers finished at PS2
+  time (section 6): the player's next session was "much better". Card with the
+  end-of-scene-2 save: `recomp/cards/player-scene3`.
 
 - 2026-11-27 evening: **reproduce a player's report from their save state.** States
   survive a restart (`recomp/savestates/quick.ps2state`, 42 MB). Copy it to a scratch

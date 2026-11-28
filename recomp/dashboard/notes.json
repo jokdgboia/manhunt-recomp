@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
-  "updated": "2026-11-28T13:03:31+01:00",
+  "updated": "2026-11-28T21:54:06+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -32,8 +32,8 @@
    },
    {
     "step": "Frame-rate drops in busy places",
-    "status": "in progress",
-    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work). Your scene 2 session (28 Nov): the \"very bad\" drops were the window, not the game: in streets with many lights the sharp-picture redraw copied part of the picture before every piece of each light glow, and on a Mac each copy makes the graphics card stop and catch up, so the screen showed only 2-10 new frames every 2 s while the game ran at 30. Copies are now shared where possible: the same street shows every frame, same picture (checked from your save state there). The 20 frames a second in the heaviest moments (the intro cutscene, busy spots of scene 2) came from waiting for the 3D unit at the Mac's pace: its biggest jobs take 10.6 ms on a PS2 but ~23 ms here. The game is now told such a job is done at PS2 time while it finishes in the background (frames stay complete and in order): the intro holds 30 frames a second throughout."
+    "status": "done",
+    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work). Your scene 2 session (28 Nov): the \"very bad\" drops were the window, not the game: in streets with many lights the sharp-picture redraw copied part of the picture before every piece of each light glow, and on a Mac each copy makes the graphics card stop and catch up, so the screen showed only 2-10 new frames every 2 s while the game ran at 30. Copies are now shared where possible: the same street shows every frame, same picture (checked from your save state there). The 20 frames a second in the heaviest moments (the intro cutscene, busy spots of scene 2) came from waiting for the 3D unit at the Mac's pace: its biggest jobs take 10.6 ms on a PS2 but ~23 ms here. The game is now told such a job is done at PS2 time while it finishes in the background (frames stay complete and in order): the intro holds 30 frames a second throughout. Your evening session (28 Nov): \"much better\"."
    },
    {
     "step": "Higher internal resolution",
@@ -53,7 +53,7 @@
    {
     "step": "Controller vibration",
     "status": "done",
-    "detail": "The game's two vibration motors now play on your controller: the big motor on the left grip, the small one on the right (a controller without separate grips gets the stronger of the two). They stop when the game window is in the background, when the game stalls, and at exit. The game sets the motors up as it should and only vibrates on some events: the quick execution in the test sent no vibration, while your scene 2 save shows the big motor was last used at 72% strength. Not felt yet, because no controller was connected to the test runs. 'vibration = no' in controls.txt turns it off."
+    "detail": "The game's two vibration motors play on your controller: the big motor on the left grip, the small one on the right. Your first session with it had no vibration: the log said \"vibration not available\". A small test program run on your controller found why. macOS starts the controller's vibration engines, but refuses the advanced kind of player I had used (\"couldn't communicate with a helper application\"), while plain players work. Each motor now uses a plain player, restarted when the strength changes. A test pattern played on your controller from the game with no errors. Any failure is now logged with its reason and retried, and the log notes when the game first asks for vibration. The game only vibrates on some events (the quick execution in the test sent none). 'vibration = no' in controls.txt turns it off."
    },
    {
     "step": "Mouse pointer hidden over the game",
@@ -392,6 +392,12 @@
    "area": "Controls",
    "change": "Controller vibration: the game's two motors play on the controller's left and right grips; the mouse pointer hides over the game picture",
    "effect": "Vibration to be confirmed with your controller; vibration = no / hide_mouse = no in controls.txt turn them off"
+  },
+  {
+   "when": "2026-11-28T21:54:06+01:00",
+   "area": "Controls",
+   "change": "Vibration fixed: macOS refuses the advanced haptic player, so each motor now uses a plain one, restarted when the strength changes; failures are logged and retried",
+   "effect": "A test pattern plays on your Xbox controller from the game with no errors (your first session had logged 'vibration not available')"
   }
  ],
  "backlog": [
@@ -457,7 +463,7 @@
    "status": "done",
    "added": "2026-11-28",
    "detail": "The game's two motors play on your controller (big motor left grip, small motor right). Not every event vibrates: the quick execution in the test sent none.",
-   "note": "Built 2026-11-28; to be felt in your next session. 'vibration = no' in controls.txt turns it off."
+   "note": "First version didn't vibrate on macOS (the advanced haptic player is refused); fixed 28 Nov evening with plain players, tested on your controller. To be felt in play."
   },
   {
    "item": "Hide the mouse pointer over the game window",
@@ -468,9 +474,9 @@
   },
   {
    "item": "20 frames a second in very busy spots",
-   "status": "in progress",
+   "status": "done",
    "added": "2026-11-28",
-   "detail": "Fixed for the heaviest intro cutscene (now 30); the same cause most likely behind the scene 2 spots. To be confirmed in your next play session."
+   "detail": "Fixed for the heaviest intro cutscene (now 30) and the busy spots of scene 2: confirmed in your evening session (\"much better\")."
   }
  ]
 }
