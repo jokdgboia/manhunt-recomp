@@ -80,8 +80,8 @@
   {
    "order": 12,
    "item": "20 frames a second in very busy spots",
-   "status": "to do",
-   "detail": "A few seconds at 20 fps in heavy spots of scene 2: the game waits for its 3D data each frame (same limit as the heaviest intro cutscene). A save state at such a spot lets me measure it.",
+   "status": "in progress",
+   "detail": "Fixed for the heaviest intro cutscene (now 30); the same cause most likely behind the scene 2 spots. To be confirmed in your next play session.",
    "added": "2026-11-28"
   }
  ],
@@ -98,7 +98,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-28T10:10:05Z"
+   "value": "2026-11-28T11:30:35Z"
   }
  ]
 }

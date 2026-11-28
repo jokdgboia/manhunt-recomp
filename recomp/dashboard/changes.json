@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-28T12:30:34+01:00",
+   "area": "Speed",
+   "change": "Big 3D transfers are reported finished at PS2 time while the Mac finishes them in the background",
+   "effect": "Heaviest intro cutscene 30 frames a second instead of 20; same pictures; should also lift the 20 fps busy spots in scene 2"
+  },
+  {
    "when": "2026-11-28T11:10:03+01:00",
    "area": "Speed",
    "change": "Light glows in the sharp picture share their picture copies instead of one copy per piece (each copy made the Mac GPU stop)",
@@ -332,7 +338,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-28T10:10:05Z"
+   "value": "2026-11-28T11:30:35Z"
   }
  ]
 }

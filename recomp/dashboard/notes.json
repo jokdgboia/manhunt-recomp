@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-28T11:10:03+01:00",
+  "updated": "2026-11-28T12:30:34+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -33,7 +33,7 @@
    {
     "step": "Frame-rate drops in busy places",
     "status": "in progress",
-    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work). Your scene 2 session (28 Nov): the \"very bad\" drops were the window, not the game: in streets with many lights the sharp-picture redraw copied part of the picture before every piece of each light glow, and on a Mac each copy makes the graphics card stop and catch up, so the screen showed only 2-10 new frames every 2 s while the game ran at 30. Copies are now shared where possible: the same street shows every frame, same picture (checked from your save state there). Still open: a few stretches where the game itself drops to 20 frames a second in very busy spots (the 3D unit has too much to do; a save state at such a spot would help)."
+    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work). Your scene 2 session (28 Nov): the \"very bad\" drops were the window, not the game: in streets with many lights the sharp-picture redraw copied part of the picture before every piece of each light glow, and on a Mac each copy makes the graphics card stop and catch up, so the screen showed only 2-10 new frames every 2 s while the game ran at 30. Copies are now shared where possible: the same street shows every frame, same picture (checked from your save state there). The 20 frames a second in the heaviest moments (the intro cutscene, busy spots of scene 2) came from waiting for the 3D unit at the Mac's pace: its biggest jobs take 10.6 ms on a PS2 but ~23 ms here. The game is now told such a job is done at PS2 time while it finishes in the background (frames stay complete and in order): the intro holds 30 frames a second throughout."
    },
    {
     "step": "Higher internal resolution",
@@ -370,6 +370,12 @@
    "area": "Speed",
    "change": "Light glows in the sharp picture share their picture copies instead of one copy per piece (each copy made the Mac GPU stop)",
    "effect": "Lit scene 2 street: 60 of 60 frames shown instead of 2-10 per 2 s; identical picture; found with your save state"
+  },
+  {
+   "when": "2026-11-28T12:30:34+01:00",
+   "area": "Speed",
+   "change": "Big 3D transfers are reported finished at PS2 time while the Mac finishes them in the background",
+   "effect": "Heaviest intro cutscene 30 frames a second instead of 20; same pictures; should also lift the 20 fps busy spots in scene 2"
   }
  ],
  "backlog": [
@@ -444,9 +450,9 @@
   },
   {
    "item": "20 frames a second in very busy spots",
-   "status": "to do",
+   "status": "in progress",
    "added": "2026-11-28",
-   "detail": "A few seconds at 20 fps in heavy spots of scene 2: the game waits for its 3D data each frame (same limit as the heaviest intro cutscene). A save state at such a spot lets me measure it."
+   "detail": "Fixed for the heaviest intro cutscene (now 30); the same cause most likely behind the scene 2 spots. To be confirmed in your next play session."
   }
  ]
 }

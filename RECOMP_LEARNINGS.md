@@ -452,6 +452,19 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   texture to RGBA8 (cached by content); the software sampler reads those texels too
   instead of swizzle + CLUT per texel (not with a feedback/region-clamp draw). Exact
   (`PS2X_GS_TEXCHECK=1` found no difference), scene 2 28.1 -> 29.0 frames/s.
+- **Report big VIF1 transfers finished at PS2 time, not host time.** Manhunt's heaviest
+  intro cutscene kicks a 3.5 MB VIF1 transfer right after a vblank and waits for it
+  before kicking the next frame at a later vblank: done within ~15.5 ms means 2 vblanks
+  per frame. Its VU1 work is 3.1 M cycles (10.6 ms on a PS2, `PS2X_FRAMELOG` now logs
+  VU1 cycles per job) but ~23 ms on the host: 20 frames/s, while the host had time to
+  spare over the frame (23 of 33 ms). Transfers >= 256 KB are now reported finished
+  (DMAC interrupt, D_STAT, CHCR) once their PS2 time has passed (VU1 cycles per byte
+  learned from the previous ones), and the worker finishes them behind the game; later
+  transfers and the display flip queue in order, only the running transfer may complete
+  early (at most one behind), and EE access to VU1 memory or VIF1 registers still waits
+  for the worker. Cutscene at 30 frames/s, same pictures. `PS2X_VIF1_PS2TIME=0` waits
+  for the host. Lesson: measure the PS2 time of the work before optimizing it (here the
+  PS2 was 2.2x faster than the translation; 20 frames/s was not the original's speed).
 - **When the GPU picture is shown, don't draw it on the CPU too** (section 11c, "GPU-only
   drawing"): scene 2 at a locked 30 frames/s with ~1.2 cores busy instead of ~5.4.
 
