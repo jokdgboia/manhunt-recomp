@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
-  "updated": "2026-11-28T21:54:06+01:00",
+  "updated": "2026-11-28T21:56:21+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -53,7 +53,7 @@
    {
     "step": "Controller vibration",
     "status": "done",
-    "detail": "The game's two vibration motors play on your controller: the big motor on the left grip, the small one on the right. Your first session with it had no vibration: the log said \"vibration not available\". A small test program run on your controller found why. macOS starts the controller's vibration engines, but refuses the advanced kind of player I had used (\"couldn't communicate with a helper application\"), while plain players work. Each motor now uses a plain player, restarted when the strength changes. A test pattern played on your controller from the game with no errors. Any failure is now logged with its reason and retried, and the log notes when the game first asks for vibration. The game only vibrates on some events (the quick execution in the test sent none). 'vibration = no' in controls.txt turns it off."
+    "detail": "The game's two vibration motors play on your controller: the big motor on the left grip, the small one on the right. Your first session with it had no vibration: the log said \"vibration not available\". A small test program run on your controller found why. macOS starts the controller's vibration engines, but refuses the advanced kind of player I had used (\"couldn't communicate with a helper application\"), while plain players work. Each motor now uses a plain player, restarted when the strength changes. A test pattern played on your controller from the game with no errors. Any failure is now logged with its reason and retried, and the log notes when the game first asks for vibration. The game only vibrates on some events (the quick execution in the test sent none). 'vibration = no' in controls.txt turns it off. Confirmed by you in play: vibration works."
    },
    {
     "step": "Mouse pointer hidden over the game",
@@ -397,7 +397,7 @@
    "when": "2026-11-28T21:54:06+01:00",
    "area": "Controls",
    "change": "Vibration fixed: macOS refuses the advanced haptic player, so each motor now uses a plain one, restarted when the strength changes; failures are logged and retried",
-   "effect": "A test pattern plays on your Xbox controller from the game with no errors (your first session had logged 'vibration not available')"
+   "effect": "A test pattern plays on your Xbox controller from the game with no errors (your first session had logged 'vibration not available'); confirmed in play: vibration works"
   }
  ],
  "backlog": [
@@ -463,7 +463,7 @@
    "status": "done",
    "added": "2026-11-28",
    "detail": "The game's two motors play on your controller (big motor left grip, small motor right). Not every event vibrates: the quick execution in the test sent none.",
-   "note": "First version didn't vibrate on macOS (the advanced haptic player is refused); fixed 28 Nov evening with plain players, tested on your controller. To be felt in play."
+   "note": "Fixed 28 Nov evening with plain haptic players (macOS refuses the advanced one); confirmed by you in play."
   },
   {
    "item": "Hide the mouse pointer over the game window",

@@ -912,7 +912,7 @@ offset.
   12, "Vibration"; `vibration = no` / `hide_mouse = no` in controls.txt). The player's
   evening session: performance "much better" (busy spots fixed), but no vibration: the
   advanced haptic player fails on macOS; now plain players (PS2Recomp c54f698), tested
-  on the player's controller with `PS2X_RUMBLE_TEST=1`; the player confirms the feel.
+  on the player's controller with `PS2X_RUMBLE_TEST=1`; the player confirmed it works.
 
 - 2026-11-28: player's scene 2 session. Window stalls in lit streets fixed (section
   11c). The stretches at 20 frames/s in busy spots (the game waiting in RenderWare's
