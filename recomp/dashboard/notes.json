@@ -3,7 +3,7 @@
  "current": {
   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-27T21:52:22+01:00",
+  "updated": "2026-11-28T11:10:03+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -33,7 +33,7 @@
    {
     "step": "Frame-rate drops in busy places",
     "status": "in progress",
-    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work)."
+    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work). Your scene 2 session (28 Nov): the \"very bad\" drops were the window, not the game: in streets with many lights the sharp-picture redraw copied part of the picture before every piece of each light glow, and on a Mac each copy makes the graphics card stop and catch up, so the screen showed only 2-10 new frames every 2 s while the game ran at 30. Copies are now shared where possible: the same street shows every frame, same picture (checked from your save state there). Still open: a few stretches where the game itself drops to 20 frames a second in very busy spots (the 3D unit has too much to do; a save state at such a spot would help)."
    },
    {
     "step": "Higher internal resolution",
@@ -364,6 +364,12 @@
    "area": "Picture",
    "change": "HD texture pack: the 419 saved textures upscaled 4x with Upscayl (ultramix-balanced model) and drawn in the game",
    "effect": "Sharper walls, signs, clothes, menus and subtitles; exact placement, full speed; 193 MB"
+  },
+  {
+   "when": "2026-11-28T11:10:03+01:00",
+   "area": "Speed",
+   "change": "Light glows in the sharp picture share their picture copies instead of one copy per piece (each copy made the Mac GPU stop)",
+   "effect": "Lit scene 2 street: 60 of 60 frames shown instead of 2-10 per 2 s; identical picture; found with your save state"
   }
  ],
  "backlog": [
@@ -423,6 +429,24 @@
    "status": "done",
    "added": "2026-11-27",
    "detail": "Pack made with Upscayl (ultramix-balanced 4x) for scenes 1-2; new textures from play are added with tools/textures.py upscale --only-new."
+  },
+  {
+   "item": "Controller vibration (rumble)",
+   "status": "to do",
+   "added": "2026-11-28",
+   "detail": "The game asks the controller to rumble (executions, hits); pass that on to your Xbox controller. After the current fixes."
+  },
+  {
+   "item": "Hide the mouse pointer over the game window",
+   "status": "to do",
+   "added": "2026-11-28",
+   "detail": "While playing, hide the pointer when it rests over the game window (show it again when it moves away)."
+  },
+  {
+   "item": "20 frames a second in very busy spots",
+   "status": "to do",
+   "added": "2026-11-28",
+   "detail": "A few seconds at 20 fps in heavy spots of scene 2: the game waits for its 3D data each frame (same limit as the heaviest intro cutscene). A save state at such a spot lets me measure it."
   }
  ]
 }

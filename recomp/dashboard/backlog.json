@@ -62,6 +62,27 @@
    "status": "done",
    "detail": "Pack made with Upscayl (ultramix-balanced 4x) for scenes 1-2; new textures from play are added with tools/textures.py upscale --only-new.",
    "added": "2026-11-27"
+  },
+  {
+   "order": 10,
+   "item": "Controller vibration (rumble)",
+   "status": "to do",
+   "detail": "The game asks the controller to rumble (executions, hits); pass that on to your Xbox controller. After the current fixes.",
+   "added": "2026-11-28"
+  },
+  {
+   "order": 11,
+   "item": "Hide the mouse pointer over the game window",
+   "status": "to do",
+   "detail": "While playing, hide the pointer when it rests over the game window (show it again when it moves away).",
+   "added": "2026-11-28"
+  },
+  {
+   "order": 12,
+   "item": "20 frames a second in very busy spots",
+   "status": "to do",
+   "detail": "A few seconds at 20 fps in heavy spots of scene 2: the game waits for its 3D data each frame (same limit as the heaviest intro cutscene). A save state at such a spot lets me measure it.",
+   "added": "2026-11-28"
   }
  ],
  "meta": [
@@ -77,7 +98,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-27T20:52:23Z"
+   "value": "2026-11-28T10:10:05Z"
   }
  ]
 }

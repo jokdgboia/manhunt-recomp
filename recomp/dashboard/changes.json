@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-28T11:10:03+01:00",
+   "area": "Speed",
+   "change": "Light glows in the sharp picture share their picture copies instead of one copy per piece (each copy made the Mac GPU stop)",
+   "effect": "Lit scene 2 street: 60 of 60 frames shown instead of 2-10 per 2 s; identical picture; found with your save state"
+  },
+  {
    "when": "2026-11-27T21:52:22+01:00",
    "area": "Picture",
    "change": "HD texture pack: the 419 saved textures upscaled 4x with Upscayl (ultramix-balanced model) and drawn in the game",
@@ -326,7 +332,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-27T20:52:23Z"
+   "value": "2026-11-28T10:10:05Z"
   }
  ]
 }

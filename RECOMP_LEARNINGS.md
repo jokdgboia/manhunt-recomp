@@ -724,6 +724,15 @@ again ...`). Getting the check precise enough for Manhunt to never trip took:
 - **A 1x1 texture is a placeholder, not a read-back**: models without a texture use
   TEX0 = 0 (the frame buffer's first pixel), here as a near-black additive glow.
 
+**Self-reading draws: share the region copies.** On macOS (GL on Metal) every
+`glBlitFramebuffer` ends the render pass and submits the command buffer, waiting for it.
+Copying the sampled region before each primitive of a draw that reads its own target
+(the light glows) cost ~7700 submissions a second in a lit scene 2 street: the window
+thread fell to ~15 updates/s (2-10 frames shown per 2 s) while the game ran at 30.
+Group the primitives: one copy of the union of the regions they sample, until a
+primitive samples where the group has drawn. Same picture, 60 of 60 frames shown.
+Found from the player's save state in that street (`PS2X_HIRES_STATS=1` counts).
+
 **Smooth textures** (controls.txt `texture_filter`, T): mip levels made on a texture's
 first smooth use and 16x anisotropic filtering, for bilinear 3D draws (not sprites).
 Sample with `textureGrad` and the derivatives of the *unwrapped* coordinate: the
@@ -845,6 +854,13 @@ offset.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-11-28: player's scene 2 session. Window stalls in lit streets fixed (section
+  11c). Open: a few stretches at 20 frames/s in busy spots, with the game waiting in
+  RenderWare's flush (`0x4329a8`) for its 3D data (the heavy-cutscene limit: a frame's
+  VU1 work over ~1 vblank); needs a save state at such a spot. Card with the end-of-
+  scene-2 save: `recomp/cards/player-scene3`. Backlog: controller vibration, hiding
+  the mouse pointer over the game window.
 
 - 2026-11-27 evening: **reproduce a player's report from their save state.** States
   survive a restart (`recomp/savestates/quick.ps2state`, 42 MB). Copy it to a scratch
