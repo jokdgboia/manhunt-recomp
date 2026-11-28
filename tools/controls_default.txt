@@ -49,6 +49,8 @@ switch_texture_filter = T # smooth textures <-> textures as on the PS2
 switch_texture_pack = Y  # texture pack on <-> off (reads the pictures again)
 
 fullscreen_at_start = no # yes: start in fullscreen
+hide_mouse = yes         # yes: no mouse pointer over the game picture
+vibration = yes          # yes: the controller vibrates when the game asks for it
 resolution = 4           # 2-6: draw the game 2-6 times as sharp (on the GPU);
                          # 1: the PS2's own 512x448 picture
 texture_filter = smooth  # smooth: steadier, sharper distant and angled surfaces;

@@ -5,81 +5,99 @@
    "step": "Xbox controller not recognised",
    "status": "done",
    "detail": "The controller (Xbox Series, firmware 5.23) was seen but its buttons were unknown to the input library, which only knew firmware 5.01/5.05, and while it was connected the keyboard was ignored. All 5.x firmware now gets the right layout; keyboard and controller work together.",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   },
   {
    "order": 2,
    "step": "\"Style Points [(null)]\" on the scene-complete screen",
    "status": "done",
    "detail": "The runtime's stand-in for the game's text formatting read the second value of a formatted line from the wrong place (the PS2 compiler gives every value 8 bytes, the stand-in assumed 4). Fixed for all such text; numbers with decimals were affected too.",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   },
   {
    "order": 3,
    "step": "Saves shown as EMPTY after copying a memory card",
    "status": "done",
    "detail": "Found while setting up a scene 2 test: the game reads its save slots by position in the card's file list, and copying a card folder changed that order. Each card folder now keeps its own order file, so backups and copies list every save.",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   },
   {
    "order": 4,
    "step": "Scene 2 test route",
    "status": "done",
    "detail": "Load Game, third slot (your end-of-scene-1 save), the \"Doorway Into Hell\" intro and a walk; replays the same in every run and is part of the regression screenshots.",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   },
   {
    "order": 5,
    "step": "Delay when an execution starts",
    "status": "done",
    "detail": "Found with your save state from just before an execution, replayed in a test run. At the start of every execution the game stops the voice line in a sound slot, and first waits until the sound system reports that line as ready, one frame at a time, for up to 1.7 seconds, drawing nothing meanwhile. The line had usually already ended without ever being reported ready (our disc reads finish instantly, so short lines start and end between two status reports; on a PS2 they are reported while they play), so the game always waited the full 1.7 s and then cut every sound stream. Now a line that has already ended is stopped at once: the execution starts straight away at about 27 frames a second (was 6-7), with its sound on time. (An earlier change to how loops are timed is kept: it helps other short loops.)",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   },
   {
    "order": 6,
    "step": "Frame-rate drops in busy places",
    "status": "in progress",
    "detail": "Five fixes so far. (1) After any slow frame, every flip made the 3D unit's worker wait until the picture worker had drawn the whole previous frame (a long scene 2 stretch went from 25-26 to 30 frames a second). (2) The translated 3D-unit code works out its bookkeeping when it is generated: 20% less work per frame in the heaviest intro cutscene. (3) The picture worker reads on while a batch of triangles is being drawn (scene 2: 25.2 -> 28.1 frames a second). (4) The PS2-sized renderer reads textures from the decoded copies the GPU path already keeps (-> 29.0, exact). (5) While the sharp 4x picture is shown, the CPU no longer draws the PS2-sized picture as well: scene 2 holds 30 frames a second using about 1.2 CPU cores instead of 5.4 (it switches CPU drawing back on by itself if the game ever reads pixels only the GPU drew; it never did on the test routes). Left: the heaviest intro cutscene (20-23 frames a second, 3D-unit work). Your scene 2 session (28 Nov): the \"very bad\" drops were the window, not the game: in streets with many lights the sharp-picture redraw copied part of the picture before every piece of each light glow, and on a Mac each copy makes the graphics card stop and catch up, so the screen showed only 2-10 new frames every 2 s while the game ran at 30. Copies are now shared where possible: the same street shows every frame, same picture (checked from your save state there). The 20 frames a second in the heaviest moments (the intro cutscene, busy spots of scene 2) came from waiting for the 3D unit at the Mac's pace: its biggest jobs take 10.6 ms on a PS2 but ~23 ms here. The game is now told such a job is done at PS2 time while it finishes in the background (frames stay complete and in order): the intro holds 30 frames a second throughout.",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   },
   {
    "order": 7,
    "step": "Higher internal resolution",
    "status": "done",
    "detail": "The game is now also drawn on the Mac's GPU at 4x the PS2's resolution (2048x1792 instead of 512x448) and shown from there: sharp edges, readable text and lettering, at full speed. It matches the PS2 picture on all test routes, cutscenes and movies included. controls.txt 'resolution' (1-6, 1 = off); H switches to the PS2's own picture and back.",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   },
   {
    "order": 8,
    "step": "Smoother textures",
    "status": "done",
    "detail": "Distant and angled surfaces now use smaller copies of each texture (mipmaps) and 16x anisotropic filtering, as PC games do: fine patterns such as chain-link fences and window grates no longer break up and crawl in the distance. See-through cut-outs keep their outline. Close surfaces look the same (at 4x they are magnified anyway). No speed cost. T switches it while playing; controls.txt \"texture_filter = ps2\" turns it off.",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   },
   {
    "order": 9,
    "step": "Texture packs (higher-resolution textures)",
    "status": "done",
    "detail": "All 419 textures saved so far (scenes 1-2, menus, HUD) are upscaled 4x with Upscayl (installed with your OK; Apple-notarized) and drawn in the game: walls, signs, clothes, menus and subtitles are visibly sharper, nothing misplaced, no slowdown. Of its 7 models, \"ultramix-balanced\" looked best on Manhunt's gritty photo textures. The game keeps saving new textures while you play (dump_textures = yes); \"python3 tools/textures.py upscale --only-new\" adds them to the pack. Y switches the pack on and off to compare.",
-   "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-   "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-   "updated": "2026-11-28T12:30:34+01:00"
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
+  },
+  {
+   "order": 10,
+   "step": "Controller vibration",
+   "status": "done",
+   "detail": "The game's two vibration motors now play on your controller: the big motor on the left grip, the small one on the right (a controller without separate grips gets the stronger of the two). They stop when the game window is in the background, when the game stalls, and at exit. The game sets the motors up as it should and only vibrates on some events: the quick execution in the test sent no vibration, while your scene 2 save shows the big motor was last used at 72% strength. Not felt yet, because no controller was connected to the test runs. 'vibration = no' in controls.txt turns it off.",
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
+  },
+  {
+   "order": 11,
+   "step": "Mouse pointer hidden over the game",
+   "status": "done",
+   "detail": "The pointer disappears while it is over the game picture, in a window too, and shows again when it leaves the window. 'hide_mouse = no' in controls.txt keeps it visible.",
+   "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+   "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+   "updated": "2026-11-28T13:03:31+01:00"
   }
  ],
  "meta": [
@@ -95,7 +113,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-28T11:30:35Z"
+   "value": "2026-11-28T12:03:32Z"
   }
  ]
 }

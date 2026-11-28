@@ -1,9 +1,9 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "The player's test of scene 1: execution delay, a (null) on the score screen, frame-rate drops",
-  "why": "First full play-through of scene 1 with the new build (controller fixed, saves in scene 1 and 2).",
-  "updated": "2026-11-28T12:30:34+01:00",
+  "task": "The player's tests of scenes 1 and 2: fixes, then controller vibration and the mouse pointer",
+  "why": "Full play-throughs of scenes 1 and 2 with the new build; vibration and the hidden pointer were asked for after the fixes.",
+  "updated": "2026-11-28T13:03:31+01:00",
   "steps": [
    {
     "step": "Xbox controller not recognised",
@@ -49,6 +49,16 @@
     "step": "Texture packs (higher-resolution textures)",
     "status": "done",
     "detail": "All 419 textures saved so far (scenes 1-2, menus, HUD) are upscaled 4x with Upscayl (installed with your OK; Apple-notarized) and drawn in the game: walls, signs, clothes, menus and subtitles are visibly sharper, nothing misplaced, no slowdown. Of its 7 models, \"ultramix-balanced\" looked best on Manhunt's gritty photo textures. The game keeps saving new textures while you play (dump_textures = yes); \"python3 tools/textures.py upscale --only-new\" adds them to the pack. Y switches the pack on and off to compare."
+   },
+   {
+    "step": "Controller vibration",
+    "status": "done",
+    "detail": "The game's two vibration motors now play on your controller: the big motor on the left grip, the small one on the right (a controller without separate grips gets the stronger of the two). They stop when the game window is in the background, when the game stalls, and at exit. The game sets the motors up as it should and only vibrates on some events: the quick execution in the test sent no vibration, while your scene 2 save shows the big motor was last used at 72% strength. Not felt yet, because no controller was connected to the test runs. 'vibration = no' in controls.txt turns it off."
+   },
+   {
+    "step": "Mouse pointer hidden over the game",
+    "status": "done",
+    "detail": "The pointer disappears while it is over the game picture, in a window too, and shows again when it leaves the window. 'hide_mouse = no' in controls.txt keeps it visible."
    }
   ]
  },
@@ -376,6 +386,12 @@
    "area": "Speed",
    "change": "Big 3D transfers are reported finished at PS2 time while the Mac finishes them in the background",
    "effect": "Heaviest intro cutscene 30 frames a second instead of 20; same pictures; should also lift the 20 fps busy spots in scene 2"
+  },
+  {
+   "when": "2026-11-28T13:03:31+01:00",
+   "area": "Controls",
+   "change": "Controller vibration: the game's two motors play on the controller's left and right grips; the mouse pointer hides over the game picture",
+   "effect": "Vibration to be confirmed with your controller; vibration = no / hide_mouse = no in controls.txt turn them off"
   }
  ],
  "backlog": [
@@ -438,15 +454,17 @@
   },
   {
    "item": "Controller vibration (rumble)",
-   "status": "to do",
+   "status": "done",
    "added": "2026-11-28",
-   "detail": "The game asks the controller to rumble (executions, hits); pass that on to your Xbox controller. After the current fixes."
+   "detail": "The game's two motors play on your controller (big motor left grip, small motor right). Not every event vibrates: the quick execution in the test sent none.",
+   "note": "Built 2026-11-28; to be felt in your next session. 'vibration = no' in controls.txt turns it off."
   },
   {
    "item": "Hide the mouse pointer over the game window",
-   "status": "to do",
+   "status": "done",
    "added": "2026-11-28",
-   "detail": "While playing, hide the pointer when it rests over the game window (show it again when it moves away)."
+   "detail": "While playing, hide the pointer when it rests over the game window (show it again when it moves away).",
+   "note": "Built 2026-11-28 (simple to add): hidden while over the game picture; 'hide_mouse = no' in controls.txt keeps it."
   },
   {
    "item": "20 frames a second in very busy spots",

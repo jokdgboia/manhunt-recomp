@@ -4195,7 +4195,7 @@ index a2bcb77..85a9894 100644
  
  
 diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
-index 589d768..4837030 100644
+index 589d768..b72a3e7 100644
 --- a/ps2xRuntime/CMakeLists.txt
 +++ b/ps2xRuntime/CMakeLists.txt
 @@ -383,8 +383,12 @@ add_library(ps2_runtime STATIC
@@ -4247,6 +4247,23 @@ index 589d768..4837030 100644
          PS2_FUNCTION_LOG_TRACKER=1
      )
  endif()
+@@ -507,6 +530,16 @@ target_include_directories(ps2_runtime PUBLIC
+ )
+ 
+ target_link_libraries(ps2_runtime PUBLIC ps2_host_backend ffmpeg ps2_iop)
++
++# Controller vibration: GameController + Core Haptics on macOS, nothing elsewhere.
++if(APPLE)
++    # Compiled as C++ with clang's Objective-C++ mode (no OBJCXX language needed).
++    target_sources(ps2_runtime PRIVATE src/lib/ps2_rumble_mac.mm)
++    set_source_files_properties(src/lib/ps2_rumble_mac.mm PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-x objective-c++ -fobjc-arc")
++    target_link_libraries(ps2_runtime PUBLIC "-framework GameController" "-framework CoreHaptics" "-framework Foundation")
++else()
++    target_sources(ps2_runtime PRIVATE src/lib/ps2_rumble_none.cpp)
++endif()
+ target_link_libraries(ps2EntryRunner
+     PRIVATE
+     ps2_runtime
 diff --git a/ps2xRuntime/include/ps2_runtime.h b/ps2xRuntime/include/ps2_runtime.h
 index 4b9242c..1d073d4 100644
 --- a/ps2xRuntime/include/ps2_runtime.h
@@ -9570,12 +9587,15 @@ index 564d873..5f26fa1 100644
          if (cmdPtr != 0u)
          {
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp
-index b50a4cf..f509faa 100644
+index b50a4cf..23b3453 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp
-@@ -1,5 +1,31 @@
+@@ -1,5 +1,34 @@
  #include "Common.h"
 +#include <atomic>
++#include <cstring>
++
++void ps2xRumbleSet(bool smallMotor, uint8_t largeMotor); // ps2_rumble_mac.mm
  #include "Pad.h"
 +#include "runtime/ee_scheduler.h"
 +
@@ -9605,7 +9625,17 @@ index b50a4cf..f509faa 100644
  
  namespace ps2_stubs
  {
-@@ -299,6 +325,8 @@ namespace ps2_stubs
+@@ -58,6 +87,9 @@ namespace ps2_stubs
+             uint8_t lastData[32]{};
+             uint32_t readCount = 0u;
+             uint32_t lastReadDataAddr = 0u;
++            // scePadSetActAlign: which motor each of the 6 bytes of
++            // scePadSetActDirect drives (0 small, 1 large, 0xFF none).
++            uint8_t actAlign[6] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+         };
+ 
+         std::mutex g_padOverrideMutex;
+@@ -299,6 +331,8 @@ namespace ps2_stubs
              if (!useOverride)
              {
                  uint8_t backendData[32]{};
@@ -9614,7 +9644,7 @@ index b50a4cf..f509faa 100644
                  if (runtime && runtime->padBackend().readState(port, slot, backendData, sizeof(backendData)))
                  {
                      state.buttons = static_cast<uint16_t>(backendData[2] | (backendData[3] << 8));
-@@ -348,6 +376,7 @@ namespace ps2_stubs
+@@ -348,6 +382,7 @@ namespace ps2_stubs
              std::lock_guard<std::mutex> lock(g_padStateMutex);
              resetPadStateLocked();
          }
@@ -9622,7 +9652,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, 1);
      }
  
-@@ -359,6 +388,7 @@ namespace ps2_stubs
+@@ -359,6 +394,7 @@ namespace ps2_stubs
                                                             static_cast<int>(getRegU32(ctx, 5)));
          if (!portState || !portState->open)
          {
@@ -9630,7 +9660,7 @@ index b50a4cf..f509faa 100644
              setReturnS32(ctx, 0);
              return;
          }
-@@ -366,6 +396,7 @@ namespace ps2_stubs
+@@ -366,6 +402,7 @@ namespace ps2_stubs
          portState->pressureEnabled = true;
          portState->reqState = 0u;
          queueExecCmdStateLocked(*portState);
@@ -9638,7 +9668,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, 1);
      }
  
-@@ -377,6 +408,7 @@ namespace ps2_stubs
+@@ -377,6 +414,7 @@ namespace ps2_stubs
                                                             static_cast<int>(getRegU32(ctx, 5)));
          if (!portState || !portState->open)
          {
@@ -9646,7 +9676,7 @@ index b50a4cf..f509faa 100644
              setReturnS32(ctx, 0);
              return;
          }
-@@ -384,6 +416,7 @@ namespace ps2_stubs
+@@ -384,6 +422,7 @@ namespace ps2_stubs
          portState->pressureEnabled = false;
          portState->reqState = 0u;
          queueExecCmdStateLocked(*portState);
@@ -9654,7 +9684,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, 1);
      }
  
-@@ -471,6 +504,17 @@ namespace ps2_stubs
+@@ -471,6 +510,17 @@ namespace ps2_stubs
              }
          }
          setReturnS32(ctx, state);
@@ -9672,7 +9702,7 @@ index b50a4cf..f509faa 100644
      }
  
      void scePadInfoAct(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-@@ -481,15 +525,18 @@ namespace ps2_stubs
+@@ -481,15 +531,18 @@ namespace ps2_stubs
                                                                   static_cast<int>(getRegU32(ctx, 5)));
          if (!portState || !portState->open)
          {
@@ -9691,7 +9721,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, (act < 2) ? 1 : 0);
      }
  
-@@ -513,6 +560,7 @@ namespace ps2_stubs
+@@ -513,6 +566,7 @@ namespace ps2_stubs
                                                                   static_cast<int>(getRegU32(ctx, 5)));
          if (!portState || !portState->open)
          {
@@ -9699,7 +9729,7 @@ index b50a4cf..f509faa 100644
              setReturnS32(ctx, 0);
              return;
          }
-@@ -521,29 +569,36 @@ namespace ps2_stubs
+@@ -521,29 +575,36 @@ namespace ps2_stubs
          switch (infoMode)
          {
          case 1: // PAD_MODECURID
@@ -9736,7 +9766,7 @@ index b50a4cf..f509faa 100644
              setReturnS32(ctx, 0);
              return;
          }
-@@ -556,6 +611,7 @@ namespace ps2_stubs
+@@ -556,6 +617,7 @@ namespace ps2_stubs
          std::lock_guard<std::mutex> lock(g_padStateMutex);
          const PadPortState *portState = lookupPadPortStateLocked(static_cast<int>(getRegU32(ctx, 4)),
                                                                   static_cast<int>(getRegU32(ctx, 5)));
@@ -9744,7 +9774,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, (portState && portState->open) ? 1 : 0);
      }
  
-@@ -567,6 +623,7 @@ namespace ps2_stubs
+@@ -567,6 +629,7 @@ namespace ps2_stubs
              std::lock_guard<std::mutex> lock(g_padStateMutex);
              resetPadStateLocked();
          }
@@ -9752,7 +9782,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, 1);
      }
  
-@@ -584,6 +641,7 @@ namespace ps2_stubs
+@@ -584,6 +647,7 @@ namespace ps2_stubs
                                                             static_cast<int>(getRegU32(ctx, 5)));
          if (!portState)
          {
@@ -9760,7 +9790,7 @@ index b50a4cf..f509faa 100644
              setReturnS32(ctx, 0);
              return;
          }
-@@ -592,6 +650,7 @@ namespace ps2_stubs
+@@ -592,6 +656,7 @@ namespace ps2_stubs
          portState->pressureEnabled = false;
          portState->reqState = 0u;
          portState->transientState = 0u;
@@ -9768,7 +9798,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, 1);
      }
  
-@@ -605,6 +664,7 @@ namespace ps2_stubs
+@@ -605,6 +670,7 @@ namespace ps2_stubs
                                                             static_cast<int>(getRegU32(ctx, 5)));
          if (!portState || (dmaAddr != 0u && !dmaStr))
          {
@@ -9776,7 +9806,7 @@ index b50a4cf..f509faa 100644
              setReturnS32(ctx, 0);
              return;
          }
-@@ -621,6 +681,7 @@ namespace ps2_stubs
+@@ -621,6 +687,7 @@ namespace ps2_stubs
              ps2TraceGuestRangeWrite(rdram, dmaAddr, 32u, "scePadPortOpen", ctx);
              std::memset(dmaStr, 0, 32);
          }
@@ -9784,7 +9814,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, 1);
      }
  
-@@ -637,7 +698,23 @@ namespace ps2_stubs
+@@ -637,7 +704,23 @@ namespace ps2_stubs
          }
  
          ps2TraceGuestRangeWrite(rdram, dataAddr, 32u, "scePadRead", ctx);
@@ -9809,15 +9839,73 @@ index b50a4cf..f509faa 100644
          {
              setReturnS32(ctx, 0);
              return;
-@@ -689,6 +766,7 @@ namespace ps2_stubs
+@@ -687,15 +770,62 @@ namespace ps2_stubs
+ 
+     void scePadSetActAlign(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
      {
-         (void)rdram;
+-        (void)rdram;
          (void)runtime;
++        {
++            std::lock_guard<std::mutex> lock(g_padStateMutex);
++            PadPortState *portState = lookupPadPortStateLocked(static_cast<int>(getRegU32(ctx, 4)),
++                                                               static_cast<int>(getRegU32(ctx, 5)));
++            const uint8_t *data = getConstMemPtr(rdram, getRegU32(ctx, 6));
++            if (portState && data)
++            {
++                std::memcpy(portState->actAlign, data, sizeof(portState->actAlign));
++                if (std::getenv("PS2X_PAD_TRACE"))
++                    std::fprintf(stderr, "[pad] act align %02x %02x %02x %02x %02x %02x\n", data[0], data[1], data[2],
++                                 data[3], data[4], data[5]);
++            }
++        }
 +        padTraceCall("scePadSetActAlign", ctx, runtime, static_cast<int32_t>(1));
          setReturnS32(ctx, 1);
      }
  
-@@ -724,6 +802,7 @@ namespace ps2_stubs
++    // The motors (controller vibration, ps2_rumble_mac.mm): the small one is
++    // on or off, the large one 0-255.
+     void scePadSetActDirect(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+     {
+-        (void)rdram;
+-        (void)runtime;
++        const int port = static_cast<int>(getRegU32(ctx, 4));
++        bool small = false;
++        uint8_t large = 0u;
++        bool aligned = false;
++        {
++            std::lock_guard<std::mutex> lock(g_padStateMutex);
++            const PadPortState *portState = lookupPadPortStateLocked(port, static_cast<int>(getRegU32(ctx, 5)));
++            const uint8_t *data = getConstMemPtr(rdram, getRegU32(ctx, 6));
++            if (portState && data)
++                for (int i = 0; i < 6; ++i)
++                {
++                    if (portState->actAlign[i] == 0u)
++                    {
++                        small = data[i] != 0u;
++                        aligned = true;
++                    }
++                    else if (portState->actAlign[i] == 1u)
++                    {
++                        large = data[i];
++                        aligned = true;
++                    }
++                }
++        }
++        if (aligned && port == 0)
++        {
++            ps2xRumbleSet(small, large);
++            // PS2X_PAD_TRACE: each change of the motors.
++            static const bool s_trace = std::getenv("PS2X_PAD_TRACE") != nullptr;
++            static std::atomic<uint32_t> s_last{0xFFFFFFFFu};
++            const uint32_t motors = (small ? 0x100u : 0u) | large;
++            if (s_trace && s_last.exchange(motors, std::memory_order_relaxed) != motors)
++                std::fprintf(stderr, "[pad] motors small=%d large=%u vsync=%llu\n", small ? 1 : 0, large,
++                             static_cast<unsigned long long>(runtime ? runtime->eeScheduler().currentVSyncTick() : 0u));
++        }
+         setReturnS32(ctx, 1);
+     }
+ 
+@@ -724,6 +854,7 @@ namespace ps2_stubs
                                                             static_cast<int>(getRegU32(ctx, 5)));
          if (!portState || !portState->open)
          {
@@ -9825,7 +9913,7 @@ index b50a4cf..f509faa 100644
              setReturnS32(ctx, 0);
              return;
          }
-@@ -731,6 +810,7 @@ namespace ps2_stubs
+@@ -731,6 +862,7 @@ namespace ps2_stubs
          portState->analogMode = (getRegU32(ctx, 6) != 0u);
          portState->reqState = 0u;
          queueExecCmdStateLocked(*portState);
@@ -9833,7 +9921,7 @@ index b50a4cf..f509faa 100644
          setReturnS32(ctx, 1);
      }
  
-@@ -746,6 +826,7 @@ namespace ps2_stubs
+@@ -746,6 +878,7 @@ namespace ps2_stubs
              portState->reqState = static_cast<uint32_t>(getRegU32(ctx, 6) ? 1u : 0u);
              queueExecCmdStateLocked(*portState);
          }
@@ -16264,7 +16352,7 @@ index 37b6a4d..63b5be5 100644
 +    m_dmaWorkerWork.notify_one();
 +}
 diff --git a/ps2xRuntime/src/lib/ps2_pad.cpp b/ps2xRuntime/src/lib/ps2_pad.cpp
-index 8590f14..256ab4c 100644
+index 8590f14..ccad141 100644
 --- a/ps2xRuntime/src/lib/ps2_pad.cpp
 +++ b/ps2xRuntime/src/lib/ps2_pad.cpp
 @@ -1,6 +1,14 @@
@@ -16282,7 +16370,7 @@ index 8590f14..256ab4c 100644
  
  namespace
  {
-@@ -25,6 +33,481 @@ namespace
+@@ -25,6 +33,505 @@ namespace
      constexpr uint16_t PAD_L2 = 0x0100u;
  }
  
@@ -16395,6 +16483,8 @@ index 8590f14..256ab4c 100644
 +        bool smoothTextures = true; // texture_filter = smooth (or ps2)
 +        bool texturePack = true;    // texture_pack = yes: use recomp/textures/replace if it has pictures
 +        bool dumpTextures = false;  // dump_textures = yes: save the game's textures to recomp/textures/dump
++        bool hideMouse = true;      // hide_mouse = yes: no mouse pointer over the game picture
++        bool vibration = true;      // vibration = yes: the game's controller vibration (ps2_rumble_mac.mm)
 +    };
 +
 +    std::string trimmed(const std::string &text)
@@ -16466,6 +16556,16 @@ index 8590f14..256ab4c 100644
 +                if (action == "dump_textures")
 +                {
 +                    map.dumpTextures = yes();
++                    continue;
++                }
++                if (action == "hide_mouse")
++                {
++                    map.hideMouse = yes();
++                    continue;
++                }
++                if (action == "vibration")
++                {
++                    map.vibration = yes();
 +                    continue;
 +                }
 +                if (action == "resolution")
@@ -16577,6 +16677,18 @@ index 8590f14..256ab4c 100644
 +bool ps2xDumpTexturesSetting()
 +{
 +    return keyMap().dumpTextures;
++}
++
++// controls.txt "hide_mouse": the pointer hides while over the game picture.
++bool ps2xHideMouseSetting()
++{
++    return keyMap().hideMouse;
++}
++
++// controls.txt "vibration": the game's controller vibration.
++bool ps2xVibrationSetting()
++{
++    return keyMap().vibration;
 +}
 +
 +// Seconds since the runner started; shared by the scripted presses and the
@@ -16764,7 +16876,7 @@ index 8590f14..256ab4c 100644
  bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t size)
  {
      if (!data || size < 32)
-@@ -38,87 +521,73 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+@@ -38,87 +545,73 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
      data[4] = data[5] = data[6] = data[7] = kPadStickCenter;
  
      uint16_t btns = 0xFFFFu;
@@ -16914,8 +17026,222 @@ index 8590f14..256ab4c 100644
      data[2] = static_cast<uint8_t>(btns & 0xFF);
      data[3] = static_cast<uint8_t>(btns >> 8);
      return true;
+diff --git a/ps2xRuntime/src/lib/ps2_rumble_mac.mm b/ps2xRuntime/src/lib/ps2_rumble_mac.mm
+new file mode 100644
+index 0000000..5082989
+--- /dev/null
++++ b/ps2xRuntime/src/lib/ps2_rumble_mac.mm
+@@ -0,0 +1,196 @@
++// Controller vibration on macOS: the DualShock 2 motors the game drives
++// (scePadSetActDirect, Kernel/Stubs/Pad.cpp) played on the connected
++// controller with GameController + Core Haptics. The large motor (0-255) goes
++// to the left handle, the small one (on/off, a lighter buzz) to the right;
++// controllers without separate handles get the stronger of the two.
++//
++// The game thread only stores the levels (ps2xRumbleSet); the window thread
++// applies them (ps2xRumbleUpdate), as GameController wants. The motors stop
++// when the game has not set them for half a second (loading, a stalled
++// frame), when the window is in the background, and at exit.
++// controls.txt "vibration = no" turns it off.
++
++#import <CoreHaptics/CoreHaptics.h>
++#import <Foundation/Foundation.h>
++#import <GameController/GameController.h>
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++
++bool ps2xVibrationSetting(); // ps2_pad.cpp: controls.txt "vibration"
++
++namespace
++{
++    std::atomic<uint32_t> g_motors{0u};   // bit 8: small motor on, bits 0-7: large motor level
++    std::atomic<int64_t> g_lastSetMs{0};  // when the game last set them
++
++    int64_t nowMs()
++    {
++        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++    }
++
++    struct Motor
++    {
++        CHHapticEngine *engine = nil;
++        id<CHHapticAdvancedPatternPlayer> player = nil;
++        float level = 0.0f;
++        bool playing = false;
++    };
++
++    GCController *g_controller = nil;
++    Motor g_motor[2]; // 0: left handle (large motor), 1: right handle (small motor)
++    bool g_split = false; // separate handles; else g_motor[0] plays both
++    bool g_announced = false;
++
++    void stopMotor(Motor &m)
++    {
++        if (m.player && m.playing)
++            [m.player stopAtTime:CHHapticTimeImmediate error:nil];
++        m.playing = false;
++        m.level = 0.0f;
++    }
++
++    void dropMotor(Motor &m)
++    {
++        stopMotor(m);
++        if (m.engine)
++            [m.engine stopWithCompletionHandler:nil];
++        m.player = nil;
++        m.engine = nil;
++    }
++
++    bool makeMotor(Motor &m, GCController *controller, GCHapticsLocality locality)
++    {
++        NSError *error = nil;
++        m.engine = [controller.haptics createEngineWithLocality:locality];
++        if (!m.engine || ![m.engine startAndReturnError:&error])
++        {
++            m.engine = nil;
++            return false;
++        }
++        m.engine.playsHapticsOnly = YES;
++        CHHapticEventParameter *intensity =
++            [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticIntensity value:1.0f];
++        CHHapticEventParameter *sharpness =
++            [[CHHapticEventParameter alloc] initWithParameterID:CHHapticEventParameterIDHapticSharpness value:0.3f];
++        CHHapticEvent *event = [[CHHapticEvent alloc] initWithEventType:CHHapticEventTypeHapticContinuous
++                                                             parameters:@[ intensity, sharpness ]
++                                                           relativeTime:0
++                                                               duration:GCHapticDurationInfinite];
++        CHHapticPattern *pattern = [[CHHapticPattern alloc] initWithEvents:@[ event ] parameters:@[] error:&error];
++        if (pattern)
++            m.player = [m.engine createAdvancedPlayerWithPattern:pattern error:&error];
++        if (!m.player)
++        {
++            [m.engine stopWithCompletionHandler:nil];
++            m.engine = nil;
++            return false;
++        }
++        return true;
++    }
++
++    void setMotor(Motor &m, float level)
++    {
++        if (!m.player)
++            return;
++        if (level <= 0.0f)
++        {
++            stopMotor(m);
++            return;
++        }
++        NSError *error = nil;
++        if (!m.playing)
++        {
++            if (![m.player startAtTime:CHHapticTimeImmediate error:&error])
++                return;
++            m.playing = true;
++            m.level = -1.0f;
++        }
++        if (std::abs(level - m.level) > 0.01f)
++        {
++            CHHapticDynamicParameter *p =
++                [[CHHapticDynamicParameter alloc] initWithParameterID:CHHapticDynamicParameterIDHapticIntensityControl
++                                                                value:level
++                                                         relativeTime:0];
++            [m.player sendParameters:@[ p ] atTime:CHHapticTimeImmediate error:&error];
++            m.level = level;
++        }
++    }
++
++    void attach(GCController *controller)
++    {
++        dropMotor(g_motor[0]);
++        dropMotor(g_motor[1]);
++        g_controller = controller;
++        g_split = false;
++        if (!controller || !controller.haptics)
++            return;
++        NSSet<GCHapticsLocality> *where = controller.haptics.supportedLocalities;
++        if ([where containsObject:GCHapticsLocalityLeftHandle] && [where containsObject:GCHapticsLocalityRightHandle] &&
++            makeMotor(g_motor[0], controller, GCHapticsLocalityLeftHandle) &&
++            makeMotor(g_motor[1], controller, GCHapticsLocalityRightHandle))
++            g_split = true;
++        else
++        {
++            dropMotor(g_motor[0]);
++            dropMotor(g_motor[1]);
++            makeMotor(g_motor[0], controller, GCHapticsLocalityDefault);
++        }
++        if (!g_announced)
++        {
++            g_announced = true;
++            std::fprintf(stderr, "[rumble] %s: vibration %s\n", controller.vendorName ? controller.vendorName.UTF8String : "controller",
++                         g_motor[0].player ? (g_split ? "on (left and right handles)" : "on") : "not available");
++        }
++    }
++}
++
++void ps2xRumbleSet(bool smallMotor, uint8_t largeMotor)
++{
++    g_motors.store((smallMotor ? 0x100u : 0u) | largeMotor, std::memory_order_relaxed);
++    g_lastSetMs.store(nowMs(), std::memory_order_relaxed);
++}
++
++// Window thread, once per window frame. `active`: the game window is in front.
++void ps2xRumbleUpdate(bool active)
++{
++    static const bool s_on = ps2xVibrationSetting();
++    if (!s_on)
++        return;
++    @autoreleasepool
++    {
++        GCController *controller = GCController.current;
++        if (!controller)
++            controller = GCController.controllers.firstObject;
++        if (controller != g_controller)
++            attach(controller);
++        if (!g_motor[0].player)
++            return;
++        uint32_t motors = g_motors.load(std::memory_order_relaxed);
++        if (!active || nowMs() - g_lastSetMs.load(std::memory_order_relaxed) > 500)
++            motors = 0u;
++        const float large = static_cast<float>(motors & 0xFFu) / 255.0f;
++        const float small = (motors & 0x100u) ? 0.6f : 0.0f;
++        if (g_split)
++        {
++            setMotor(g_motor[0], large);
++            setMotor(g_motor[1], small);
++        }
++        else
++            setMotor(g_motor[0], std::max(large, small));
++    }
++}
++
++void ps2xRumbleShutdown()
++{
++    @autoreleasepool
++    {
++        dropMotor(g_motor[0]);
++        dropMotor(g_motor[1]);
++        g_controller = nil;
++    }
++}
+diff --git a/ps2xRuntime/src/lib/ps2_rumble_none.cpp b/ps2xRuntime/src/lib/ps2_rumble_none.cpp
+new file mode 100644
+index 0000000..e0a42fa
+--- /dev/null
++++ b/ps2xRuntime/src/lib/ps2_rumble_none.cpp
+@@ -0,0 +1,6 @@
++// Controller vibration where no host support exists (see ps2_rumble_mac.mm).
++#include <cstdint>
++
++void ps2xRumbleSet(bool, uint8_t) {}
++void ps2xRumbleUpdate(bool) {}
++void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..6ccbd24 100644
+index 45cb9d2..fca9781 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -16991,7 +17317,7 @@ index 45cb9d2..6ccbd24 100644
  
      constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
      constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
-@@ -373,6 +399,591 @@ namespace
+@@ -373,6 +399,594 @@ namespace
      }
  }
  
@@ -17241,6 +17567,9 @@ index 45cb9d2..6ccbd24 100644
 +extern "C" const char *glfwGetJoystickName(int jid);
 +extern "C" const char *glfwGetJoystickGUID(int jid);
 +bool ps2xFullscreenAtStart();                                       // ps2_pad.cpp
++bool ps2xHideMouseSetting();                                        // ps2_pad.cpp: controls.txt "hide_mouse"
++void ps2xRumbleUpdate(bool active);                                 // ps2_rumble_mac.mm: controller vibration
++void ps2xRumbleShutdown();
 +extern std::atomic<uint64_t> g_padLastReadVsync;                    // Stubs/Pad.cpp
 +std::atomic<bool> g_callProfileRequest{false};
 +extern std::atomic<bool> g_loopProfileOn; // EeScheduler.cpp: sample loop heads while the call profile runs
@@ -17583,7 +17912,7 @@ index 45cb9d2..6ccbd24 100644
  static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
  {
      static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
-@@ -387,14 +998,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -387,14 +1001,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
  
      const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
@@ -17707,7 +18036,7 @@ index 45cb9d2..6ccbd24 100644
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
          outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
-@@ -407,12 +1121,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -407,12 +1124,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      uint32_t displayFbp = 0u;
      uint32_t sourceFbp = 0u;
      bool usedPreferredDisplaySource = false;
@@ -17742,7 +18071,7 @@ index 45cb9d2..6ccbd24 100644
      {
          Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
          UpdateTexture(tex, blank.data);
-@@ -427,9 +1157,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -427,9 +1160,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
  
      PS2_IF_AGRESSIVE_LOGS({
          static uint32_t s_uploadDebugCount = 0u;
@@ -17753,7 +18082,7 @@ index 45cb9d2..6ccbd24 100644
              usedPreferredDisplaySource != s_lastPreferred ||
              width != s_lastWidth ||
              height != s_lastHeight)
-@@ -444,6 +1173,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -444,6 +1176,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          }
          ++s_uploadDebugCount;
      });
@@ -17765,7 +18094,7 @@ index 45cb9d2..6ccbd24 100644
      s_lastDisplayFbp = displayFbp;
      s_lastSourceFbp = sourceFbp;
      s_lastPreferred = usedPreferredDisplaySource;
-@@ -451,7 +1185,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -451,7 +1188,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      s_lastHeight = height;
  
      std::fill(s_uploadBuffer.begin(), s_uploadBuffer.end(), 0u);
@@ -17774,7 +18103,7 @@ index 45cb9d2..6ccbd24 100644
      {
          const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
          const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
-@@ -462,25 +1196,279 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -462,25 +1199,279 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          {
              const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
              const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
@@ -18056,7 +18385,7 @@ index 45cb9d2..6ccbd24 100644
  
      m_eeScheduler = std::make_unique<EeScheduler>(*this);
  
-@@ -503,8 +1491,8 @@ PS2Runtime::PS2Runtime()
+@@ -503,8 +1494,8 @@ PS2Runtime::PS2Runtime()
      m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
      m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
      m_guestHeapConfigured = false;
@@ -18067,7 +18396,7 @@ index 45cb9d2..6ccbd24 100644
  }
  
  void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
-@@ -529,6 +1517,7 @@ PS2Runtime::~PS2Runtime()
+@@ -529,6 +1520,7 @@ PS2Runtime::~PS2Runtime()
      try
      {
          requestStop();
@@ -18075,7 +18404,7 @@ index 45cb9d2..6ccbd24 100644
          m_iopSubsystem.reset();
          m_iopHost.reset();
  #if defined(PLATFORM_VITA)
-@@ -537,6 +1526,7 @@ PS2Runtime::~PS2Runtime()
+@@ -537,6 +1529,7 @@ PS2Runtime::~PS2Runtime()
  #else
          if (IsAudioDeviceReady())
          {
@@ -18083,7 +18412,7 @@ index 45cb9d2..6ccbd24 100644
              CloseAudioDevice();
              m_audioBackend.setAudioReady(false);
          }
-@@ -596,7 +1586,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
+@@ -596,7 +1589,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
  {
      auto scope = m_iopHost->enterCall(ctx, rdram);
      request.callToken = scope.token();
@@ -18103,7 +18432,7 @@ index 45cb9d2..6ccbd24 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -663,47 +1664,80 @@ bool PS2Runtime::syncCoreSubsystems()
+@@ -663,47 +1667,80 @@ bool PS2Runtime::syncCoreSubsystems()
      {
          return true;
      }
@@ -18207,7 +18536,7 @@ index 45cb9d2..6ccbd24 100644
      resetIop();
      m_vu0.reset();
      m_vu1.reset();
-@@ -728,15 +1762,59 @@ bool PS2Runtime::initialize(const char *title)
+@@ -728,15 +1765,63 @@ bool PS2Runtime::initialize(const char *title)
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
@@ -18252,6 +18581,10 @@ index 45cb9d2..6ccbd24 100644
 +            ToggleBorderlessWindowed();
 +            HideCursor();
 +        }
++        // controls.txt "hide_mouse" (yes by default): no pointer over the game
++        // picture in a window either; it shows again once it leaves the window.
++        if (ps2xHideMouseSetting())
++            HideCursor();
          InitAudioDevice();
 +        // PS2X_MUTE=1: silent (test runs), the sound path still runs and is measured.
 +        if (const char *mute = std::getenv("PS2X_MUTE"); mute && mute[0] == '1')
@@ -18269,7 +18602,7 @@ index 45cb9d2..6ccbd24 100644
          if (m_debugUiInitCallback)
          {
              m_debugUiInitCallback(*this, m_debugUiUserData);
-@@ -971,9 +2049,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+@@ -971,9 +2056,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
      }
      {
          std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
@@ -18281,7 +18614,7 @@ index 45cb9d2..6ccbd24 100644
      }
  
      LoadedModule module;
-@@ -1064,6 +2141,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+@@ -1064,6 +2148,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
          paths.cdRoot = paths.elfDirectory;
          paths.mcRoot = paths.elfDirectory / "mc0";
      }
@@ -18292,7 +18625,7 @@ index 45cb9d2..6ccbd24 100644
  
      setIoPaths(paths);
  }
-@@ -1317,6 +2398,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1317,6 +2405,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
@@ -18321,7 +18654,7 @@ index 45cb9d2..6ccbd24 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1342,6 +2445,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1342,6 +2452,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
      }
  }
  
@@ -18336,7 +18669,7 @@ index 45cb9d2..6ccbd24 100644
  bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                       R5900Context *ctx,
                                       uint32_t targetPc,
-@@ -1353,6 +2464,95 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1353,6 +2471,95 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
      ctx->pc = targetPc;
      const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
  
@@ -18432,7 +18765,7 @@ index 45cb9d2..6ccbd24 100644
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
      // this charge bounds straight-line call chains that have no local loop.
-@@ -1369,6 +2569,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1369,6 +2576,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -18440,7 +18773,7 @@ index 45cb9d2..6ccbd24 100644
          return false;
      }
  
-@@ -1387,15 +2588,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2595,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -18459,7 +18792,7 @@ index 45cb9d2..6ccbd24 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2607,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2614,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -18479,7 +18812,7 @@ index 45cb9d2..6ccbd24 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3162,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3169,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -18562,7 +18895,7 @@ index 45cb9d2..6ccbd24 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3391,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3398,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -18594,7 +18927,7 @@ index 45cb9d2..6ccbd24 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3527,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3534,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -18608,7 +18941,7 @@ index 45cb9d2..6ccbd24 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3643,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3650,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -18866,7 +19199,7 @@ index 45cb9d2..6ccbd24 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3912,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3919,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -18874,7 +19207,7 @@ index 45cb9d2..6ccbd24 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +3920,11 @@ void PS2Runtime::run()
+@@ -2367,6 +3927,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -18886,7 +19219,7 @@ index 45cb9d2..6ccbd24 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +3943,491 @@ void PS2Runtime::run()
+@@ -2385,13 +3950,491 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -19379,7 +19712,7 @@ index 45cb9d2..6ccbd24 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4440,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4447,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -19400,7 +19733,7 @@ index 45cb9d2..6ccbd24 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2423,27 +4465,408 @@ void PS2Runtime::run()
+@@ -2423,27 +4472,409 @@ void PS2Runtime::run()
          uint32_t presentWidth = FB_WIDTH;
          uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
          UploadFrame(frameTex, this, presentWidth, presentHeight);
@@ -19607,6 +19940,7 @@ index 45cb9d2..6ccbd24 100644
 +                }
 +            }
 +        }
++        ps2xRumbleUpdate(IsWindowFocused());
 +        if (ps2xHotkeyPressed("save_state"))
 +            g_saveStateRequest.store(1, std::memory_order_release);
 +        if (ps2xHotkeyPressed("load_state"))
@@ -19618,7 +19952,7 @@ index 45cb9d2..6ccbd24 100644
 +            ((IsKeyDown(KEY_LEFT_SUPER) || IsKeyDown(KEY_RIGHT_SUPER)) && IsKeyPressed(KEY_F)))
 +        {
 +            ToggleBorderlessWindowed();
-+            if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
++            if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) || ps2xHideMouseSetting())
 +                HideCursor();
 +            else
 +                ShowCursor();
@@ -19815,7 +20149,7 @@ index 45cb9d2..6ccbd24 100644
          EndDrawing();
  
          if (WindowShouldClose())
-@@ -2455,10 +4878,20 @@ void PS2Runtime::run()
+@@ -2455,10 +4886,21 @@ void PS2Runtime::run()
      }
  
      requestStop();
@@ -19833,6 +20167,7 @@ index 45cb9d2..6ccbd24 100644
 +    g_dmaOrderMemory = nullptr;
 +    g_gsAsync.stop();
 +    gs_texture_pack::shutdown(); // textures still queued for saving are written
++    ps2xRumbleShutdown();
  
      if (m_debugUiInitialized && m_debugUiShutdownCallback)
      {

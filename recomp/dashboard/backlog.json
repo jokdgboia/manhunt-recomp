@@ -66,14 +66,14 @@
   {
    "order": 10,
    "item": "Controller vibration (rumble)",
-   "status": "to do",
-   "detail": "The game asks the controller to rumble (executions, hits); pass that on to your Xbox controller. After the current fixes.",
+   "status": "done",
+   "detail": "The game's two motors play on your controller (big motor left grip, small motor right). Not every event vibrates: the quick execution in the test sent none.",
    "added": "2026-11-28"
   },
   {
    "order": 11,
    "item": "Hide the mouse pointer over the game window",
-   "status": "to do",
+   "status": "done",
    "detail": "While playing, hide the pointer when it rests over the game window (show it again when it moves away).",
    "added": "2026-11-28"
   },
@@ -98,7 +98,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-28T11:30:35Z"
+   "value": "2026-11-28T12:03:32Z"
   }
  ]
 }

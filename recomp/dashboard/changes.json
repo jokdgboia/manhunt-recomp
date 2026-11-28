@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-11-28T13:03:31+01:00",
+   "area": "Controls",
+   "change": "Controller vibration: the game's two motors play on the controller's left and right grips; the mouse pointer hides over the game picture",
+   "effect": "Vibration to be confirmed with your controller; vibration = no / hide_mouse = no in controls.txt turn them off"
+  },
+  {
    "when": "2026-11-28T12:30:34+01:00",
    "area": "Speed",
    "change": "Big 3D transfers are reported finished at PS2 time while the Mac finishes them in the background",
@@ -338,7 +344,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-11-28T11:30:35Z"
+   "value": "2026-11-28T12:03:32Z"
   }
  ]
 }
