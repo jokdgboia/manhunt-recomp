@@ -1,0 +1,21 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Manhunt",
+  "system": "PS2",
+  "type": "recomp",
+  "original": { "region": "USA", "revision": "1.02", "serial": "SLUS-20827" },
+  "project": "Manhunt Recomp",
+  "status": "in-progress",
+  "targets": ["macOS"],
+  "toolchain": "Ps2recomp",
+  "approach": "Static recompilation with PS2Recomp into a native Apple Silicon app; VU1 microcode translated ahead of time; GPU redraw at higher resolution",
+  "maintainers": [{ "name": "jokdgboia", "link": "https://github.com/jokdgboia" }],
+  "links": [{ "label": "Engine fork", "url": "https://github.com/jokdgboia/PS2Recomp/tree/manhunt-recomp" }],
+  "help": [
+    "Testing the later scenes",
+    "Black world in the new-game intro after a late movie skip",
+    "Frame rate in very busy spots"
+  ],
+  "tags": ["apple-silicon"],
+  "notes": "Scenes 1 and 2 play through on Apple Silicon Macs at full speed in most places, with controller support and vibration, higher internal resolution, texture packs and prototype save states. Later scenes are being tested. The repository holds the tools, notes and engine changes; it contains no game data, so you need your own copy of the game."
+}
