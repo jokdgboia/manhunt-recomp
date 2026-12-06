@@ -360,6 +360,8 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_WATCHV="vsync:count:addr,…"` (those words on one line every vsync: run a good
   and a bad case and compare frame by frame), `PS2X_POKEV="vsync:addr=value,…;vsync:…"`
   (write words at those vsyncs, hex; e.g. try camera offsets live), `PS2X_RAMDUMP`.
+- **VIF1 frames ahead:** `PS2X_VIF1_AHEAD=1` lets only the running big VIF1 transfer
+  complete at PS2 time (default 2: also the one queued behind it; section 6).
 - **Widescreen trace:** `PS2X_WIDE_TRACE="secs,secs,…"` (at each time, every flat draw of
   the next 3 redraw batches: buffer, state, texture, box, the group it joined).
 - **Widescreen:** on by default in Manhunt (the game's RATIO option);
@@ -529,6 +531,37 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   PS2 was 2.2x faster than the translation; 20 frames/s was not the original's speed).
 - **When the GPU picture is shown, don't draw it on the CPU too** (section 11c, "GPU-only
   drawing"): scene 2 at a locked 30 frames/s with ~1.2 cores busy instead of ~5.4.
+- **Let the frame's VU1 work run two frames behind (2026-12-06).** With widescreen the
+  warehouse frames need ~30 ms of host VU1 time (of 33), with spikes to 35-47 ms; with
+  only the running transfer allowed to complete early, each spike cost a vblank (40-48
+  game frames per 2 s in two of three runs). Now the transfer queued behind it may also
+  complete at its PS2 time once the running one has (`PS2X_VIF1_AHEAD=1`: as before),
+  and the display write lag bound follows (2 vblanks per transfer ahead, else the game
+  waited on its flip). Same route: 60 game frames per 2 s in all three runs; the
+  regression pictures unchanged. Costs at most one more frame of delay while the worker
+  catches up.
+- **VU1 on several cores: tried, does not pay for Manhunt.** The unit of work: an MSCAL
+  with the MSCNTs and VIF writes up to the next MSCAL (~170 per frame, most work in
+  MSCNTs: RenderWare continues its program per batch with registers intact). Tests
+  (each unit run again on a second interpreter, GS packets compared): scrambled VI, ACC,
+  Q, P, I, R and flag registers change nothing; scrambled VF registers 17% of units;
+  memory earlier programs wrote, poisoned, 77%; started from the state four units ago
+  (what a helper thread would see), 2.5% byte-different, 1% in what the GS uses. So a
+  speculative engine (`patches/experiments/vu1-units-speculative.patch`): helper
+  threads run units from that stale state while recording live-ins (static per-block
+  VF/VI/ACC read and write masks emitted by the VU1 translator; hooks on loads, store
+  commits, XGKICK copies, Q/P/I/R and flag reads; status sticky bits and clip shifts
+  rebuilt from the real start at merge; XGKICK lanes copied before being written patched
+  into the packets; loads confirmed only when the register is read), units committed in
+  order on the DMA worker, live-ins compared with the real state, else run again; GS
+  output, PATH2/PATH3, display writes and completions queued in stream order. Exact
+  (a check mode compared every unit with the old way: no difference), but in gameplay
+  50-65% of units failed the comparison: the microcode reads slots the previous one or
+  two objects left (loads ahead past the batch end, in-place conversion of padding
+  vertices), values that never reach the GS. Run again on one core, that was slower than
+  before (40-48 game frames per 2 s against 56-60). Making it pay would need tracing which
+  values reach the GS, branches and addresses, and accepting non-identical "garbage" in
+  VU1 memory.
 
 ---
 
@@ -1133,6 +1166,9 @@ offset.
   (absorbs spikes, +1 frame of latency while behind), or run VU1 batches on more cores.
   (2) A 4:3 choice lasts the session only (the game's saves all say 4:3, so the saved
   value can't tell a choice from the old default).
+  (1) is addressed by letting the frame's VU1 work run two frames behind (section 6);
+  spreading VU1 over cores was tried and does not pay (section 6, with the experiment's
+  patch). Still open: the host's VU1 speed itself (~2x the PS2's time).
   Player's first widescreen session (zoo): menu text flickering between shapes, subtitles
   shrunk, lamps showing through walls (save state), the lock-on "way off", artifacts:
   all grouping mistakes, fixed (section 11c, "What went wrong first"); checked on the

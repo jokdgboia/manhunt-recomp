@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-06T23:57:18+01:00",
+   "area": "Speed",
+   "change": "A frame's 3D (vector unit) work may run one more frame behind the game: a slow frame no longer costs a vblank when the next one is quicker",
+   "effect": "Busy widescreen spots at 30 frames a second: the warehouse after an execution, 40-48 game frames per 2 s before, 60 now"
+  },
+  {
    "when": "2026-12-06T21:34:59+01:00",
    "area": "Video",
    "change": "Widescreen fixes: menus and subtitles keep one shape every frame, nothing is narrowed over movies, each lamp glow stays on its own visibility mask, the camcorder noise and full-screen layers are left alone",
@@ -398,7 +404,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T20:35:01Z"
+   "value": "2026-12-06T22:59:11Z"
   }
  ]
 }

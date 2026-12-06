@@ -3,8 +3,8 @@
   {
    "order": 1,
    "item": "Steadier frame rate in busy widescreen views",
-   "status": "to do",
-   "detail": "The wider view shows more of the level. The Mac's 3D geometry work for a frame (one core, about twice the PS2's time) then sometimes passes the 33 ms a frame has, and that frame takes 50 ms. Options: let that work run one more frame behind the game (smooth, slightly more delay while behind), or spread it over several cores (more work).",
+   "status": "done",
+   "detail": "Done 2026-12-06: frames may now finish one frame later instead of costing a vblank (30 frames a second in the warehouse test). Spreading the 3D work over cores was built and tested: exact but slower for Manhunt (its vector programs depend on the previous objects); kept as an experiment. Left: the speed of that work on one core.",
    "added": "2026-12-06"
   },
   {
@@ -119,7 +119,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T20:35:01Z"
+   "value": "2026-12-06T22:59:11Z"
   }
  ]
 }

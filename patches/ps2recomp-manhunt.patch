@@ -16108,7 +16108,7 @@ index 89d8576..bebf554 100644
      void log(ps2x::iop::LogLevel level, std::string_view message) override;
  
 diff --git a/ps2xRuntime/src/lib/ps2_memory.cpp b/ps2xRuntime/src/lib/ps2_memory.cpp
-index 37b6a4d..63b5be5 100644
+index 37b6a4d..e5ec604 100644
 --- a/ps2xRuntime/src/lib/ps2_memory.cpp
 +++ b/ps2xRuntime/src/lib/ps2_memory.cpp
 @@ -1,8 +1,14 @@
@@ -16126,7 +16126,7 @@ index 37b6a4d..63b5be5 100644
  #include <cstring>
  #include <limits>
  #include <stdexcept>
-@@ -10,6 +16,62 @@
+@@ -10,6 +16,100 @@
  #include <string>
  #include <vector>
  
@@ -16184,12 +16184,50 @@ index 37b6a4d..63b5be5 100644
 +        }();
 +        return s_on;
 +    }
++
++    // How many tracked transfers may have completed (to the game) while the
++    // worker has not finished them: 1 = only the one it is running; 2 (the
++    // default) = also the one queued behind it, so a frame whose VU1 work takes
++    // longer than a frame on the host does not cost the game a vblank as long
++    // as the next one is quicker (PS2X_VIF1_AHEAD=1: as before).
++    uint32_t vif1Ahead()
++    {
++        static const uint32_t s_ahead = []()
++        {
++            const char *text = std::getenv("PS2X_VIF1_AHEAD");
++            return (text && text[0] == '1') ? 1u : 2u;
++        }();
++        return s_ahead;
++    }
++
++    // The tracked transfer that may complete next at PS2 time (under
++    // m_dmaWorkerMutex): the running one, or once that one has completed, the
++    // one queued behind it (vif1Ahead() == 2).
++    TrackedVif1 *nextEarlyVif1()
++    {
++        if (s_trackedVif1.empty())
++            return nullptr;
++        TrackedVif1 &front = s_trackedVif1.front();
++        if (!front.early)
++            return front.started ? &front : nullptr;
++        if (vif1Ahead() >= 2u && front.started && s_trackedVif1.size() >= 2u && !s_trackedVif1[1].early)
++            return &s_trackedVif1[1];
++        return nullptr;
++    }
++
++    void armVif1EarlyDue()
++    {
++        uint64_t due = UINT64_MAX;
++        if (const TrackedVif1 *next = nextEarlyVif1(); next && s_vu1CyclesPerByte > 0.0)
++            due = next->kickCycle + static_cast<uint64_t>(static_cast<double>(next->bytes) * s_vu1CyclesPerByte);
++        g_vif1EarlyDue.store(due, std::memory_order_relaxed);
++    }
 +}
 +
  namespace
  {
      inline void inRange(uint32_t offset, size_t bytes, size_t regionSize, const char *op, uint32_t address)
-@@ -99,6 +161,33 @@ namespace
+@@ -99,6 +199,33 @@ namespace
  
      constexpr uint32_t kGsCsrRegOffset = 0x1000u;
  
@@ -16223,7 +16261,7 @@ index 37b6a4d..63b5be5 100644
      // Atomically apply a 32-bit write to one half (off=0 low dword, off=4 high
      // dword) of the GS CSR register. Bits 0..1 of the low dword (SIGNAL/FINISH) are
      // write-one-to-clear; everything else is a plain merge. Uses compare_exchange
-@@ -246,6 +335,7 @@ PS2Memory::PS2Memory()
+@@ -246,6 +373,7 @@ PS2Memory::PS2Memory()
  
  PS2Memory::~PS2Memory()
  {
@@ -16231,7 +16269,7 @@ index 37b6a4d..63b5be5 100644
      if (m_rdram)
      {
          delete[] m_rdram;
-@@ -534,6 +624,8 @@ uint8_t *PS2Memory::mapVuMemory(uint32_t physAddr, uint32_t size, uint32_t &offs
+@@ -534,6 +662,8 @@ uint8_t *PS2Memory::mapVuMemory(uint32_t physAddr, uint32_t size, uint32_t &offs
  
  const uint8_t *PS2Memory::mapVuMemory(uint32_t physAddr, uint32_t size, uint32_t &offset, uint32_t &limit) const
  {
@@ -16240,7 +16278,7 @@ index 37b6a4d..63b5be5 100644
      auto mapRange = [&](uint32_t base, uint32_t rangeSize, const uint8_t *ptr) -> const uint8_t *
      {
          if (!ptr || physAddr < base)
-@@ -746,6 +838,8 @@ uint32_t PS2Memory::read32(uint32_t address)
+@@ -746,6 +876,8 @@ uint32_t PS2Memory::read32(uint32_t address)
      {
          uint32_t off = address & 7;
          const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
@@ -16249,7 +16287,7 @@ index 37b6a4d..63b5be5 100644
          if (regOff == kGsCsrRegOffset)
          {
              uint64_t val = gs_regs.csr.load();
-@@ -793,6 +887,8 @@ uint64_t PS2Memory::read64(uint32_t address)
+@@ -793,6 +925,8 @@ uint64_t PS2Memory::read64(uint32_t address)
      if (isGsPrivReg(address))
      {
          const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
@@ -16258,7 +16296,7 @@ index 37b6a4d..63b5be5 100644
          if (regOff == kGsCsrRegOffset)
          {
              return gs_regs.csr.load();
-@@ -955,6 +1051,8 @@ void PS2Memory::write32(uint32_t address, uint32_t value)
+@@ -955,6 +1089,8 @@ void PS2Memory::write32(uint32_t address, uint32_t value)
      {
          uint32_t off = address & 7;
          const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
@@ -16267,7 +16305,7 @@ index 37b6a4d..63b5be5 100644
          if (regOff == kGsCsrRegOffset)
          {
              // CSR: bits 0..1 of the low dword are write-one-to-clear status bits.
-@@ -966,6 +1064,7 @@ void PS2Memory::write32(uint32_t address, uint32_t value)
+@@ -966,6 +1102,7 @@ void PS2Memory::write32(uint32_t address, uint32_t value)
              uint64_t mask = 0xFFFFFFFFULL << (off * 8);
              uint64_t newVal = (*reg & ~mask) | ((uint64_t)value << (off * 8));
              *reg = newVal;
@@ -16275,7 +16313,7 @@ index 37b6a4d..63b5be5 100644
          }
          return;
      }
-@@ -1014,6 +1113,8 @@ void PS2Memory::write64(uint32_t address, uint64_t value)
+@@ -1014,6 +1151,8 @@ void PS2Memory::write64(uint32_t address, uint64_t value)
      if (isGsPrivReg(address))
      {
          const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
@@ -16284,7 +16322,7 @@ index 37b6a4d..63b5be5 100644
          if (regOff == kGsCsrRegOffset)
          {
              // CSR: bits 0..1 are write-one-to-clear status bits. Done as a single
-@@ -1023,6 +1124,7 @@ void PS2Memory::write64(uint32_t address, uint64_t value)
+@@ -1023,6 +1162,7 @@ void PS2Memory::write64(uint32_t address, uint64_t value)
          else if (uint64_t *reg = gsRegPtr(gs_regs, address))
          {
              *reg = value;
@@ -16292,7 +16330,7 @@ index 37b6a4d..63b5be5 100644
          }
          return;
      }
-@@ -1081,6 +1183,15 @@ void PS2Memory::write128(uint32_t address, __m128i value)
+@@ -1081,6 +1221,15 @@ void PS2Memory::write128(uint32_t address, __m128i value)
      {
          alignas(16) uint8_t fifoData[16];
          _mm_storeu_si128(reinterpret_cast<__m128i *>(fifoData), value);
@@ -16308,7 +16346,7 @@ index 37b6a4d..63b5be5 100644
          processVIF1Data(fifoData, sizeof(fifoData));
          return;
      }
-@@ -1124,6 +1235,23 @@ void PS2Memory::write128(uint32_t address, __m128i value)
+@@ -1124,6 +1273,23 @@ void PS2Memory::write128(uint32_t address, __m128i value)
  
  bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
  {
@@ -16332,7 +16370,7 @@ index 37b6a4d..63b5be5 100644
      size_t timerIndex = 0u;
      uint32_t timerOffset = 0u;
      if (decodeEeTimerRegister(address, timerIndex, timerOffset))
-@@ -1166,6 +1294,8 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
+@@ -1166,6 +1332,8 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
          m_ioRegisters[address] = value;
          const uint32_t off = address & 7u;
          const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
@@ -16341,7 +16379,7 @@ index 37b6a4d..63b5be5 100644
          if (regOff == kGsCsrRegOffset)
          {
              writeCsrHalf(gs_regs.csr, off, value);
-@@ -1174,6 +1304,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
+@@ -1174,6 +1342,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
          {
              const uint64_t mask = 0xFFFFFFFFull << (off * 8u);
              *reg = (*reg & ~mask) | (static_cast<uint64_t>(value) << (off * 8u));
@@ -16349,7 +16387,7 @@ index 37b6a4d..63b5be5 100644
          }
          m_gsWriteCount.fetch_add(1, std::memory_order_relaxed);
          return true;
-@@ -1323,7 +1454,13 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
+@@ -1323,7 +1492,13 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                      pt.srcAddr = srcAddr;
                      pt.qwc = qwCount;
                      if (channelBase == 0x1000A000u)
@@ -16363,7 +16401,7 @@ index 37b6a4d..63b5be5 100644
                      else if (channelBase == 0x10009000u)
                          m_pendingVif1Transfers.push_back(pt);
                      else if (channelBase == 0x10008000u)
-@@ -1344,7 +1481,12 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
+@@ -1344,7 +1519,12 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                      uint32_t asr1 = m_ioRegisters[channelBase + 0x50];
                      uint32_t asp = (chcr >> 4) & 0x3u;
                      const bool tieEnabled = (chcr & (1u << 7)) != 0u;
@@ -16377,7 +16415,7 @@ index 37b6a4d..63b5be5 100644
                      std::vector<uint8_t> chainBuf;
  
                      auto appendData = [&](uint32_t srcAddr, uint32_t qwCount)
-@@ -1405,7 +1547,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
+@@ -1405,7 +1585,7 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                      int tagsProcessed = 0;
                      uint32_t lastTagUpper = (chcr >> 16) & 0xFFFFu;
  
@@ -16386,7 +16424,7 @@ index 37b6a4d..63b5be5 100644
                      {
                          const uint32_t currentTagAddr = tagAddr;
                          const bool tagInSPR = isScratchpad(tagAddr);
-@@ -1521,6 +1663,25 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
+@@ -1521,6 +1701,25 @@ bool PS2Memory::writeIORegister(uint32_t address, uint32_t value)
                              break;
                      }
  
@@ -16412,7 +16450,7 @@ index 37b6a4d..63b5be5 100644
                      m_ioRegisters[channelBase + 0x30] = tagAddr;
                      m_ioRegisters[channelBase + 0x40] = asr0;
                      m_ioRegisters[channelBase + 0x50] = asr1;
-@@ -1662,6 +1823,7 @@ void PS2Memory::completeDmacChannel(uint32_t channelBase, uint32_t cause)
+@@ -1662,6 +1861,7 @@ void PS2Memory::completeDmacChannel(uint32_t channelBase, uint32_t cause)
  
  void PS2Memory::processPendingTransfers()
  {
@@ -16420,7 +16458,7 @@ index 37b6a4d..63b5be5 100644
      const bool hadGif = !m_pendingGifTransfers.empty();
      uint32_t observedGifQwc = 0u;
      for (const auto &transfer : m_pendingGifTransfers)
-@@ -1679,6 +1841,36 @@ void PS2Memory::processPendingTransfers()
+@@ -1679,6 +1879,36 @@ void PS2Memory::processPendingTransfers()
          gifStat = (gifStat & ~kGifFqcMask) | (observedGifQwc << 24u);
      }
  
@@ -16457,7 +16495,7 @@ index 37b6a4d..63b5be5 100644
      for (size_t idx = 0; idx < m_pendingGifTransfers.size(); ++idx)
      {
          auto &p = m_pendingGifTransfers[idx];
-@@ -1859,7 +2051,7 @@ void PS2Memory::processPendingTransfers()
+@@ -1859,7 +2089,7 @@ void PS2Memory::processPendingTransfers()
      }
      m_pendingVif1Transfers.clear();
  
@@ -16466,7 +16504,7 @@ index 37b6a4d..63b5be5 100644
          m_gifArbiter->drain();
  
      static constexpr uint32_t GIF_CHANNEL = 0x1000A000;
-@@ -1882,7 +2074,7 @@ void PS2Memory::processPendingTransfers()
+@@ -1882,7 +2112,7 @@ void PS2Memory::processPendingTransfers()
          m_ioRegisters[D_STAT] = dstat;
      };
  
@@ -16475,7 +16513,7 @@ index 37b6a4d..63b5be5 100644
      {
          raiseDStatChannel(2u); // GIF channel
          queueCompletedDmacCause(2u);
-@@ -1907,6 +2099,9 @@ void PS2Memory::processPendingTransfers()
+@@ -1907,6 +2137,9 @@ void PS2Memory::processPendingTransfers()
  
  void PS2Memory::queueCompletedDmacCause(uint32_t cause)
  {
@@ -16485,7 +16523,7 @@ index 37b6a4d..63b5be5 100644
      std::lock_guard<std::mutex> lock(m_completedDmacMutex);
      m_completedDmacCauses.push_back(cause);
  }
-@@ -1919,6 +2114,27 @@ std::vector<uint32_t> PS2Memory::consumeCompletedDmacCauses()
+@@ -1919,6 +2152,27 @@ std::vector<uint32_t> PS2Memory::consumeCompletedDmacCauses()
      return causes;
  }
  
@@ -16513,7 +16551,7 @@ index 37b6a4d..63b5be5 100644
  void PS2Memory::flushMaskedPath3Packets(bool drainImmediately)
  {
      if (m_path3Masked || m_path3MaskedFifo.empty())
-@@ -1932,6 +2148,13 @@ void PS2Memory::flushMaskedPath3Packets(bool drainImmediately)
+@@ -1932,6 +2186,13 @@ void PS2Memory::flushMaskedPath3Packets(bool drainImmediately)
              m_gifPacketCallback(packetData, packetSize);
      };
  
@@ -16527,7 +16565,7 @@ index 37b6a4d..63b5be5 100644
      for (const auto &packet : m_path3MaskedFifo)
      {
          if (packet.size() >= 16u)
-@@ -1950,6 +2173,15 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t
+@@ -1950,6 +2211,15 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t
  
      if (pathId == GifPathId::Path3)
      {
@@ -16543,7 +16581,7 @@ index 37b6a4d..63b5be5 100644
          if (m_path3Masked)
          {
              m_path3MaskedFifo.emplace_back(data, data + sizeBytes);
-@@ -2280,6 +2512,13 @@ int PS2Memory::pollDmaRegisters()
+@@ -2280,6 +2550,13 @@ int PS2Memory::pollDmaRegisters()
  
  uint32_t PS2Memory::readIORegister(uint32_t address)
  {
@@ -16557,7 +16595,7 @@ index 37b6a4d..63b5be5 100644
      size_t timerIndex = 0u;
      uint32_t timerOffset = 0u;
      if (decodeEeTimerRegister(address, timerIndex, timerOffset))
-@@ -2306,6 +2545,8 @@ uint32_t PS2Memory::readIORegister(uint32_t address)
+@@ -2306,6 +2583,8 @@ uint32_t PS2Memory::readIORegister(uint32_t address)
          // path above; kept correct for direct callers.
          const uint32_t off = address & 7u;
          const uint32_t regOff = (address - PS2_GS_PRIV_REG_BASE) & ~0x7u;
@@ -16566,7 +16604,7 @@ index 37b6a4d..63b5be5 100644
          if (regOff == kGsCsrRegOffset)
          {
              return static_cast<uint32_t>((gs_regs.csr.load() >> (off * 8u)) & 0xFFFFFFFFull);
-@@ -2361,6 +2602,13 @@ uint32_t PS2Memory::readIORegister(uint32_t address)
+@@ -2361,6 +2640,13 @@ uint32_t PS2Memory::readIORegister(uint32_t address)
          {
              if ((address & 0xFF) == 0x00)
              {
@@ -16580,7 +16618,7 @@ index 37b6a4d..63b5be5 100644
                  uint32_t channelStatus = m_ioRegisters[address] & ~0x100u;
                  m_ioRegisters[address] = channelStatus;
                  return channelStatus;
-@@ -2542,3 +2790,367 @@ void PS2Memory::clearModifiedFlag(uint32_t address, uint32_t size)
+@@ -2542,3 +2828,370 @@ void PS2Memory::clearModifiedFlag(uint32_t address, uint32_t size)
          }
      }
  }
@@ -16687,9 +16725,7 @@ index 37b6a4d..63b5be5 100644
 +                TrackedVif1 &tracked = s_trackedVif1.front();
 +                tracked.started = true;
 +                tracked.vu1Start = g_vu1CyclesRun.load(std::memory_order_relaxed);
-+                if (s_vu1CyclesPerByte > 0.0)
-+                    g_vif1EarlyDue.store(tracked.kickCycle + static_cast<uint64_t>(static_cast<double>(tracked.bytes) * s_vu1CyclesPerByte),
-+                                         std::memory_order_relaxed);
++                armVif1EarlyDue();
 +            }
 +        }
 +
@@ -16736,11 +16772,11 @@ index 37b6a4d..63b5be5 100644
 +            {
 +                const TrackedVif1 tracked = s_trackedVif1.front();
 +                s_trackedVif1.pop_front();
-+                g_vif1EarlyDue.store(UINT64_MAX, std::memory_order_relaxed);
 +                const double perByte = static_cast<double>(g_vu1CyclesRun.load(std::memory_order_relaxed) - tracked.vu1Start) /
 +                                       static_cast<double>(std::max<uint64_t>(tracked.bytes, 1u));
 +                s_vu1CyclesPerByte = s_vu1CyclesPerByte == 0.0 ? perByte : s_vu1CyclesPerByte * 0.7 + perByte * 0.3;
 +                completedEarly = tracked.early;
++                armVif1EarlyDue(); // the next one (perhaps already completed: it was queued behind)
 +            }
 +            if (completedEarly)
 +                job.completesCause = -1; // reported at PS2 time already
@@ -16833,6 +16869,7 @@ index 37b6a4d..63b5be5 100644
 +                job.regOffset = s_nextTrackedId++;
 +                s_trackedVif1.push_back(TrackedVif1{job.regOffset, g_eeCycleSnapshot.load(std::memory_order_relaxed),
 +                                                    job.data.size()});
++                armVif1EarlyDue(); // queued behind a completed one: it may be next
 +            }
 +            if (job.completesCause >= 0 && job.completesCause < 3)
 +                ++m_dmaOutstanding[static_cast<size_t>(job.completesCause)];
@@ -16853,14 +16890,17 @@ index 37b6a4d..63b5be5 100644
 +    std::array<uint32_t, 3> outstanding{};
 +    {
 +        std::lock_guard<std::mutex> lock(m_dmaWorkerMutex);
-+        if (g_vif1EarlyNow.exchange(false, std::memory_order_relaxed) && !s_trackedVif1.empty() &&
-+            s_trackedVif1.front().started && !s_trackedVif1.front().early)
++        if (g_vif1EarlyNow.exchange(false, std::memory_order_relaxed))
 +        {
-+            s_trackedVif1.front().early = true;
-+            m_dmaFinishedCauses.push_back(1u);
-+            g_vif1EarlyCount.fetch_add(1u, std::memory_order_relaxed);
-+            if (g_frameLogOn)
-+                ps2xFrameLog('X', static_cast<int64_t>(s_trackedVif1.front().bytes));
++            if (TrackedVif1 *next = nextEarlyVif1())
++            {
++                next->early = true;
++                m_dmaFinishedCauses.push_back(1u);
++                g_vif1EarlyCount.fetch_add(1u, std::memory_order_relaxed);
++                if (g_frameLogOn)
++                    ps2xFrameLog('X', static_cast<int64_t>(next->bytes));
++            }
++            armVif1EarlyDue();
 +        }
 +        if (m_dmaFinishedCauses.empty())
 +            return;
@@ -16921,14 +16961,15 @@ index 37b6a4d..63b5be5 100644
 +    }
 +    {
 +        std::unique_lock<std::mutex> lock(m_dmaWorkerMutex);
-+        // Bounded lag: the game may run at most two vblanks ahead of the
-+        // transfers (and drawing) that come before its display changes: wait
-+        // while a display write from more than two vblanks ago is still queued.
-+        // (Not "two vblanks after the last one forwarded": then the second
-+        // register write of every flip after a 3-vblank frame waited for the
-+        // whole frame's VU1 work.)
++        // Bounded lag: the game may run at most two vblanks (a 30 frames/s
++        // frame) per transfer allowed ahead (vif1Ahead) ahead of the transfers
++        // (and drawing) that come before its display changes: wait while a
++        // display write from longer ago than that is still queued. (Not "after
++        // the last one forwarded": then the second register write of every flip
++        // after a 3-vblank frame waited for the whole frame's VU1 work.)
++        const uint64_t maxLag = 2u * vif1Ahead();
 +        const auto lagging = [&]()
-+        { return !m_dmaPendingDisplayTicks.empty() && vsyncTick > m_dmaPendingDisplayTicks.front() + 2u; };
++        { return !m_dmaPendingDisplayTicks.empty() && vsyncTick > m_dmaPendingDisplayTicks.front() + maxLag; };
 +        if (lagging())
 +        {
 +            const auto start = std::chrono::steady_clock::now();

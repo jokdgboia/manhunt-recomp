@@ -1,0 +1,2296 @@
+diff --git a/ps2xRuntime/CMakeLists.txt b/ps2xRuntime/CMakeLists.txt
+index b72a3e7..ea868e0 100644
+--- a/ps2xRuntime/CMakeLists.txt
++++ b/ps2xRuntime/CMakeLists.txt
+@@ -398,6 +398,7 @@ add_library(ps2_runtime STATIC
+     src/lib/vu/ps2_vu1_upper.cpp
+     src/lib/vu/ps2_vu1_lower.cpp
+     src/lib/vu/ps2_vu1_aot.cpp
++    src/lib/vu/ps2_vu1_units.cpp
+     src/lib/games_database.cpp
+ )
+ 
+diff --git a/ps2xRuntime/include/ps2_runtime.h b/ps2xRuntime/include/ps2_runtime.h
+index 1d073d4..061604c 100644
+--- a/ps2xRuntime/include/ps2_runtime.h
++++ b/ps2xRuntime/include/ps2_runtime.h
+@@ -504,6 +504,7 @@ private:
+     PS2Vfs m_vfs;
+     VU1Interpreter m_vu0{VU1Interpreter::Unit::VU0};
+     VU1Interpreter m_vu1{VU1Interpreter::Unit::VU1};
++    std::unique_ptr<class Vu1Units> m_vu1Units; // VU1 programs on helper threads (PS2X_VU1_THREADS)
+     R5900Context m_cpuContext;
+     std::unique_ptr<EeScheduler> m_eeScheduler;
+     mutable std::mutex m_eeKernelStateMutex;
+diff --git a/ps2xRuntime/include/runtime/ps2_memory.h b/ps2xRuntime/include/runtime/ps2_memory.h
+index 9c65908..431d178 100644
+--- a/ps2xRuntime/include/runtime/ps2_memory.h
++++ b/ps2xRuntime/include/runtime/ps2_memory.h
+@@ -261,6 +261,8 @@ struct JumpTable
+     std::vector<uint32_t> targets; // Jump targets
+ };
+ 
++class Vu1Units;
++
+ class PS2Memory
+ {
+ public:
+@@ -361,6 +363,10 @@ public:
+     bool dmaWorkerActive() const { return m_dmaWorkerStarted; }
+     bool onDmaWorkerThread() const;
+     uint32_t dmaWorkerFbrst() const { return m_dmaWorkerFbrst.load(std::memory_order_relaxed); }
++    // VU1 programs on helper threads (runtime/ps2_vu1_units.h), used by the
++    // DMA worker only.
++    void setVu1Units(Vu1Units *units) { m_vu1Units = units; }
++    Vu1Units *vu1UnitsHere() const;
+     // A display register write, kept in order behind the DMA queued before it.
+     void queueOrderedDisplayWrite(uint32_t regOffset, uint64_t value, uint64_t vsyncTick);
+     void stopDmaWorker();
+@@ -477,6 +483,7 @@ public:
+     bool m_dmaWorkerStop = false;
+     bool m_dmaWorkerStarted = false;
+     std::atomic<uint32_t> m_dmaWorkerFbrst{0u};
++    Vu1Units *m_vu1Units = nullptr;
+     std::function<void()> m_dmaOnCompletion;
+     std::function<void(uint32_t, uint64_t, uint64_t)> m_dmaDisplayWrite;
+     std::function<uint32_t()> m_dmaVu0Fbrst;
+diff --git a/ps2xRuntime/include/runtime/ps2_vu1.h b/ps2xRuntime/include/runtime/ps2_vu1.h
+index c35fd2b..68a578e 100644
+--- a/ps2xRuntime/include/runtime/ps2_vu1.h
++++ b/ps2xRuntime/include/runtime/ps2_vu1.h
+@@ -2,6 +2,7 @@
+ #define PS2_VU1_H
+ 
+ #include <array>
++#include <vector>
+ #include <cstdint>
+ #include <memory>
+ 
+@@ -13,6 +14,221 @@ class PS2Memory;
+ template <int Part>
+ struct Vu1AotPart;
+ 
++// Tracking for running VU1 programs on another thread from a guessed starting
++// state (ps2_vu1_units.cpp): what the programs read of the state they started
++// with (live-ins) and what they wrote. Afterwards the guess is compared with
++// the real starting state on exactly the live-ins; the end state is the real
++// one with the written parts taken from the run. Lanes use the instruction
++// "dest" bits: x = 8, y = 4, z = 2, w = 1.
++struct Vu1Track
++{
++    enum : uint32_t
++    {
++        kAccLanes = 0xFu,
++        kQ = 1u << 4,
++        kP = 1u << 5,
++        kI = 1u << 6,
++        kR = 1u << 7,
++        kMac = 1u << 8,
++        kStatus = 1u << 9, // a status read that depends on the starting status
++        kClip = 1u << 10,  // a clip read that depends on the starting clip flags
++    };
++    uint64_t liveVf[2] = {0u, 0u}; // 4 bits per register: registers 0-15, 16-31
++    uint64_t writtenVf[2] = {0u, 0u};
++    uint32_t liveVi = 0u, writtenVi = 0u;
++    uint32_t liveMisc = 0u, writtenMisc = 0u; // ACC lanes, Q, P, I, R, MAC
++    // Status: FMAC flags set the current bits (0-3) and OR into the sticky
++    // bits (6-11); DIV sets bits 4-5 (and ORs them into 10-11); FSSET sets
++    // the sticky bits. Clip: each CLIP shifts 6 new bits in, FCSET sets all 24.
++    bool statusFmacWritten = false;
++    bool statusDivWritten = false;
++    bool stickySet = false;    // FSSET committed: the sticky bits no longer depend on the start
++    uint32_t stickyOr = 0u;    // sticky bits ORed in since the start (or the last FSSET)
++    uint32_t clipKnown = 0u;   // 6-bit groups of the clip flags set since the start (4 = all)
++    std::array<uint8_t, 1024> liveMem{};
++    std::array<uint8_t, 1024> writtenMem{};
++    std::array<uint8_t, 1024> liveMemXgkick{}; // debug: live-in lanes read by XGKICK (not a load)
++    // VF lanes holding a value loaded from a live-in memory lane that nothing
++    // has read yet: overwritten, it never mattered; read, the memory lane
++    // becomes a live-in; still there at the end, the commit puts the real
++    // starting value of that memory lane in the register.
++    uint64_t pendingVf[2] = {0u, 0u};
++    std::array<uint16_t, 128> pendingSource{}; // memory quadword per VF lane (4 * reg + lane, lane 0 = x)
++
++    void clear() { *this = Vu1Track{}; }
++    // Pending VF lanes (bits as in liveVf) that are read: their memory lanes are live-ins.
++    void confirmPending(uint32_t half, uint64_t bits)
++    {
++        bits &= pendingVf[half];
++        pendingVf[half] &= ~bits;
++        while (bits != 0u)
++        {
++            const uint32_t bit = static_cast<uint32_t>(__builtin_ctzll(bits));
++            bits &= bits - 1u;
++            const uint32_t laneBit = 1u << (bit & 3u);                // dest bit: 8 = x ... 1 = w
++            const uint32_t index = (half * 16u + bit / 4u) * 4u + (3u - (bit & 3u)); // lane 0 = x
++            liveMem[pendingSource[index] & 1023u] |= static_cast<uint8_t>(laneBit);
++        }
++    }
++    void readVf(uint32_t reg, uint32_t lanes)
++    {
++        if (reg == 0u || reg > 31u || lanes == 0u)
++            return;
++        const uint64_t m = static_cast<uint64_t>(lanes & 0xFu) << ((reg & 15u) * 4u);
++        liveVf[reg >> 4] |= m & ~writtenVf[reg >> 4];
++        if (pendingVf[reg >> 4] & m)
++            confirmPending(reg >> 4, m);
++    }
++    void writeVf(uint32_t reg, uint32_t lanes)
++    {
++        if (reg == 0u || reg > 31u)
++            return;
++        const uint64_t m = static_cast<uint64_t>(lanes & 0xFu) << ((reg & 15u) * 4u);
++        writtenVf[reg >> 4] |= m;
++        pendingVf[reg >> 4] &= ~m;
++    }
++    // LQ/LQI/LQD into `reg`: lanes the programs have not written are pending.
++    void loadVf(uint32_t byteAddress, uint32_t reg, uint32_t lanes)
++    {
++        if (reg == 0u || reg > 31u)
++            return;
++        const uint32_t q = (byteAddress >> 4) & 1023u;
++        const uint32_t live = lanes & ~writtenMem[q] & 0xFu;
++        if (live == 0u)
++            return;
++        pendingVf[reg >> 4] |= static_cast<uint64_t>(live) << ((reg & 15u) * 4u);
++        for (uint32_t c = 0; c < 4u; ++c)
++            if (live & (8u >> c))
++                pendingSource[reg * 4u + c] = static_cast<uint16_t>(q);
++    }
++    void readVi(uint32_t mask) { liveVi |= mask & ~writtenVi & 0xFFFEu; }
++    void writeVi(uint32_t mask) { writtenVi |= mask & 0xFFFEu; }
++    void readMisc(uint32_t bits) { liveMisc |= bits & ~writtenMisc; }
++    void writeMisc(uint32_t bits) { writtenMisc |= bits; }
++    void readMem(uint32_t byteAddress, uint32_t lanes)
++    {
++        const uint32_t q = (byteAddress >> 4) & 1023u;
++        liveMem[q] |= static_cast<uint8_t>(lanes & ~writtenMem[q] & 0xFu);
++    }
++    // XGKICK copying a quadword: lanes the programs have not written yet hold
++    // the starting value; they are not checked but patched into the packet at
++    // commit (Vu1Units). Returns those lanes.
++    uint32_t readMemXgkick(uint32_t byteAddress)
++    {
++        const uint32_t q = (byteAddress >> 4) & 1023u;
++        const uint8_t live = static_cast<uint8_t>(0xFu & ~writtenMem[q]);
++        liveMemXgkick[q] |= live;
++        return live;
++    }
++    void writeMem(uint32_t byteAddress, uint32_t lanes)
++    {
++        writtenMem[(byteAddress >> 4) & 1023u] |= static_cast<uint8_t>(lanes & 0xFu);
++    }
++    // FSxxx with this mask of status bits 0-11.
++    void readStatus(uint32_t mask)
++    {
++        uint32_t known = 0u;
++        if (statusFmacWritten)
++            known |= 0xFu;
++        if (statusDivWritten)
++            known |= 0x30u;
++        known |= stickySet ? 0xFC0u : (stickyOr & 0xFC0u);
++        if ((mask & 0xFFFu & ~known) != 0u)
++            liveMisc |= kStatus;
++    }
++    // FCxxx reading these clip flag bits.
++    void readClip(uint32_t mask)
++    {
++        const uint32_t known = clipKnown >= 4u ? 0xFFFFFFu : ((1u << (6u * clipKnown)) - 1u);
++        if ((mask & 0xFFFFFFu & ~known) != 0u)
++            liveMisc |= kClip;
++    }
++};
++
++// Q and I read by an upper instruction (the q and i operand forms).
++inline uint32_t vu1UpperMiscReads(uint32_t upper)
++{
++    const uint32_t op = upper & 0x3Fu;
++    uint32_t code = op;
++    if (op >= 0x3Cu)
++        code = (upper & 3u) | ((upper >> 4) & 0x7Cu); // special: ACC forms
++    switch (code)
++    {
++    case 0x1C: case 0x20: case 0x21: case 0x24: case 0x25:
++        return Vu1Track::kQ;
++    case 0x1E: case 0x22: case 0x23: case 0x26: case 0x27:
++        return Vu1Track::kI;
++    case 0x1D: case 0x1F: // MAXi, MINIi (not in the special table)
++        return op < 0x3Cu ? Vu1Track::kI : 0u;
++    default:
++        return 0u;
++    }
++}
++
++// Flags, P and R read or written by a lower instruction (not an I-bit pair).
++inline void vu1TrackLowerMisc(Vu1Track &t, uint32_t lower)
++{
++    const uint32_t op = (lower >> 25) & 0x7Fu;
++    const uint32_t imm12 = (((lower >> 21) & 1u) << 11) | (lower & 0x7FFu);
++    switch (op)
++    {
++    case 0x10: t.readClip(0xFFFFFFu); break;                  // FCEQ
++    case 0x12: t.readClip(lower & 0xFFFFFFu); break;          // FCAND
++    case 0x13: t.readClip(~lower & 0xFFFFFFu); break;         // FCOR
++    case 0x1C: t.readClip(0xFFFu); break;                     // FCGET
++    case 0x14: t.readStatus(0xFFFu); break;                   // FSEQ
++    case 0x16: t.readStatus(imm12); break;                    // FSAND
++    case 0x17: t.readStatus(~imm12 & 0xFFFu); break;          // FSOR
++    case 0x18: case 0x1A: case 0x1B: t.readMisc(Vu1Track::kMac); break; // FMEQ, FMAND, FMOR
++    case 0x40:
++    {
++        const uint32_t sp = (lower & 3u) | ((lower >> 4) & 0x7Cu);
++        if (sp == 0x64u) // MFP
++            t.readMisc(Vu1Track::kP);
++        else if (sp == 0x40u || sp == 0x43u) // RNEXT, RXOR
++        {
++            t.readMisc(Vu1Track::kR);
++            t.writeMisc(Vu1Track::kR);
++        }
++        else if (sp == 0x41u) // RGET
++            t.readMisc(Vu1Track::kR);
++        else if (sp == 0x42u) // RINIT
++            t.writeMisc(Vu1Track::kR);
++        break;
++    }
++    default:
++        break;
++    }
++}
++
++// A flag pipeline entry becoming visible.
++inline void vu1TrackFlags(Vu1Track &t, bool writesMac, bool writesStatus, uint32_t status, uint32_t extraSticky,
++                          bool writesSticky, bool writesClip, bool clipSet)
++{
++    if (writesMac)
++        t.writeMisc(Vu1Track::kMac);
++    if (writesStatus)
++    {
++        t.statusFmacWritten = true;
++        t.stickyOr |= (((status & 0xFu) | extraSticky) << 6) & 0xFC0u;
++    }
++    if (writesSticky)
++    {
++        t.stickySet = true;
++        t.stickyOr = 0u;
++    }
++    if (writesClip)
++        t.clipKnown = clipSet ? 4u : (t.clipKnown < 4u ? t.clipKnown + 1u : 4u);
++}
++
++// DIV / SQRT / RSQRT becoming visible (Q and status bits 4-5).
++inline void vu1TrackDiv(Vu1Track &t, uint32_t currentDi)
++{
++    t.writeMisc(Vu1Track::kQ);
++    t.statusDivWritten = true;
++    t.stickyOr |= (currentDi & 0x30u) << 6;
++}
++
+ struct VU1State
+ {
+     float vf[32][4];
+@@ -68,6 +284,27 @@ public:
+     VU1State &state() { return m_state; }
+     const VU1State &state() const { return m_state; }
+ 
++    // Each packet XGKICK finishes is appended to `capture` (a 32-bit size,
++    // then the bytes) when set; with `only` it is not sent to the GS.
++    void setGifCapture(std::vector<uint8_t> *capture, bool only, std::vector<uint16_t> *provenance = nullptr)
++    {
++        m_gifCapture = capture;
++        m_gifCaptureOnly = only;
++        m_gifCaptureProvenance = provenance;
++    }
++    // Record live-ins and writes into `track` while set (nullptr: off).
++    void setTrack(Vu1Track *track) { m_track = track; }
++    Vu1Track *track() const { return m_track; }
++    // Run code that is not PS2Memory's micro memory (memory == nullptr) with
++    // decoded-pair and translated-block caches keyed by this version (0: off).
++    void setCodeGeneration(uint64_t generation) { m_codeGenerationOverride = generation; }
++    // Count VU1 cycles into g_vu1CyclesRun (off for helper threads).
++    void setCountCycles(bool on) { m_countCycles = on; }
++    uint64_t cycle() const { return m_cycle; }
++    // Take over this register state with empty pipelines (what a program left
++    // after its E bit: everything committed).
++    void adoptState(const VU1State &state);
++
+ private:
+     template <int Part>
+     friend struct Vu1AotPart;
+@@ -75,6 +312,15 @@ private:
+     // Translated-block lookup, capture and checking state (ps2_vu1_aot.cpp).
+     struct AotState;
+     std::shared_ptr<AotState> m_aot;
++    std::vector<uint8_t> *m_gifCapture = nullptr;
++    bool m_gifCaptureOnly = false;
++    // With tracking: per captured packet quadword, the VU1 quadword it came from
++    // (bits 0-9) and the lanes that still held the starting value (bits 10-13).
++    std::vector<uint16_t> *m_gifCaptureProvenance = nullptr;
++    std::vector<uint16_t> m_xgkickProvenance;
++    Vu1Track *m_track = nullptr;
++    uint64_t m_codeGenerationOverride = 0u;
++    bool m_countCycles = true;
+ 
+     enum Pipeline : uint8_t
+     {
+@@ -129,6 +375,7 @@ private:
+         uint8_t upperVfShadowReg = 0;
+         uint8_t suppressedLowerVf = 0;
+     };
++    void trackPair(const DecodedInstructionPair &decoded);
+ 
+     struct FlagPipelineEntry
+     {
+@@ -143,6 +390,7 @@ private:
+         bool writesStatus = false;
+         bool writesSticky = false;
+         bool writesClip = false;
++        bool clipSet = false; // FCSET (all 24 bits), not a CLIP shift
+     };
+ 
+     struct ScalarPipelineEntry
+diff --git a/ps2xRuntime/include/runtime/ps2_vu1_aot.h b/ps2xRuntime/include/runtime/ps2_vu1_aot.h
+index 1471758..0e835b4 100644
+--- a/ps2xRuntime/include/runtime/ps2_vu1_aot.h
++++ b/ps2xRuntime/include/runtime/ps2_vu1_aot.h
+@@ -156,6 +156,9 @@ struct Vu1Aot
+                 vu.m_state.status = (vu.m_state.status & 0x03Fu) | (entry.status & 0xFC0u);
+             if (entry.writesClip)
+                 vu.m_state.clip = entry.clip;
++            if (vu.m_track)
++                vu1TrackFlags(*vu.m_track, entry.writesMac, entry.writesStatus, entry.status, entry.extraSticky,
++                              entry.writesSticky, entry.writesClip, entry.clipSet);
+             entry.valid = false;
+             vu.m_flagHead = (vu.m_flagHead + 1u) & (V::kMaxFlagEntries - 1u);
+             --vu.m_flagCount;
+@@ -193,6 +196,8 @@ struct Vu1Aot
+                 vu.m_state.q = vu.m_fdiv.value;
+                 const uint32_t currentDi = vu.m_fdiv.statusDi & 0x30u;
+                 vu.m_state.status = (vu.m_state.status & 0xFCFu) | currentDi | (currentDi << 6);
++                if (vu.m_track)
++                    vu1TrackDiv(*vu.m_track, currentDi);
+                 vu.m_fdiv = {};
+             }
+         }
+@@ -205,6 +210,8 @@ struct Vu1Aot
+             else
+             {
+                 vu.m_state.p = entry.value;
++                if (vu.m_track)
++                    vu.m_track->writeMisc(Vu1Track::kP);
+                 entry = {};
+             }
+         }
+@@ -232,6 +239,8 @@ struct Vu1Aot
+                         words[c] = store.words[c];
+                 }
+                 std::memcpy(vu.m_activeVuData + store.address, words, sizeof(words));
++                if (vu.m_track)
++                    vu.m_track->writeMem(store.address, store.laneMask);
+             }
+             store.valid = false;
+             vu.m_storeHead = (vu.m_storeHead + 1u) & (V::kMaxPendingStores - 1u);
+@@ -587,6 +596,7 @@ struct Vu1Aot
+         entry.writesStatus = true;
+         entry.writesSticky = false;
+         entry.writesClip = false;
++        entry.clipSet = false;
+         // No noteCommitCycle: lazy flags (see blockEnd).
+     }
+ 
+@@ -602,6 +612,43 @@ struct Vu1Aot
+     {
+         vu.m_state.mac = mac;
+         vu.m_state.status = (vu.m_state.status & 0xFF0u) | (current & 0xFu) | ((stickyOr & 0xFu) << 6);
++        if (vu.m_track)
++            vu1TrackFlags(*vu.m_track, true, true, current, stickyOr, false, false, false);
++    }
++
++    // Live-in tracking (Vu1Track, only while vu.m_track is set). A block's VF,
++    // VI and ACC reads and writes are known when it is generated: the VU stalls
++    // on pending results, so within the block a read after a write sees it.
++    static VU1AOT_INLINE void trackBlock(V &vu, uint64_t readVf0, uint64_t readVf1, uint64_t writeVf0, uint64_t writeVf1,
++                                         uint32_t readVi, uint32_t writeVi, uint32_t readAcc, uint32_t writeAcc)
++    {
++        Vu1Track &t = *vu.m_track;
++        if ((t.pendingVf[0] | t.pendingVf[1]) != 0u)
++        {
++            // Pending loads: read in this block, they count; overwritten, not.
++            if (t.pendingVf[0] & readVf0)
++                t.confirmPending(0u, readVf0);
++            if (t.pendingVf[1] & readVf1)
++                t.confirmPending(1u, readVf1);
++            t.pendingVf[0] &= ~writeVf0;
++            t.pendingVf[1] &= ~writeVf1;
++        }
++        t.liveVf[0] |= readVf0 & ~t.writtenVf[0];
++        t.liveVf[1] |= readVf1 & ~t.writtenVf[1];
++        t.writtenVf[0] |= writeVf0;
++        t.writtenVf[1] |= writeVf1;
++        t.liveVi |= readVi & ~t.writtenVi;
++        t.writtenVi |= writeVi;
++        t.liveMisc |= readAcc & ~t.writtenMisc;
++        t.writtenMisc |= writeAcc;
++    }
++    // Q, I, P, R and flag reads at the pair that makes them (their writes land
++    // at commit times the block cannot know).
++    static VU1AOT_INLINE void trackPairMisc(V &vu, uint32_t upper, uint32_t lower, bool ibit)
++    {
++        vu.m_track->readMisc(vu1UpperMiscReads(upper));
++        if (!ibit)
++            vu1TrackLowerMisc(*vu.m_track, lower);
+     }
+ 
+     // normalizeFmacExactResult: flags (and the stored value) of a lane whose
+diff --git a/ps2xRuntime/src/lib/ps2_memory.cpp b/ps2xRuntime/src/lib/ps2_memory.cpp
+index 63b5be5..0695144 100644
+--- a/ps2xRuntime/src/lib/ps2_memory.cpp
++++ b/ps2xRuntime/src/lib/ps2_memory.cpp
+@@ -1,5 +1,6 @@
+ #include "runtime/ps2_framelog.h"
+ #include "runtime/ps2_memory.h"
++#include "runtime/ps2_vu1_units.h"
+ #include "runtime/ps2_address.h"
+ #include "runtime/gs/gs_frontend.h"
+ #include "ps2_log.h"
+@@ -2170,6 +2171,14 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t
+ {
+     if (!data || sizeBytes < 16)
+         return;
++    if (Vu1Units *units = vu1UnitsHere(); units && units->deferring())
++    {
++        // Behind the VU1 units it followed in the stream.
++        std::vector<uint8_t> copy(data, data + sizeBytes);
++        units->defer([this, pathId, copy = std::move(copy), drainImmediately, path2DirectHl]()
++                     { submitGifPacket(pathId, copy.data(), static_cast<uint32_t>(copy.size()), drainImmediately, path2DirectHl); });
++        return;
++    }
+ 
+     if (pathId == GifPathId::Path3)
+     {
+@@ -2831,6 +2840,11 @@ bool PS2Memory::onDmaWorkerThread() const
+     return t_onDmaWorker;
+ }
+ 
++Vu1Units *PS2Memory::vu1UnitsHere() const
++{
++    return t_onDmaWorker ? m_vu1Units : nullptr;
++}
++
+ void PS2Memory::setDmaWorkerHooks(std::function<void()> onCompletion,
+                                   std::function<void(uint32_t, uint64_t, uint64_t)> displayWrite,
+                                   std::function<uint32_t()> vu0Fbrst)
+@@ -2879,6 +2893,16 @@ void PS2Memory::dmaWorkerLoop()
+ #endif
+     for (;;)
+     {
++        if (Vu1Units *units = vu1UnitsHere(); units && units->pending())
++        {
++            bool idle = false;
++            {
++                std::lock_guard<std::mutex> lock(m_dmaWorkerMutex);
++                idle = m_dmaJobs.empty();
++            }
++            if (idle)
++                units->drain(); // nothing more to read: finish the units before sleeping
++        }
+         DmaJob job;
+         {
+             std::unique_lock<std::mutex> lock(m_dmaWorkerMutex);
+@@ -2921,49 +2945,75 @@ void PS2Memory::dmaWorkerLoop()
+             break;
+         case DmaJob::Kind::Display:
+             if (m_dmaDisplayWrite)
+-                m_dmaDisplayWrite(job.regOffset, job.value, job.vsyncTick);
++            {
++                if (Vu1Units *units = vu1UnitsHere(); units && units->deferring())
++                    units->defer([this, regOffset = job.regOffset, value = job.value, vsyncTick = job.vsyncTick]()
++                                 { m_dmaDisplayWrite(regOffset, value, vsyncTick); });
++                else
++                    m_dmaDisplayWrite(job.regOffset, job.value, job.vsyncTick);
++            }
+             break;
+         }
+         if (job.completesCause >= 0 && m_gifArbiter)
+-            m_gifArbiter->drain();
++        {
++            if (Vu1Units *units = vu1UnitsHere(); units && units->deferring())
++                units->defer([this]() { m_gifArbiter->drain(); });
++            else
++                m_gifArbiter->drain();
++        }
+         if (g_frameLogOn)
+             ps2xFrameLog('E', std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - jobStart).count(),
+                          job.completesCause,
+                          static_cast<int64_t>(g_vu1CyclesRun.load(std::memory_order_relaxed) - jobVu1Cycles)); // VU1 cycles
+ 
+-        bool finished = false;
++        // The job counts as done once its VU1 units are committed (the EE's
++        // waits and the completion interrupt follow the same order).
++        auto finishJob = [this, kind = job.kind, regOffset = job.regOffset, dataSize = job.data.size(),
++                                completesCause = job.completesCause]() mutable
+         {
+-            std::lock_guard<std::mutex> lock(m_dmaWorkerMutex);
+-            ++m_dmaJobsDone;
+-            m_dmaQueuedBytes -= job.data.size();
+-            bool completedEarly = false;
+-            if (job.kind == DmaJob::Kind::Vif1 && job.regOffset != 0u && !s_trackedVif1.empty() &&
+-                s_trackedVif1.front().id == job.regOffset)
+-            {
+-                const TrackedVif1 tracked = s_trackedVif1.front();
+-                s_trackedVif1.pop_front();
+-                g_vif1EarlyDue.store(UINT64_MAX, std::memory_order_relaxed);
+-                const double perByte = static_cast<double>(g_vu1CyclesRun.load(std::memory_order_relaxed) - tracked.vu1Start) /
+-                                       static_cast<double>(std::max<uint64_t>(tracked.bytes, 1u));
+-                s_vu1CyclesPerByte = s_vu1CyclesPerByte == 0.0 ? perByte : s_vu1CyclesPerByte * 0.7 + perByte * 0.3;
+-                completedEarly = tracked.early;
+-            }
+-            if (completedEarly)
+-                job.completesCause = -1; // reported at PS2 time already
+-            if (job.kind == DmaJob::Kind::Display)
+-            {
+-                if (!m_dmaPendingDisplayTicks.empty())
+-                    m_dmaPendingDisplayTicks.pop_front(); // forwarded in queue order
+-            }
+-            if (job.completesCause >= 0)
++            DmaJob job;
++            job.kind = kind;
++            job.regOffset = regOffset;
++            job.completesCause = completesCause;
++            const size_t jobBytes = dataSize;
++        bool finished = false;
+             {
+-                m_dmaFinishedCauses.push_back(static_cast<uint32_t>(job.completesCause));
+-                finished = true;
++                std::lock_guard<std::mutex> lock(m_dmaWorkerMutex);
++                ++m_dmaJobsDone;
++                m_dmaQueuedBytes -= jobBytes;
++                bool completedEarly = false;
++                if (job.kind == DmaJob::Kind::Vif1 && job.regOffset != 0u && !s_trackedVif1.empty() &&
++                    s_trackedVif1.front().id == job.regOffset)
++                {
++                    const TrackedVif1 tracked = s_trackedVif1.front();
++                    s_trackedVif1.pop_front();
++                    g_vif1EarlyDue.store(UINT64_MAX, std::memory_order_relaxed);
++                    const double perByte = static_cast<double>(g_vu1CyclesRun.load(std::memory_order_relaxed) - tracked.vu1Start) /
++                                           static_cast<double>(std::max<uint64_t>(tracked.bytes, 1u));
++                    s_vu1CyclesPerByte = s_vu1CyclesPerByte == 0.0 ? perByte : s_vu1CyclesPerByte * 0.7 + perByte * 0.3;
++                    completedEarly = tracked.early;
++                }
++                if (completedEarly)
++                    job.completesCause = -1; // reported at PS2 time already
++                if (job.kind == DmaJob::Kind::Display)
++                {
++                    if (!m_dmaPendingDisplayTicks.empty())
++                        m_dmaPendingDisplayTicks.pop_front(); // forwarded in queue order
++                }
++                if (job.completesCause >= 0)
++                {
++                    m_dmaFinishedCauses.push_back(static_cast<uint32_t>(job.completesCause));
++                    finished = true;
++                }
+             }
+-        }
+-        m_dmaWorkerProgress.notify_all();
+-        if (finished && m_dmaOnCompletion)
+-            m_dmaOnCompletion();
++            m_dmaWorkerProgress.notify_all();
++            if (finished && m_dmaOnCompletion)
++                m_dmaOnCompletion();
++        };
++        if (Vu1Units *units = vu1UnitsHere(); units && units->deferring())
++            units->defer(finishJob);
++        else
++            finishJob();
+     }
+ }
+ 
+diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
+index 5fbf5ea..814368b 100644
+--- a/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -1,4 +1,5 @@
+ #include "runtime/ps2_private_arena.h"
++#include "runtime/ps2_vu1_units.h"
+ #include <cstdlib>
+ #include <map>
+ #include <cstdio>
+@@ -1745,9 +1746,21 @@ bool PS2Runtime::syncCoreSubsystems()
+     m_memory.setGifArbiter(&m_gifArbiter);
+     // On the DMA worker the game's CPU context is not ours to touch: the D/T bit
+     // enables come from the transfer's start, and VPU-STAT is left alone.
++    if (!m_vu1Units && Vu1Units::threadsWanted() > 0u)
++    {
++        m_vu1Units = std::make_unique<Vu1Units>(m_vu1, m_gs, m_memory, m_memory.getVU1Code(), m_memory.getVU1Data(),
++                                                Vu1Units::threadsWanted());
++        m_memory.setVu1Units(m_vu1Units.get());
++    }
+     m_memory.setVu1MscalCallback([this](uint32_t startPC, uint32_t top, uint32_t itop)
+                                  {
+                                      const bool onWorker = m_memory.onDmaWorkerThread();
++                                     if (onWorker && m_vu1Units)
++                                     {
++                                         const uint32_t fbrst = m_memory.dmaWorkerFbrst();
++                                         m_vu1Units->mscal(startPC, top, itop, (fbrst & (1u << 10)) != 0u, (fbrst & (1u << 11)) != 0u);
++                                         return;
++                                     }
+                                      R5900Context *cpuContext = onWorker ? nullptr : (m_eeScheduler ? m_eeScheduler->currentContext() : nullptr);
+                                      if (!cpuContext && !onWorker)
+                                      {
+@@ -1767,6 +1780,12 @@ bool PS2Runtime::syncCoreSubsystems()
+     m_memory.setVu1MscntCallback([this](uint32_t top, uint32_t itop)
+                                  {
+                                      const bool onWorker = m_memory.onDmaWorkerThread();
++                                     if (onWorker && m_vu1Units)
++                                     {
++                                         const uint32_t fbrst = m_memory.dmaWorkerFbrst();
++                                         m_vu1Units->mscnt(top, itop, (fbrst & (1u << 10)) != 0u, (fbrst & (1u << 11)) != 0u);
++                                         return;
++                                     }
+                                      R5900Context *cpuContext = onWorker ? nullptr : (m_eeScheduler ? m_eeScheduler->currentContext() : nullptr);
+                                      if (!cpuContext && !onWorker)
+                                      {
+diff --git a/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp b/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp
+index 3a393a2..f2ec827 100644
+--- a/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp
++++ b/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp
+@@ -6,6 +6,7 @@ double ps2xHostSeconds();
+ #include <cstdio>
+ // Based on Blackline Interactive implementation
+ #include "runtime/ps2_memory.h"
++#include "runtime/ps2_vu1_units.h"
+ 
+ bool ps2Path3TraceActive();
+ extern uint64_t g_vif1ProgramStarts;
+@@ -385,6 +386,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+     } vif1Timer;
+ 
+     uint32_t pos = 0;
++    Vu1Units *const units = vu1UnitsHere();
+ 
+     while (pos + 4 <= sizeBytes)
+     {
+@@ -486,61 +488,70 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+         }
+         else if (opcode == VIF_MSKPATH3)
+         {
+-            // VIF command docs: MSKPATH3 uses IMMEDIATE bit 15.
+-            const bool wasMasked = m_path3Masked;
+-            m_path3Masked = (imm & 0x8000u) != 0u;
+-            static const bool s_onePacket = []()
++            // The PATH3 mask and its held packets change in order with the GS
++            // output: behind any VU1 units still running.
++            const auto mskpath3 = [this, imm]()
+             {
+-                const char *text = std::getenv("PS2X_PATH3_ONEPACKET");
+-                return !(text && text[0] == '0');
+-            }();
+-            if (!s_onePacket)
+-            {
+-                if (wasMasked && !m_path3Masked)
+-                    flushMaskedPath3Packets();
+-            }
+-            else if (wasMasked && !m_path3Masked && !m_path3MaskedFifo.empty())
+-            {
+-                // Unmasking lets the GIF start the next PATH3 packet; a mask set
+-                // again takes effect only when that packet (its EOP tag) ends.
+-                // Games use an unmask/mask pair per texture (RenderWare: one
+-                // GIF DMA chain holds every upload of the frame), so release
+-                // exactly one packet now. Anything still held when the VIF data
+-                // ends with PATH3 unmasked is released then.
+-                std::vector<uint8_t> &front = m_path3MaskedFifo.front();
+-                const uint32_t length = gifPacketLength(front.data(), front.size());
+-                if (length != 0u && length < front.size())
++                // VIF command docs: MSKPATH3 uses IMMEDIATE bit 15.
++                const bool wasMasked = m_path3Masked;
++                m_path3Masked = (imm & 0x8000u) != 0u;
++                static const bool s_onePacket = []()
+                 {
+-                    // Split the held chunk into its GIF packets once.
+-                    std::vector<std::vector<uint8_t>> parts;
+-                    size_t off = 0;
+-                    while (off < front.size())
++                    const char *text = std::getenv("PS2X_PATH3_ONEPACKET");
++                    return !(text && text[0] == '0');
++                }();
++                if (!s_onePacket)
++                {
++                    if (wasMasked && !m_path3Masked)
++                        flushMaskedPath3Packets();
++                }
++                else if (wasMasked && !m_path3Masked && !m_path3MaskedFifo.empty())
++                {
++                    // Unmasking lets the GIF start the next PATH3 packet; a mask set
++                    // again takes effect only when that packet (its EOP tag) ends.
++                    // Games use an unmask/mask pair per texture (RenderWare: one
++                    // GIF DMA chain holds every upload of the frame), so release
++                    // exactly one packet now. Anything still held when the VIF data
++                    // ends with PATH3 unmasked is released then.
++                    std::vector<uint8_t> &front = m_path3MaskedFifo.front();
++                    const uint32_t length = gifPacketLength(front.data(), front.size());
++                    if (length != 0u && length < front.size())
+                     {
+-                        uint32_t partLength = gifPacketLength(front.data() + off, front.size() - off);
+-                        if (partLength == 0u)
+-                            partLength = static_cast<uint32_t>(front.size() - off);
+-                        parts.emplace_back(front.begin() + static_cast<std::ptrdiff_t>(off),
+-                                           front.begin() + static_cast<std::ptrdiff_t>(off + partLength));
+-                        off += partLength;
++                        // Split the held chunk into its GIF packets once.
++                        std::vector<std::vector<uint8_t>> parts;
++                        size_t off = 0;
++                        while (off < front.size())
++                        {
++                            uint32_t partLength = gifPacketLength(front.data() + off, front.size() - off);
++                            if (partLength == 0u)
++                                partLength = static_cast<uint32_t>(front.size() - off);
++                            parts.emplace_back(front.begin() + static_cast<std::ptrdiff_t>(off),
++                                               front.begin() + static_cast<std::ptrdiff_t>(off + partLength));
++                            off += partLength;
++                        }
++                        m_path3MaskedFifo.erase(m_path3MaskedFifo.begin());
++                        m_path3MaskedFifo.insert(m_path3MaskedFifo.begin(),
++                                                 std::make_move_iterator(parts.begin()),
++                                                 std::make_move_iterator(parts.end()));
+                     }
++                    std::vector<uint8_t> packet = std::move(m_path3MaskedFifo.front());
+                     m_path3MaskedFifo.erase(m_path3MaskedFifo.begin());
+-                    m_path3MaskedFifo.insert(m_path3MaskedFifo.begin(),
+-                                             std::make_move_iterator(parts.begin()),
+-                                             std::make_move_iterator(parts.end()));
+-                }
+-                std::vector<uint8_t> packet = std::move(m_path3MaskedFifo.front());
+-                m_path3MaskedFifo.erase(m_path3MaskedFifo.begin());
+-                if (packet.size() >= 16u)
+-                {
+-                    if (m_gifArbiter)
++                    if (packet.size() >= 16u)
+                     {
+-                        m_gifArbiter->submit(GifPathId::Path3, packet.data(), static_cast<uint32_t>(packet.size()), false);
+-                        m_gifArbiter->drain();
++                        if (m_gifArbiter)
++                        {
++                            m_gifArbiter->submit(GifPathId::Path3, packet.data(), static_cast<uint32_t>(packet.size()), false);
++                            m_gifArbiter->drain();
++                        }
++                        else if (m_gifPacketCallback)
++                            m_gifPacketCallback(packet.data(), static_cast<uint32_t>(packet.size()));
+                     }
+-                    else if (m_gifPacketCallback)
+-                        m_gifPacketCallback(packet.data(), static_cast<uint32_t>(packet.size()));
+                 }
+-            }
++                };
++            if (units && units->deferring())
++                units->defer(mskpath3);
++            else
++                mskpath3();
+             continue;
+         }
+         else if (opcode == VIF_MARK)
+@@ -707,6 +718,8 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+                     }
+                     std::memcpy(m_vu1Code + destAddr, data + pos, copyBytes);
+                     markVU1CodeModified();
++                    if (units)
++                        units->codeWritten();
+                 }
+             }
+             pos += mpgBytes;
+@@ -944,6 +957,11 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+                     {
+                         uint32_t copyBytes = (bytesPerVector < 16u) ? bytesPerVector : 16u;
+                         std::memcpy(m_vu1Data + destOff, srcVec, copyBytes);
++                        if (units)
++                        {
++                            const uint32_t words = (copyBytes + 3u) / 4u; // lanes from x
++                            units->dataWritten(destOff, (0xF0u >> words) & 0xFu);
++                        }
+                         continue;
+                     }
+ 
+@@ -952,6 +970,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+                     const uint32_t colIdx = (cyclePos > 3u) ? 3u : cyclePos;
+                     const uint32_t maskCycle = (cyclePos > 3u) ? 3u : cyclePos;
+ 
++                    uint32_t writtenLanes = 0u;
+                     for (uint32_t field = 0u; field < 4u; ++field)
+                     {
+                         uint32_t maskSpec = 0u;
+@@ -993,6 +1012,7 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+                         }
+ 
+                         lanes[field] = writeVal;
++                        writtenLanes |= 8u >> field;
+                     }
+ 
+                     {
+@@ -1024,6 +1044,8 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+                         }
+                     }
+                     std::memcpy(m_vu1Data + destOff, lanes, sizeof(lanes));
++                    if (units && writtenLanes != 0u)
++                        units->dataWritten(destOff, writtenLanes);
+                 }
+             }
+             pos += totalBytes;
+@@ -1039,6 +1061,13 @@ void PS2Memory::processVIF1Data(const uint8_t *data, uint32_t sizeBytes)
+     }
+ 
+     // PATH3 left unmasked: the GIF keeps taking its packets.
+-    if (!m_path3Masked && !m_path3MaskedFifo.empty())
+-        flushMaskedPath3Packets();
++    const auto endFlush = [this]()
++    {
++        if (!m_path3Masked && !m_path3MaskedFifo.empty())
++            flushMaskedPath3Packets();
++    };
++    if (units && units->deferring())
++        units->defer(endFlush);
++    else
++        endFlush();
+ }
+diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp b/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp
+index 2af1316..4798f43 100644
+--- a/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp
++++ b/ps2xRuntime/src/lib/vu/ps2_vu1_core.cpp
+@@ -147,6 +147,12 @@ void VU1Interpreter::resetScheduler()
+     m_pendingHaltT = false;
+ }
+ 
++void VU1Interpreter::adoptState(const VU1State &state)
++{
++    m_state = state;
++    resetScheduler(); // empty pipelines; the working clip flags follow the state
++}
++
+ void VU1Interpreter::reset()
+ {
+     std::memset(&m_state, 0, sizeof(m_state));
+@@ -752,6 +758,7 @@ void VU1Interpreter::queueFcset(uint32_t clip)
+     noteCommitCycle(entry->readyCycle);
+     entry->clip = m_workingClip;
+     entry->writesClip = true;
++    entry->clipSet = true;
+ }
+ 
+ void VU1Interpreter::queueQ(float value, uint32_t latency, uint32_t statusDi)
+@@ -920,6 +927,9 @@ void VU1Interpreter::commitReadyPipelines()
+         }
+         if (entry.writesClip)
+             m_state.clip = entry.clip;
++        if (m_track)
++            vu1TrackFlags(*m_track, entry.writesMac, entry.writesStatus, entry.status, entry.extraSticky,
++                          entry.writesSticky, entry.writesClip, entry.clipSet);
+         entry = {};
+         m_flagHead = (m_flagHead + 1u) & (kMaxFlagEntries - 1u);
+         --m_flagCount;
+@@ -930,6 +940,8 @@ void VU1Interpreter::commitReadyPipelines()
+         m_state.q = m_fdiv.value;
+         const uint32_t currentDi = m_fdiv.statusDi & 0x30u;
+         m_state.status = (m_state.status & 0xFCFu) | currentDi | (currentDi << 6);
++        if (m_track)
++            vu1TrackDiv(*m_track, currentDi);
+         m_fdiv = {};
+     }
+ 
+@@ -938,6 +950,8 @@ void VU1Interpreter::commitReadyPipelines()
+         if (entry.valid && !pending(entry.readyCycle))
+         {
+             m_state.p = entry.value;
++            if (m_track)
++                m_track->writeMisc(Vu1Track::kP);
+             entry = {};
+         }
+     }
+@@ -964,6 +978,8 @@ void VU1Interpreter::commitReadyPipelines()
+                     oldWords[component] = store.words[component];
+             }
+             std::memcpy(m_activeVuData + store.address, oldWords, sizeof(oldWords));
++            if (m_track)
++                m_track->writeMem(store.address, store.laneMask);
+         }
+         store = {};
+         m_storeHead = (m_storeHead + 1u) & (kMaxPendingStores - 1u);
+@@ -1051,12 +1067,20 @@ void VU1Interpreter::progressXgkickCycles(uint64_t cycles)
+ 
+             const uint32_t qwordOffset = m_xgkick.copiedBytes;
+             const uint32_t firstSource = (m_xgkick.sourceAddress + m_xgkick.copiedBytes) % m_activeVuDataSize;
++            if (m_track)
++            {
++                const uint32_t live = m_track->readMemXgkick(firstSource);
++                if (m_gifCaptureProvenance)
++                    m_xgkickProvenance.push_back(static_cast<uint16_t>(((firstSource >> 4) & 1023u) | (live << 10)));
++            }
+             if (firstSource + 16u <= m_activeVuDataSize)
+             {
+                 std::memcpy(m_xgkick.packet.data() + m_xgkick.copiedBytes, m_activeVuData + firstSource, 16u);
+             }
+             else
+             {
++                if (m_track)
++                    m_track->liveMem[((firstSource >> 4) + 1u) & 1023u] |= 0xFu; // cannot be patched: checked
+                 for (uint32_t i = 0; i < 16u; ++i)
+                 {
+                     const uint32_t source = (m_xgkick.sourceAddress + m_xgkick.copiedBytes + i) % m_activeVuDataSize;
+@@ -1136,6 +1160,32 @@ void VU1Interpreter::finishXgkick()
+         }
+     }
+ 
++    if (m_gifCapture)
++    {
++        const uint32_t size = m_xgkick.totalBytes;
++        const uint8_t *sizeBytes = reinterpret_cast<const uint8_t *>(&size);
++        m_gifCapture->insert(m_gifCapture->end(), sizeBytes, sizeBytes + sizeof(size));
++        m_gifCapture->insert(m_gifCapture->end(), m_xgkick.packet.data(), m_xgkick.packet.data() + size);
++        if (m_gifCaptureProvenance)
++        {
++            const size_t quads = size / 16u;
++            if (m_xgkickProvenance.size() >= quads)
++                m_gifCaptureProvenance->insert(m_gifCaptureProvenance->end(), m_xgkickProvenance.begin(),
++                                               m_xgkickProvenance.begin() + static_cast<std::ptrdiff_t>(quads));
++            else
++            {
++                // Should not happen: mark the packet unpatchable (all lanes checked).
++                m_gifCaptureProvenance->insert(m_gifCaptureProvenance->end(), quads, static_cast<uint16_t>(0xFFFFu));
++            }
++            m_xgkickProvenance.clear();
++        }
++        if (m_gifCaptureOnly)
++        {
++            m_xgkick.active = false;
++            return;
++        }
++    }
++
+     if (m_activeMemory)
+     {
+         {
+@@ -1217,6 +1267,7 @@ void VU1Interpreter::startXgkick(uint32_t qwordAddress)
+         m_xgkick.active = false;
+         m_xgkick.currentTagEop = false;
+     }
++    m_xgkickProvenance.clear();
+     m_xgkick.active = true;
+     m_xgkick.sourceAddress = sourceAddress;
+     m_xgkick.cycleCredit = 1u; // XGKICK's issue cycle counts toward PATH1.
+@@ -1924,6 +1975,36 @@ namespace
+     }
+ }
+ 
++// Live-in tracking (Vu1Track) for one interpreted pair: the reads of both
++// instructions before either writes (they read the old values), VF/VI/ACC from
++// the decoded usage (the VU stalls on pending VF/VI/ACC results, so a read
++// after a write always sees it), Q, P, I, R and the flags by opcode.
++void VU1Interpreter::trackPair(const DecodedInstructionPair &d)
++{
++    Vu1Track &t = *m_track;
++    const InstructionUsage &u = d.upperUsage;
++    const InstructionUsage &l = d.lowerUsage;
++    for (uint8_t k = 0; k < u.vfReadCount && k < u.vfRead.size(); ++k)
++        t.readVf(u.vfRead[k].reg, u.vfRead[k].lanes);
++    for (uint8_t k = 0; k < l.vfReadCount && k < l.vfRead.size(); ++k)
++        t.readVf(l.vfRead[k].reg, l.vfRead[k].lanes);
++    t.readVi(static_cast<uint32_t>(u.viRead | l.viRead));
++    if ((u.accRead | l.accRead) != 0u)
++        t.readMisc(static_cast<uint32_t>(u.accRead | l.accRead) & Vu1Track::kAccLanes);
++    t.readMisc(vu1UpperMiscReads(d.upper));
++    if (!d.iBit)
++        vu1TrackLowerMisc(t, d.lower);
++
++    t.writeVf(u.vfWrite.reg, u.vfWrite.lanes);
++    if (l.vfWrite.reg != 0u && d.suppressedLowerVf != l.vfWrite.reg)
++        t.writeVf(l.vfWrite.reg, l.vfWrite.lanes);
++    t.writeVi(static_cast<uint32_t>(u.viWrite | l.viWrite));
++    if ((u.accWrite | l.accWrite) != 0u)
++        t.writeMisc(static_cast<uint32_t>(u.accWrite | l.accWrite) & Vu1Track::kAccLanes);
++    if (d.iBit)
++        t.writeMisc(Vu1Track::kI);
++}
++
+ void VU1Interpreter::execute(uint8_t *vuCode, uint32_t codeSize,
+                              uint8_t *vuData, uint32_t dataSize,
+                              GS &gs, PS2Memory *memory,
+@@ -2013,7 +2094,14 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+     const DecodedInstructionPair *decodedCache = nullptr;
+     uint64_t codeGeneration = 0u;
+     bool decodedStale = false;
+-    if (memory != nullptr &&
++    if (memory == nullptr && m_codeGenerationOverride != 0u)
++    {
++        codeGeneration = m_codeGenerationOverride;
++        decodedStale = !m_decodedCodeCacheValid || m_cachedVuCode != vuCode || m_cachedMemory != memory ||
++                       m_cachedCodeSize != codeSize || m_cachedCodeGeneration != codeGeneration;
++        decodedCache = m_decodedCodeCache.data();
++    }
++    else if (memory != nullptr &&
+         ((m_unit == Unit::VU1 && vuCode == memory->getVU1Code()) ||
+          (m_unit == Unit::VU0 && vuCode == memory->getVU0Code())))
+     {
+@@ -2146,6 +2234,9 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+         if (m_cycle >= budgetEnd)
+             return kStepStop;
+ 
++        if (m_track)
++            trackPair(decoded);
++
+         // Fast mode (default): commit VF/VI/ACC results at once. The VU stalls on
+         // every read of a pending VF/VI/ACC result (calculatePairReadyCycle
+         // models those stalls from the same latencies), so no instruction can
+@@ -2525,7 +2616,7 @@ void VU1Interpreter::run(uint8_t *vuCode, uint32_t codeSize,
+         m_pendingHaltT = false;
+     }
+     m_state.cycles = m_cycle;
+-    if (m_unit == Unit::VU1)
++    if (m_unit == Unit::VU1 && m_countCycles)
+         g_vu1CyclesRun.fetch_add(m_cycle - statsStartCycle, std::memory_order_relaxed);
+     if (useVuRounding && previousRoundingMode != -1)
+         std::fesetround(previousRoundingMode);
+diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_lower.cpp b/ps2xRuntime/src/lib/vu/ps2_vu1_lower.cpp
+index 3c80b6f..ae3f901 100644
+--- a/ps2xRuntime/src/lib/vu/ps2_vu1_lower.cpp
++++ b/ps2xRuntime/src/lib/vu/ps2_vu1_lower.cpp
+@@ -93,6 +93,8 @@ void VU1Interpreter::execLower(uint32_t instr, uint8_t *vuData, uint32_t dataSiz
+         if (addr + 16 <= dataSize)
+         {
+             float tmp[4];
++            if (m_track && it != 0 && dest != 0)
++                m_track->loadVf(addr, it, dest);
+             std::memcpy(tmp, vuData + addr, 16);
+             applyDest(m_state.vf[it], tmp, dest);
+         }
+@@ -134,6 +136,8 @@ void VU1Interpreter::execLower(uint32_t instr, uint8_t *vuData, uint32_t dataSiz
+             else
+                 comp = 3;
+             uint32_t v;
++            if (m_track && it != 0)
++                m_track->readMem(addr, 8u >> comp);
+             std::memcpy(&v, vuData + addr + comp * 4, 4);
+             if (it != 0)
+                 m_state.vi[it] = (int32_t)(int16_t)(v & 0xFFFF);
+@@ -452,6 +456,8 @@ void VU1Interpreter::execLower(uint32_t instr, uint8_t *vuData, uint32_t dataSiz
+                 if (addr + 16 <= dataSize)
+                 {
+                     float tmp[4];
++                    if (m_track && vfT != 0 && dest != 0)
++                        m_track->loadVf(addr, vfT, dest);
+                     std::memcpy(tmp, vuData + addr, 16);
+                     applyDest(m_state.vf[vfT], tmp, dest);
+                 }
+@@ -482,6 +488,8 @@ void VU1Interpreter::execLower(uint32_t instr, uint8_t *vuData, uint32_t dataSiz
+                 if (addr + 16 <= dataSize)
+                 {
+                     float tmp[4];
++                    if (m_track && vfT != 0 && dest != 0)
++                        m_track->loadVf(addr, vfT, dest);
+                     std::memcpy(tmp, vuData + addr, 16);
+                     applyDest(m_state.vf[vfT], tmp, dest);
+                 }
+@@ -596,6 +604,8 @@ void VU1Interpreter::execLower(uint32_t instr, uint8_t *vuData, uint32_t dataSiz
+                     else
+                         comp = 3;
+                     uint32_t v;
++                    if (m_track && viT != 0)
++                        m_track->readMem(addr, 8u >> comp);
+                     std::memcpy(&v, vuData + addr + comp * 4, 4);
+                     if (viT != 0)
+                         m_state.vi[viT] = (int32_t)(int16_t)(v & 0xFFFF);
+diff --git a/ps2xRuntime/include/runtime/ps2_vu1_units.h b/ps2xRuntime/include/runtime/ps2_vu1_units.h
+new file mode 100644
+index 0000000..9ddbc1e
+--- /dev/null
++++ b/ps2xRuntime/include/runtime/ps2_vu1_units.h
+@@ -0,0 +1,132 @@
++#ifndef PS2_VU1_UNITS_H
++#define PS2_VU1_UNITS_H
++
++#include "runtime/ps2_vu1.h"
++
++#include <array>
++#include <atomic>
++#include <condition_variable>
++#include <cstdint>
++#include <deque>
++#include <functional>
++#include <memory>
++#include <mutex>
++#include <thread>
++#include <vector>
++
++class GS;
++class PS2Memory;
++
++// VU1 programs on several cores (PS2X_VU1_THREADS=N helper threads; 0 = off).
++//
++// The DMA worker reads the VIF1 stream as before, but a VU1 program started by
++// MSCAL, with the MSCNTs and VIF writes that follow until the next MSCAL (a
++// "unit", usually one RenderWare object), is handed to a helper thread with a
++// copy of VU1 memory and registers as they are known at that moment: what the
++// VIF wrote so far and what earlier units left once they were committed. Units
++// still running are missing from that copy, so it is only a guess. The helper
++// records what the unit read of its starting state before writing it
++// (Vu1Track: register lanes, Q/P/I/R, flags, memory lanes). Units are then
++// committed in order on the DMA worker: the guess is compared with the real
++// starting state on exactly those parts; if equal, the unit's results are
++// exact and are taken (its writes merged into the real state, its GS packets
++// sent), otherwise the unit runs again here from the real state. Everything
++// else the DMA worker sends towards the GS (PATH2/PATH3 packets, display
++// writes, transfer completions) is queued behind the units it followed in the
++// stream, so the GS and the game see the same order as before.
++class Vu1Units
++{
++public:
++    Vu1Units(VU1Interpreter &truth, GS &gs, PS2Memory &memory, uint8_t *code, uint8_t *data, unsigned threads);
++    ~Vu1Units();
++
++    // PS2X_VU1_THREADS (default 0: off). PS2X_VU1_UNITCHECK=1 also runs every
++    // unit the old way and compares (slow; for testing).
++    static unsigned threadsWanted();
++
++    // DMA worker only.
++    bool pending() const { return m_recording != nullptr || !m_outputs.empty(); }
++    bool deferring() const { return pending() && !m_committing; }
++    void mscal(uint32_t pc, uint32_t top, uint32_t itop, bool dBit, bool tBit);
++    void mscnt(uint32_t top, uint32_t itop, bool dBit, bool tBit);
++    void dataWritten(uint32_t byteOffset, uint32_t lanes); // after the VIF wrote these lanes of VU1 data memory
++    void codeWritten();                                     // after an MPG upload
++    void defer(std::function<void()> fn);
++    void pump();  // commit what is ready, without waiting
++    void drain(); // finish everything; VU1 memory and the interpreter hold the real state
++
++    struct Stats
++    {
++        uint64_t units = 0, runs = 0, reruns = 0, checkFailures = 0, checkMismatches = 0;
++    };
++    Stats takeStats();
++
++private:
++    struct Unit;
++    struct Executor;
++
++    void closeRecording();
++    void dispatch(Unit *unit);
++    void commitFront(bool wait);
++    bool validate(const Unit &unit) const;
++    void merge(const Unit &unit);
++    void patchPackets(Unit &unit) const;
++    void rerun(Unit &unit);
++    void updateView(const Unit &unit);
++    void runOnExecutor(Executor &executor, Unit &unit);
++    void executorLoop(Executor *executor);
++    void startNewTruthIfIdle();
++    void checkAgainstOldWay(Unit &unit);
++    Unit *newUnit();
++    void releaseUnit(Unit *unit);
++
++    VU1Interpreter &m_truth;
++    GS &m_gs;
++    PS2Memory &m_memory;
++    uint8_t *m_code; // VU1 micro memory (16 KB): the VIF's view, always current
++    uint8_t *m_data; // VU1 data memory (16 KB): the VIF's view (committed units merged in)
++
++    // The real state as of the last committed unit (sequential semantics).
++    std::vector<uint8_t> m_trueData;
++    VU1State m_trueRegs{};
++    bool m_trueValid = false;
++
++    std::shared_ptr<std::vector<uint8_t>> m_codeSnapshot;
++    uint64_t m_codeGeneration = 1u;
++    bool m_codeDirty = true;
++
++    std::array<uint64_t, 4096> m_vifSeq{}; // per lane of m_data: event number of the last VIF write
++    uint64_t m_seq = 0u;
++
++    Unit *m_recording = nullptr;
++    uint64_t m_nextIndex = 0u;
++    uint32_t m_inFlight = 0u;
++    uint32_t m_maxInFlight = 8u;
++
++    struct Output
++    {
++        Unit *unit = nullptr; // a unit's run (its packets), else `call`
++        uint32_t run = 0u;
++        std::function<void()> call;
++    };
++    std::deque<Output> m_outputs;
++    bool m_committing = false;
++
++    std::vector<std::unique_ptr<Executor>> m_executors;
++    std::deque<Unit *> m_queue; // under m_mutex
++    std::mutex m_mutex;
++    std::condition_variable m_work;
++    std::condition_variable m_done;
++    bool m_stop = false;
++
++    mutable uint64_t m_why[11] = {};          // why guesses were wrong (statistics)
++    mutable std::array<uint64_t, 1024> m_whyQuad{};
++    mutable std::array<uint64_t, 32> m_whyVf{};
++    mutable std::array<uint64_t, 16> m_whyDistance{};
++    std::array<uint64_t, 1024> m_lastWriter{}; // unit index + 1 of the last program write per quadword
++    std::vector<Unit *> m_pool;
++    bool m_check = false;
++    Stats m_stats;
++};
++
++#endif
+diff --git a/ps2xRuntime/src/lib/vu/ps2_vu1_units.cpp b/ps2xRuntime/src/lib/vu/ps2_vu1_units.cpp
+new file mode 100644
+index 0000000..ba06b1b
+--- /dev/null
++++ b/ps2xRuntime/src/lib/vu/ps2_vu1_units.cpp
+@@ -0,0 +1,879 @@
++// VU1 programs on several cores: see runtime/ps2_vu1_units.h.
++#include "runtime/ps2_vu1_units.h"
++
++#include "runtime/ps2_memory.h"
++
++#include <algorithm>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++
++#if defined(__APPLE__)
++#include <pthread.h>
++#include <sys/qos.h>
++#endif
++
++extern std::atomic<uint64_t> g_vu1CyclesRun; // ps2_vu1_core.cpp
++double ps2xHostSeconds();                     // ps2_pad.cpp
++
++namespace
++{
++    constexpr uint32_t kCodeSize = PS2_VU1_CODE_SIZE;
++    constexpr uint32_t kDataSize = PS2_VU1_DATA_SIZE;
++    constexpr uint32_t kQuads = kDataSize / 16u;
++    constexpr uint32_t kRunBudget = 65536u; // cycles per program start, as before
++
++    uint32_t floatBits(float value)
++    {
++        uint32_t bits = 0u;
++        std::memcpy(&bits, &value, sizeof(bits));
++        return bits;
++    }
++
++    // Copy the lanes (dest bits: x = 8 ... w = 1) of one quadword.
++    void copyLanes(uint8_t *dst, const uint8_t *src, uint32_t lanes)
++    {
++        if ((lanes & 0xFu) == 0xFu)
++        {
++            std::memcpy(dst, src, 16u);
++            return;
++        }
++        for (uint32_t c = 0; c < 4u; ++c)
++            if ((lanes & (8u >> c)) != 0u)
++                std::memcpy(dst + c * 4u, src + c * 4u, 4u);
++    }
++
++    bool sameLanes(const uint8_t *a, const uint8_t *b, uint32_t lanes)
++    {
++        for (uint32_t c = 0; c < 4u; ++c)
++            if ((lanes & (8u >> c)) != 0u && std::memcmp(a + c * 4u, b + c * 4u, 4u) != 0)
++                return false;
++        return true;
++    }
++
++    uint32_t vfLanes(const uint64_t bits[2], uint32_t reg)
++    {
++        return static_cast<uint32_t>((bits[reg >> 4] >> ((reg & 15u) * 4u)) & 0xFu);
++    }
++}
++
++struct Vu1Units::Unit
++{
++    enum : uint8_t
++    {
++        kRun,
++        kResume,
++        kData,
++        kCode
++    };
++    struct Event
++    {
++        uint8_t kind = kRun;
++        bool dBit = false;
++        bool tBit = false;
++        uint8_t lanes = 0u;
++        uint32_t a = 0u, b = 0u, c = 0u; // Run: pc, top, itop; Resume: -, top, itop; Data: quadword
++        uint8_t bytes[16]{};
++        std::shared_ptr<std::vector<uint8_t>> code; // Code
++        uint64_t codeGeneration = 0u;
++    };
++
++    uint64_t index = 0u;
++    std::shared_ptr<std::vector<uint8_t>> code;
++    uint64_t codeGeneration = 0u;
++    std::vector<uint8_t> startData = std::vector<uint8_t>(kDataSize);
++    VU1State startRegs{};
++    std::vector<Event> events;
++    uint32_t runs = 0u;
++    uint64_t seqEnd = 0u;
++
++    std::vector<std::vector<uint8_t>> packets; // per run: size word + bytes per packet
++    std::vector<std::vector<uint16_t>> provenance; // per run: per packet quadword (Vu1Track XGKICK lanes)
++    std::vector<uint8_t> endData = std::vector<uint8_t>(kDataSize);
++    VU1State endRegs{};
++    Vu1Track track;
++    std::array<uint8_t, kQuads> vifLanes{};
++    uint64_t cycles = 0u;
++    std::atomic<int> state{0}; // 0 recording, 1 queued or running, 2 done
++    bool committed = false;
++    bool rerun = false;
++    uint32_t outputsLeft = 0u;
++};
++
++struct Vu1Units::Executor
++{
++    VU1Interpreter interp{VU1Interpreter::Unit::VU1};
++    std::vector<uint8_t> code = std::vector<uint8_t>(kCodeSize);
++    std::vector<uint8_t> data = std::vector<uint8_t>(kDataSize);
++    uint64_t codeGeneration = 0u;
++    std::thread thread;
++};
++
++unsigned Vu1Units::threadsWanted()
++{
++    const char *text = std::getenv("PS2X_VU1_THREADS");
++    if (!text)
++        return 0u;
++    const int value = std::atoi(text);
++    return value <= 0 ? 0u : static_cast<unsigned>(std::min(value, 12));
++}
++
++Vu1Units::Vu1Units(VU1Interpreter &truth, GS &gs, PS2Memory &memory, uint8_t *code, uint8_t *data, unsigned threads)
++    : m_truth(truth), m_gs(gs), m_memory(memory), m_code(code), m_data(data), m_trueData(kDataSize)
++{
++    m_check = std::getenv("PS2X_VU1_UNITCHECK") != nullptr;
++    m_maxInFlight = std::max(2u, threads * 2u);
++    for (unsigned i = 0; i < std::max(1u, threads); ++i)
++    {
++        auto executor = std::make_unique<Executor>();
++        executor->interp.setCountCycles(false);
++        Executor *raw = executor.get();
++        executor->thread = std::thread([this, raw]() { executorLoop(raw); });
++        m_executors.push_back(std::move(executor));
++    }
++    std::fprintf(stderr, "[vu1units] VU1 programs on %u helper threads%s\n", static_cast<unsigned>(m_executors.size()),
++                 m_check ? " (each unit also checked the old way)" : "");
++}
++
++Vu1Units::~Vu1Units()
++{
++    {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        m_stop = true;
++    }
++    m_work.notify_all();
++    for (auto &executor : m_executors)
++        if (executor->thread.joinable())
++            executor->thread.join();
++    for (Unit *unit : m_pool)
++        delete unit;
++}
++
++Vu1Units::Unit *Vu1Units::newUnit()
++{
++    Unit *unit = nullptr;
++    if (!m_pool.empty())
++    {
++        unit = m_pool.back();
++        m_pool.pop_back();
++    }
++    else
++        unit = new Unit();
++    unit->events.clear();
++    unit->runs = 0u;
++    unit->committed = false;
++    unit->rerun = false;
++    unit->outputsLeft = 0u;
++    unit->cycles = 0u;
++    unit->state.store(0, std::memory_order_relaxed);
++    return unit;
++}
++
++void Vu1Units::releaseUnit(Unit *unit)
++{
++    unit->code.reset();
++    for (Unit::Event &event : unit->events)
++        event.code.reset();
++    m_pool.push_back(unit);
++}
++
++void Vu1Units::startNewTruthIfIdle()
++{
++    if (pending())
++        return;
++    // Nothing in flight: VU1 memory and the interpreter hold the real state
++    // (the EE may have written VU1 memory since the last drain).
++    std::memcpy(m_trueData.data(), m_data, kDataSize);
++    m_trueRegs = m_truth.state();
++    m_trueValid = true;
++}
++
++void Vu1Units::mscal(uint32_t pc, uint32_t top, uint32_t itop, bool dBit, bool tBit)
++{
++    closeRecording();
++    pump();
++    while (m_inFlight >= m_maxInFlight && !m_outputs.empty())
++        commitFront(true);
++    startNewTruthIfIdle();
++
++    Unit *unit = newUnit();
++    unit->index = m_nextIndex++;
++    if (m_codeDirty || !m_codeSnapshot)
++    {
++        m_codeSnapshot = std::make_shared<std::vector<uint8_t>>(m_code, m_code + kCodeSize);
++        ++m_codeGeneration;
++        m_codeDirty = false;
++    }
++    unit->code = m_codeSnapshot;
++    unit->codeGeneration = m_codeGeneration;
++    std::memcpy(unit->startData.data(), m_data, kDataSize);
++    unit->startRegs = m_trueRegs;
++    Unit::Event event;
++    event.kind = Unit::kRun;
++    event.a = pc;
++    event.b = top;
++    event.c = itop;
++    event.dBit = dBit;
++    event.tBit = tBit;
++    unit->events.push_back(event);
++    unit->runs = 1u;
++    unit->seqEnd = ++m_seq;
++    m_recording = unit;
++    m_outputs.push_back(Output{unit, 0u, {}});
++}
++
++void Vu1Units::mscnt(uint32_t top, uint32_t itop, bool dBit, bool tBit)
++{
++    if (!m_recording)
++    {
++        // Continuing a program the units did not start (none recorded since the
++        // last drain): run it here, in order.
++        drain();
++        m_truth.state().dBitEnabled = dBit;
++        m_truth.state().tBitEnabled = tBit;
++        m_truth.resume(m_code, kCodeSize, m_data, kDataSize, m_gs, &m_memory, top, itop, kRunBudget);
++        return;
++    }
++    Unit::Event event;
++    event.kind = Unit::kResume;
++    event.b = top;
++    event.c = itop;
++    event.dBit = dBit;
++    event.tBit = tBit;
++    m_recording->events.push_back(event);
++    ++m_recording->runs;
++    m_recording->seqEnd = ++m_seq;
++    m_outputs.push_back(Output{m_recording, m_recording->runs - 1u, {}});
++}
++
++void Vu1Units::dataWritten(uint32_t byteOffset, uint32_t lanes)
++{
++    const uint32_t q = (byteOffset >> 4) & (kQuads - 1u);
++    ++m_seq;
++    for (uint32_t c = 0; c < 4u; ++c)
++        if (lanes & (8u >> c))
++            m_vifSeq[q * 4u + c] = m_seq;
++    if (!m_recording)
++        return; // nothing in flight: the next unit starts from VU1 memory as it is
++    Unit::Event event;
++    event.kind = Unit::kData;
++    event.a = q;
++    event.lanes = static_cast<uint8_t>(lanes & 0xFu);
++    std::memcpy(event.bytes, m_data + q * 16u, 16u);
++    m_recording->events.push_back(event);
++    m_recording->seqEnd = m_seq;
++}
++
++void Vu1Units::codeWritten()
++{
++    m_codeDirty = true;
++    if (!m_recording)
++        return;
++    m_codeSnapshot = std::make_shared<std::vector<uint8_t>>(m_code, m_code + kCodeSize);
++    ++m_codeGeneration;
++    m_codeDirty = false;
++    Unit::Event event;
++    event.kind = Unit::kCode;
++    event.code = m_codeSnapshot;
++    event.codeGeneration = m_codeGeneration;
++    m_recording->events.push_back(event);
++    m_recording->seqEnd = ++m_seq;
++}
++
++void Vu1Units::defer(std::function<void()> fn)
++{
++    if (!pending() || m_committing)
++    {
++        fn();
++        return;
++    }
++    m_outputs.push_back(Output{nullptr, 0u, std::move(fn)});
++}
++
++void Vu1Units::closeRecording()
++{
++    if (!m_recording)
++        return;
++    Unit *unit = m_recording;
++    m_recording = nullptr;
++    unit->outputsLeft = unit->runs;
++    unit->packets.resize(std::max<size_t>(unit->packets.size(), unit->runs));
++    dispatch(unit);
++}
++
++void Vu1Units::dispatch(Unit *unit)
++{
++    ++m_inFlight;
++    {
++        std::lock_guard<std::mutex> lock(m_mutex);
++        unit->state.store(1, std::memory_order_relaxed);
++        m_queue.push_back(unit);
++    }
++    m_work.notify_one();
++}
++
++void Vu1Units::pump()
++{
++    while (!m_outputs.empty())
++    {
++        const Output &front = m_outputs.front();
++        if (front.unit && !front.unit->committed &&
++            (front.unit == m_recording || front.unit->state.load(std::memory_order_acquire) != 2))
++            return;
++        commitFront(false);
++    }
++}
++
++void Vu1Units::drain()
++{
++    closeRecording();
++    while (!m_outputs.empty())
++        commitFront(true);
++    if (m_trueValid)
++    {
++        std::memcpy(m_data, m_trueData.data(), kDataSize);
++        m_truth.adoptState(m_trueRegs);
++    }
++}
++
++void Vu1Units::commitFront(bool wait)
++{
++    Output output = std::move(m_outputs.front());
++    m_outputs.pop_front();
++    if (!output.unit)
++    {
++        m_committing = true;
++        output.call();
++        m_committing = false;
++        return;
++    }
++    Unit *unit = output.unit;
++    if (!unit->committed)
++    {
++        if (unit == m_recording)
++            closeRecording();
++        if (unit->state.load(std::memory_order_acquire) != 2)
++        {
++            (void)wait;
++            std::unique_lock<std::mutex> lock(m_mutex);
++            m_done.wait(lock, [&]() { return unit->state.load(std::memory_order_acquire) == 2; });
++        }
++        if (m_check)
++            checkAgainstOldWay(*unit);
++        else if (validate(*unit))
++        {
++            patchPackets(*unit);
++            merge(*unit);
++            g_vu1CyclesRun.fetch_add(unit->cycles, std::memory_order_relaxed);
++        }
++        else
++            rerun(*unit);
++        updateView(*unit);
++        unit->committed = true;
++        --m_inFlight;
++        ++m_stats.units;
++        m_stats.runs += unit->runs;
++        if (unit->rerun)
++            ++m_stats.reruns;
++    }
++    {
++        static double s_lastReport = 0.0;
++        const double now = ps2xHostSeconds();
++        if (now - s_lastReport >= 5.0)
++        {
++            s_lastReport = now;
++            const Stats st = takeStats();
++            std::fprintf(stderr, "[vu1units] %llu units (%llu runs), run again %llu (%.1f%%)%s",
++                         static_cast<unsigned long long>(st.units), static_cast<unsigned long long>(st.runs),
++                         static_cast<unsigned long long>(st.reruns),
++                         st.units ? 100.0 * static_cast<double>(st.reruns) / static_cast<double>(st.units) : 0.0,
++                         m_check ? "" : "\n");
++            if (m_check)
++                std::fprintf(stderr, "; check: failed %llu, MISMATCHES %llu\n", static_cast<unsigned long long>(st.checkFailures),
++                             static_cast<unsigned long long>(st.checkMismatches));
++            static const char *const kWhy[11] = {"memory", "VF", "VI", "ACC", "Q", "P", "I", "R", "MAC", "status", "clip"};
++            std::fprintf(stderr, "[vu1units] guesses wrong in:");
++            for (int k = 0; k < 11; ++k)
++                if (m_why[k])
++                    std::fprintf(stderr, " %s %llu", kWhy[k], static_cast<unsigned long long>(m_why[k]));
++            std::vector<std::pair<uint64_t, uint32_t>> quads, vfs;
++            for (uint32_t q = 0; q < kQuads; ++q)
++                if (m_whyQuad[q])
++                    quads.emplace_back(m_whyQuad[q], q);
++            for (uint32_t r = 0; r < 32u; ++r)
++                if (m_whyVf[r])
++                    vfs.emplace_back(m_whyVf[r], r);
++            std::sort(quads.rbegin(), quads.rend());
++            std::sort(vfs.rbegin(), vfs.rend());
++            std::fprintf(stderr, "; quadwords");
++            for (size_t k = 0; k < quads.size() && k < 12u; ++k)
++                std::fprintf(stderr, " %u(%llu)", quads[k].second, static_cast<unsigned long long>(quads[k].first));
++            std::fprintf(stderr, "; last written by the unit before (distance: count)");
++            for (uint32_t d = 0; d < 16u; ++d)
++                if (m_whyDistance[d])
++                    std::fprintf(stderr, " %u:%llu", d, static_cast<unsigned long long>(m_whyDistance[d]));
++            m_whyDistance.fill(0u);
++            std::fprintf(stderr, "; vf");
++            for (size_t k = 0; k < vfs.size() && k < 8u; ++k)
++                std::fprintf(stderr, " %u(%llu)", vfs[k].second, static_cast<unsigned long long>(vfs[k].first));
++            std::fprintf(stderr, "\n");
++            std::fill(std::begin(m_why), std::end(m_why), 0u);
++            m_whyQuad.fill(0u);
++            m_whyVf.fill(0u);
++        }
++    }
++    m_committing = true;
++    const std::vector<uint8_t> &packets = unit->packets[output.run];
++    for (size_t at = 0; at + 4u <= packets.size();)
++    {
++        uint32_t size = 0u;
++        std::memcpy(&size, packets.data() + at, 4u);
++        at += 4u;
++        if (at + size > packets.size())
++            break;
++        m_memory.submitGifPacket(GifPathId::Path1, packets.data() + at, size);
++        at += size;
++    }
++    m_committing = false;
++    if (--unit->outputsLeft == 0u)
++        releaseUnit(unit);
++}
++
++// The guess the unit started from equals the real starting state on
++// everything the unit read of it.
++bool Vu1Units::validate(const Unit &unit) const
++{
++    const Vu1Track &t = unit.track;
++    for (uint32_t r = 0; r < unit.runs; ++r)
++        for (const uint16_t p : unit.provenance[r])
++            if ((p & 0xC000u) != 0u)
++            {
++                ++m_why[0];
++                return false;
++            }
++    for (uint32_t q = 0; q < kQuads; ++q)
++    {
++        const uint32_t live = t.liveMem[q];
++        if (live != 0u && !sameLanes(unit.startData.data() + q * 16u, m_trueData.data() + q * 16u, live))
++        {
++            ++m_why[0];
++            ++m_whyQuad[q];
++            if (m_lastWriter[q] != 0u)
++            {
++                const uint64_t distance = unit.index + 1u - m_lastWriter[q];
++                ++m_whyDistance[std::min<uint64_t>(distance, 15u)];
++                static uint32_t s_far = 0u;
++                if (distance >= 15u && s_far < 12u && m_check)
++                {
++                    ++s_far;
++                    uint32_t g[4], r[4], v[4];
++                    std::memcpy(g, unit.startData.data() + q * 16u, 16u);
++                    std::memcpy(r, m_trueData.data() + q * 16u, 16u);
++                    std::memcpy(v, m_data + q * 16u, 16u);
++                    std::fprintf(stderr,
++                                 "[vu1units] far: unit %llu quadword %u lanes %x last program write by unit %llu; guess %08x %08x %08x %08x real %08x %08x %08x %08x view now %08x %08x %08x %08x; VIF lane seqs %llu %llu %llu %llu unit seq end %llu\n",
++                                 static_cast<unsigned long long>(unit.index), q, live, static_cast<unsigned long long>(m_lastWriter[q] - 1u),
++                                 g[0], g[1], g[2], g[3], r[0], r[1], r[2], r[3], v[0], v[1], v[2], v[3],
++                                 static_cast<unsigned long long>(m_vifSeq[q * 4u]), static_cast<unsigned long long>(m_vifSeq[q * 4u + 1u]),
++                                 static_cast<unsigned long long>(m_vifSeq[q * 4u + 2u]), static_cast<unsigned long long>(m_vifSeq[q * 4u + 3u]),
++                                 static_cast<unsigned long long>(unit.seqEnd));
++                }
++            }
++            static uint32_t s_logged = 0u;
++            if (m_check && s_logged < 40u)
++            {
++                ++s_logged;
++                uint32_t g[4], r[4];
++                std::memcpy(g, unit.startData.data() + q * 16u, 16u);
++                std::memcpy(r, m_trueData.data() + q * 16u, 16u);
++                const Unit::Event &first = unit.events.front();
++                std::fprintf(stderr,
++                             "[vu1units] wrong guess: unit %llu (pc 0x%x top %u itop %u, %u runs) quadword %u lanes %x (%s; unit wrote %x): "
++                             "guess %08x %08x %08x %08x, real %08x %08x %08x %08x\n",
++                             static_cast<unsigned long long>(unit.index), first.a, first.b, first.c, unit.runs, q, live,
++                             t.liveMemXgkick[q] ? "read by XGKICK" : "loaded", t.writtenMem[q], g[0], g[1], g[2], g[3], r[0], r[1],
++                             r[2], r[3]);
++            }
++            return false;
++        }
++    }
++    const VU1State &guess = unit.startRegs;
++    const VU1State &real = m_trueRegs;
++    for (uint32_t reg = 1; reg < 32u; ++reg)
++    {
++        const uint32_t lanes = vfLanes(t.liveVf, reg);
++        if (lanes != 0u && !sameLanes(reinterpret_cast<const uint8_t *>(guess.vf[reg]),
++                                      reinterpret_cast<const uint8_t *>(real.vf[reg]), lanes))
++        {
++            ++m_why[1];
++            ++m_whyVf[reg];
++            return false;
++        }
++    }
++    for (uint32_t reg = 1; reg < 16u; ++reg)
++        if ((t.liveVi & (1u << reg)) != 0u && guess.vi[reg] != real.vi[reg])
++        {
++            ++m_why[2];
++            return false;
++        }
++    const uint32_t misc = t.liveMisc;
++    const auto fail = [&](int why)
++    {
++        ++m_why[why];
++        return false;
++    };
++    if ((misc & Vu1Track::kAccLanes) != 0u &&
++        !sameLanes(reinterpret_cast<const uint8_t *>(guess.acc), reinterpret_cast<const uint8_t *>(real.acc),
++                   misc & Vu1Track::kAccLanes))
++        return fail(3);
++    if ((misc & Vu1Track::kQ) && floatBits(guess.q) != floatBits(real.q))
++        return fail(4);
++    if ((misc & Vu1Track::kP) && floatBits(guess.p) != floatBits(real.p))
++        return fail(5);
++    if ((misc & Vu1Track::kI) && floatBits(guess.i) != floatBits(real.i))
++        return fail(6);
++    if ((misc & Vu1Track::kR) && guess.r != real.r)
++        return fail(7);
++    if ((misc & Vu1Track::kMac) && guess.mac != real.mac)
++        return fail(8);
++    if ((misc & Vu1Track::kStatus) && guess.status != real.status)
++        return fail(9);
++    if ((misc & Vu1Track::kClip) && guess.clip != real.clip)
++        return fail(10);
++    return true;
++}
++
++// XGKICK copied some lanes before the unit wrote them: they hold the starting
++// value, so the real packets have the real starting value there.
++void Vu1Units::patchPackets(Unit &unit) const
++{
++    for (uint32_t r = 0; r < unit.runs; ++r)
++    {
++        std::vector<uint8_t> &packets = unit.packets[r];
++        const std::vector<uint16_t> &prov = unit.provenance[r];
++        size_t next = 0u;
++        for (size_t at = 0; at + 4u <= packets.size();)
++        {
++            uint32_t size = 0u;
++            std::memcpy(&size, packets.data() + at, 4u);
++            at += 4u;
++            for (uint32_t k = 0; k < size / 16u && next < prov.size(); ++k, ++next)
++            {
++                const uint32_t lanes = (prov[next] >> 10) & 0xFu;
++                if (lanes != 0u)
++                    copyLanes(packets.data() + at + k * 16u, m_trueData.data() + (prov[next] & 1023u) * 16u, lanes);
++            }
++            at += size;
++        }
++    }
++}
++
++// The real state after the unit: the real starting state with what the unit
++// wrote taken from its run (status and clip rebuilt from the real start).
++void Vu1Units::merge(const Unit &unit)
++{
++    const Vu1Track &t = unit.track;
++    const VU1State &end = unit.endRegs;
++    VU1State &real = m_trueRegs;
++    for (uint32_t reg = 1; reg < 32u; ++reg)
++        if (const uint32_t lanes = vfLanes(t.writtenVf, reg))
++            copyLanes(reinterpret_cast<uint8_t *>(real.vf[reg]), reinterpret_cast<const uint8_t *>(end.vf[reg]), lanes);
++    for (uint32_t reg = 1; reg < 16u; ++reg)
++        if ((t.writtenVi & (1u << reg)) != 0u)
++            real.vi[reg] = end.vi[reg];
++    const uint32_t misc = t.writtenMisc;
++    if (misc & Vu1Track::kAccLanes)
++        copyLanes(reinterpret_cast<uint8_t *>(real.acc), reinterpret_cast<const uint8_t *>(end.acc), misc & Vu1Track::kAccLanes);
++    if (misc & Vu1Track::kQ)
++        real.q = end.q;
++    if (misc & Vu1Track::kP)
++        real.p = end.p;
++    if (misc & Vu1Track::kI)
++        real.i = end.i;
++    if (misc & Vu1Track::kR)
++        real.r = end.r;
++    if (misc & Vu1Track::kMac)
++        real.mac = end.mac;
++    {
++        const uint32_t start = real.status;
++        const uint32_t current03 = t.statusFmacWritten ? (end.status & 0xFu) : (start & 0xFu);
++        const uint32_t current45 = t.statusDivWritten ? (end.status & 0x30u) : (start & 0x30u);
++        const uint32_t sticky = t.stickySet ? (end.status & 0xFC0u) : ((start | t.stickyOr) & 0xFC0u);
++        real.status = current03 | current45 | sticky;
++    }
++    if (t.clipKnown >= 4u)
++        real.clip = end.clip;
++    else if (t.clipKnown != 0u)
++    {
++        const uint32_t bits = 6u * t.clipKnown;
++        real.clip = ((real.clip << bits) | (end.clip & ((1u << bits) - 1u))) & 0xFFFFFFu;
++    }
++    // Where the program stands (MSCNT continues from here).
++    real.pc = end.pc;
++    real.ebit = end.ebit;
++    real.haltAfterDelaySlot = end.haltAfterDelaySlot;
++    real.stoppedByD = end.stoppedByD;
++    real.stoppedByT = end.stoppedByT;
++    real.dBitEnabled = end.dBitEnabled;
++    real.tBitEnabled = end.tBitEnabled;
++    real.top = end.top;
++    real.itop = end.itop;
++    real.branchPending = end.branchPending;
++    real.branchTarget = end.branchTarget;
++    real.branchDelay = end.branchDelay;
++    // Loads nothing read: the register holds what the real load would have
++    // read, the real starting value of that memory lane.
++    for (uint32_t half = 0; half < 2u; ++half)
++        for (uint64_t bits = t.pendingVf[half]; bits != 0u; bits &= bits - 1u)
++        {
++            const uint32_t bit = static_cast<uint32_t>(__builtin_ctzll(bits));
++            const uint32_t reg = half * 16u + bit / 4u;
++            const uint32_t lane = 3u - (bit & 3u);
++            const uint32_t q = t.pendingSource[reg * 4u + lane] & (kQuads - 1u);
++            std::memcpy(&real.vf[reg][lane], m_trueData.data() + q * 16u + lane * 4u, 4u);
++        }
++    for (uint32_t q = 0; q < kQuads; ++q)
++        if (const uint32_t lanes = t.writtenMem[q])
++            copyLanes(m_trueData.data() + q * 16u, unit.endData.data() + q * 16u, lanes);
++}
++
++// The guess was wrong somewhere the unit looked: run it again here, from the
++// real state, exactly as the DMA worker used to.
++void Vu1Units::rerun(Unit &unit)
++{
++    unit.rerun = true;
++    m_truth.adoptState(m_trueRegs);
++    unit.track.clear();
++    m_truth.setTrack(&unit.track);
++    uint8_t *code = unit.code->data();
++    m_truth.setCodeGeneration(unit.codeGeneration);
++    uint32_t run = 0u;
++    for (const Unit::Event &event : unit.events)
++    {
++        switch (event.kind)
++        {
++        case Unit::kRun:
++        case Unit::kResume:
++        {
++            unit.packets[run].clear();
++            m_truth.setGifCapture(&unit.packets[run], true);
++            m_truth.state().dBitEnabled = event.dBit;
++            m_truth.state().tBitEnabled = event.tBit;
++            if (event.kind == Unit::kRun)
++                m_truth.execute(code, kCodeSize, m_trueData.data(), kDataSize, m_gs, nullptr, event.a, event.b, event.c, kRunBudget);
++            else
++                m_truth.resume(code, kCodeSize, m_trueData.data(), kDataSize, m_gs, nullptr, event.b, event.c, kRunBudget);
++            ++run;
++            break;
++        }
++        case Unit::kData:
++            copyLanes(m_trueData.data() + event.a * 16u, event.bytes, event.lanes);
++            unit.track.writeMem(event.a * 16u, event.lanes);
++            break;
++        case Unit::kCode:
++            code = event.code->data();
++            m_truth.setCodeGeneration(event.codeGeneration);
++            break;
++        }
++    }
++    m_truth.setGifCapture(nullptr, false);
++    m_truth.setTrack(nullptr);
++    m_truth.setCodeGeneration(0u);
++    m_trueRegs = m_truth.state();
++}
++
++// What the unit wrote goes into VU1 memory as the VIF sees it (later units
++// start from it), unless the VIF wrote there after the unit.
++void Vu1Units::updateView(const Unit &unit)
++{
++    for (uint32_t q = 0; q < kQuads; ++q)
++    {
++        if ((unit.track.writtenMem[q] & ~unit.vifLanes[q]) != 0u)
++            m_lastWriter[q] = unit.index + 1u; // +1: 0 = never
++        uint32_t lanes = unit.track.writtenMem[q];
++        for (uint32_t c = 0; c < 4u; ++c)
++            if ((lanes & (8u >> c)) && m_vifSeq[q * 4u + c] > unit.seqEnd)
++                lanes &= ~(8u >> c); // the VIF wrote this lane after the unit
++        if (lanes != 0u)
++            copyLanes(m_data + q * 16u, m_trueData.data() + q * 16u, lanes);
++    }
++}
++
++void Vu1Units::runOnExecutor(Executor &x, Unit &unit)
++{
++    if (x.codeGeneration != unit.codeGeneration)
++    {
++        std::memcpy(x.code.data(), unit.code->data(), kCodeSize);
++        x.codeGeneration = unit.codeGeneration;
++    }
++    x.interp.setCodeGeneration(x.codeGeneration);
++    std::memcpy(x.data.data(), unit.startData.data(), kDataSize);
++    x.interp.adoptState(unit.startRegs);
++    unit.track.clear();
++    unit.vifLanes.fill(0u);
++    x.interp.setTrack(&unit.track);
++    const uint64_t startCycle = x.interp.cycle();
++    uint32_t run = 0u;
++    for (const Unit::Event &event : unit.events)
++    {
++        switch (event.kind)
++        {
++        case Unit::kRun:
++        case Unit::kResume:
++        {
++            unit.packets[run].clear();
++            unit.provenance[run].clear();
++            x.interp.setGifCapture(&unit.packets[run], true, &unit.provenance[run]);
++            x.interp.state().dBitEnabled = event.dBit;
++            x.interp.state().tBitEnabled = event.tBit;
++            if (event.kind == Unit::kRun)
++                x.interp.execute(x.code.data(), kCodeSize, x.data.data(), kDataSize, m_gs, nullptr, event.a, event.b, event.c, kRunBudget);
++            else
++                x.interp.resume(x.code.data(), kCodeSize, x.data.data(), kDataSize, m_gs, nullptr, event.b, event.c, kRunBudget);
++            ++run;
++            break;
++        }
++        case Unit::kData:
++            copyLanes(x.data.data() + event.a * 16u, event.bytes, event.lanes);
++            unit.track.writeMem(event.a * 16u, event.lanes);
++            unit.vifLanes[event.a] |= event.lanes;
++            break;
++        case Unit::kCode:
++            std::memcpy(x.code.data(), event.code->data(), kCodeSize);
++            x.codeGeneration = event.codeGeneration;
++            x.interp.setCodeGeneration(x.codeGeneration);
++            break;
++        }
++    }
++    x.interp.setGifCapture(nullptr, false);
++    x.interp.setTrack(nullptr);
++    unit.cycles = x.interp.cycle() - startCycle;
++    std::memcpy(unit.endData.data(), x.data.data(), kDataSize);
++    unit.endRegs = x.interp.state();
++}
++
++void Vu1Units::executorLoop(Executor *x)
++{
++#if defined(__APPLE__)
++    pthread_setname_np("VU1Unit");
++    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++#endif
++    for (;;)
++    {
++        Unit *unit = nullptr;
++        {
++            std::unique_lock<std::mutex> lock(m_mutex);
++            m_work.wait(lock, [&]() { return m_stop || !m_queue.empty(); });
++            if (m_queue.empty())
++                return;
++            unit = m_queue.front();
++            m_queue.pop_front();
++        }
++        unit->packets.resize(std::max<size_t>(unit->packets.size(), unit->runs));
++        unit->provenance.resize(std::max<size_t>(unit->provenance.size(), unit->runs));
++        runOnExecutor(*x, *unit);
++        {
++            std::lock_guard<std::mutex> lock(m_mutex);
++            unit->state.store(2, std::memory_order_release);
++        }
++        m_done.notify_all();
++    }
++}
++
++// PS2X_VU1_UNITCHECK: run every unit the old way too (from the real state, on
++// the DMA worker) and compare. Whenever the check passes, the speculative run
++// merged into the real state must give exactly the old way's packets, memory
++// and registers; a unit that fails the check is simply run again (counted).
++void Vu1Units::checkAgainstOldWay(Unit &unit)
++{
++    static uint32_t s_logged = 0u;
++    const std::vector<uint8_t> startData = m_trueData;
++    const VU1State startRegs = m_trueRegs;
++    const bool valid = validate(unit);
++    std::vector<uint8_t> mergedData;
++    VU1State mergedRegs{};
++    std::vector<std::vector<uint8_t>> specPackets;
++    const Vu1Track specTrack = unit.track;
++    if (valid)
++    {
++        patchPackets(unit);
++        merge(unit);
++        mergedData = m_trueData;
++        mergedRegs = m_trueRegs;
++        specPackets.assign(unit.packets.begin(), unit.packets.begin() + unit.runs);
++        m_trueData = startData;
++        m_trueRegs = startRegs;
++    }
++    rerun(unit); // exact; leaves the real result in m_trueData / m_trueRegs
++    if (!valid)
++    {
++        ++m_stats.checkFailures;
++        return;
++    }
++    unit.rerun = false;
++    const char *what = nullptr;
++    char detail[160] = {0};
++    for (uint32_t r = 0; !what && r < unit.runs; ++r)
++        if (specPackets[r] != unit.packets[r])
++        {
++            what = "GS packets";
++            std::snprintf(detail, sizeof(detail), "run %u: %zu vs %zu bytes", r, specPackets[r].size(), unit.packets[r].size());
++        }
++    for (uint32_t q = 0; !what && q < kQuads; ++q)
++        if (std::memcmp(mergedData.data() + q * 16u, m_trueData.data() + q * 16u, 16u) != 0)
++        {
++            what = "VU1 memory";
++            std::snprintf(detail, sizeof(detail), "quadword %u (live %x, written %x)", q, specTrack.liveMem[q], specTrack.writtenMem[q]);
++        }
++    const VU1State &a = mergedRegs;
++    const VU1State &b = m_trueRegs;
++    for (uint32_t reg = 1; !what && reg < 32u; ++reg)
++        if (std::memcmp(a.vf[reg], b.vf[reg], 16u) != 0)
++        {
++            what = "VF register";
++            std::snprintf(detail, sizeof(detail), "vf%u (live %x, written %x)", reg, vfLanes(specTrack.liveVf, reg),
++                          vfLanes(specTrack.writtenVf, reg));
++        }
++    for (uint32_t reg = 1; !what && reg < 16u; ++reg)
++        if (a.vi[reg] != b.vi[reg])
++        {
++            what = "VI register";
++            std::snprintf(detail, sizeof(detail), "vi%u", reg);
++        }
++    if (!what && std::memcmp(a.acc, b.acc, 16u) != 0)
++        what = "ACC";
++    if (!what && floatBits(a.q) != floatBits(b.q))
++        what = "Q";
++    if (!what && floatBits(a.p) != floatBits(b.p))
++        what = "P";
++    if (!what && floatBits(a.i) != floatBits(b.i))
++        what = "I";
++    if (!what && a.r != b.r)
++        what = "R";
++    if (!what && a.mac != b.mac)
++        what = "MAC flags";
++    if (!what && a.status != b.status)
++    {
++        what = "status flags";
++        std::snprintf(detail, sizeof(detail), "%03x vs %03x", a.status, b.status);
++    }
++    if (!what && a.clip != b.clip)
++    {
++        what = "clip flags";
++        std::snprintf(detail, sizeof(detail), "%06x vs %06x (known %u)", a.clip, b.clip, specTrack.clipKnown);
++    }
++    if (what)
++    {
++        ++m_stats.checkMismatches;
++        if (s_logged++ < 40u)
++            std::fprintf(stderr, "[vu1units] MISMATCH unit %llu passed the check but its %s differ from the old way: %s\n",
++                         static_cast<unsigned long long>(unit.index), what, detail);
++    }
++}
++
++Vu1Units::Stats Vu1Units::takeStats()
++{
++    Stats stats = m_stats;
++    m_stats = Stats{};
++    return stats;
++}
+diff --git a/tools/vu1_aot.py b/tools/vu1_aot.py
+index 16d4764..8bbcb82 100644
+--- a/tools/vu1_aot.py
++++ b/tools/vu1_aot.py
+@@ -703,7 +703,21 @@ def emit_lower(e, p):
+     def load_vf(target, addr):
+         if target == 0 or dest == 0:
+             return
+-        e(f'{{ float t[4]; std::memcpy(t, mem + ({addr}), 16); A::applyDest<{hx(dest)}>(s.vf[{target}], t); }}', 3)
++        # classify_loads: lanes read later in the block count now; lanes still
++        # unread at its end stay pending (Vu1Track::loadVf); overwritten: nothing.
++        used = getattr(p, 'load_used', dest)
++        survive = getattr(p, 'load_survive', 0)
++        track = ''
++        if used:
++            track += f'vu.m_track->readMem(ad, {hx(used)}); '
++        if survive:
++            track += f'vu.m_track->loadVf(ad, {target}u, {hx(survive)}); '
++        if track:
++            e(f'{{ const uint32_t ad = {addr}; if (vu.m_track) {{ {track}}} '
++              f'float t[4]; std::memcpy(t, mem + ad, 16); A::applyDest<{hx(dest)}>(s.vf[{target}], t); }}', 3)
++        else:
++            e(f'{{ const uint32_t ad = {addr}; '
++              f'float t[4]; std::memcpy(t, mem + ad, 16); A::applyDest<{hx(dest)}>(s.vf[{target}], t); }}', 3)
+ 
+     if op == 0x00:
+         load_vf(vft, addr_imm(vis))
+@@ -711,7 +725,8 @@ def emit_lower(e, p):
+         e(f'A::storeVf(vu, {addr_imm(vit)}, s.vf[{vfs}], {hx(dest)});', 3)
+     elif op == 0x04:
+         if vit:
+-            e(f'{{ uint32_t v; std::memcpy(&v, mem + ({addr_imm(vis)}) + {comp * 4}u, 4); '
++            e(f'{{ const uint32_t ad = {addr_imm(vis)}; if (vu.m_track) vu.m_track->readMem(ad, {hx(8 >> comp)}); '
++              f'uint32_t v; std::memcpy(&v, mem + ad + {comp * 4}u, 4); '
+               f's.vi[{vit}] = static_cast<int32_t>(static_cast<int16_t>(v & 0xFFFFu)); }}', 3)
+     elif op == 0x05:
+         e(f'A::storeVi(vu, {addr_imm(vis)}, s.vi[{vit}], {hx(dest)});', 3)
+@@ -809,7 +824,8 @@ def emit_lower(e, p):
+                       f'const float t[4] = {{v, v, v, v}}; A::applyDest<{hx(dest)}>(s.vf[{vft}], t); }}', 3)
+             elif sp == 0x3E:
+                 if vit:
+-                    e(f'{{ uint32_t v; std::memcpy(&v, mem + ({addr_reg(vis)}) + {comp * 4}u, 4); '
++                    e(f'{{ const uint32_t ad = {addr_reg(vis)}; if (vu.m_track) vu.m_track->readMem(ad, {hx(8 >> comp)}); '
++                      f'uint32_t v; std::memcpy(&v, mem + ad + {comp * 4}u, 4); '
+                       f's.vi[{vit}] = static_cast<int32_t>(static_cast<int16_t>(v & 0xFFFFu)); }}', 3)
+             elif sp == 0x3F:
+                 e(f'A::storeVi(vu, {addr_reg(vis)}, s.vi[{vit}], {hx(dest)});', 3)
+@@ -1005,6 +1021,7 @@ def emit_pair_ops(e, blk, k):
+     if p.ibit:
+         vf0 |= emit_upper(e, p)
+         e(f's.i = A::fromBits({hx(norm_bits(p.lower))});', 3)
++        e('if (vu.m_track) vu.m_track->writeMisc(Vu1Track::kI);', 3)
+     elif p.shadow:
+         r = p.shadow
+         e('{', 3)
+@@ -1047,6 +1064,100 @@ def emit_pair_ops(e, blk, k):
+ FLUSH_MARKS = ('A::popReadyFlags', 'queueFcset', 'queueFsset', 'A::clip(', 'lowerSlow')
+ 
+ 
++# Live-in tracking (runtime/ps2_vu1.h, Vu1Track): pairs reading Q, I, P, R
++# or flags get a runtime hook (vu1UpperMiscReads / vu1TrackLowerMisc, kept in
++# step with these lists); VF, VI and ACC reads and writes are summed up per block.
++def pair_has_misc(p):
++    up = p.upper
++    op = up & 0x3F
++    code = op if op < 0x3C else ((up & 3) | ((up >> 4) & 0x7C))
++    if code in (0x1C, 0x20, 0x21, 0x24, 0x25, 0x1E, 0x22, 0x23, 0x26, 0x27):
++        return True
++    if op < 0x3C and op in (0x1D, 0x1F):
++        return True
++    if p.ibit:
++        return False
++    lop = (p.lower >> 25) & 0x7F
++    if lop in (0x10, 0x12, 0x13, 0x1C, 0x14, 0x16, 0x17, 0x18, 0x1A, 0x1B):
++        return True
++    if lop == 0x40:
++        sp = (p.lower & 3) | ((p.lower >> 4) & 0x7C)
++        return sp in (0x64, 0x40, 0x41, 0x42, 0x43)
++    return False
++
++
++def classify_loads(blk):
++    """Per VF load (LQ, LQI, LQD): which loaded lanes are read later in the
++    block (load_used), and which are neither read nor overwritten by its end
++    (load_survive); the rest are overwritten unread."""
++    for k, p in enumerate(blk.pairs):
++        p.load_used = None
++        p.load_survive = 0
++        if p.ibit:
++            continue
++        lo = p.lower
++        op = (lo >> 25) & 0x7F
++        is_load = op == 0x00
++        if op == 0x40:
++            sp = (lo & 3) | ((lo >> 4) & 0x7C)
++            is_load = sp in (0x34, 0x36)
++        if not is_load:
++            continue
++        reg, dest = FT(lo), DEST(lo)
++        if reg == 0 or dest == 0:
++            continue
++        if p.suppressed == reg:  # the upper instruction's result wins: the load is lost
++            p.load_used = 0
++            continue
++        remaining = dest
++        used = 0
++        for q in blk.pairs[k + 1:]:
++            if not remaining:
++                break
++            reads = 0
++            for r, lanes in list(q.uu.vf_read) + list(q.lu.vf_read):
++                if r == reg:
++                    reads |= lanes
++            used |= reads & remaining
++            remaining &= ~reads
++            writes = 0
++            if q.uu.vf_write[0] == reg:
++                writes |= q.uu.vf_write[1]
++            if q.lu.vf_write[0] == reg and q.suppressed != reg:
++                writes |= q.lu.vf_write[1]
++            remaining &= ~writes
++        p.load_used = used
++        p.load_survive = remaining
++
++
++def block_track_masks(blk):
++    live_vf = [0, 0]
++    written_vf = [0, 0]
++    live_vi = written_vi = live_acc = written_acc = 0
++
++    def vf_bits(reg, lanes):
++        return (lanes & 0xF) << ((reg & 15) * 4), reg >> 4
++
++    for p in blk.pairs:
++        for reg, lanes in list(p.uu.vf_read) + list(p.lu.vf_read):
++            if reg and lanes:
++                b, h = vf_bits(reg, lanes)
++                live_vf[h] |= b & ~written_vf[h]
++        live_vi |= ((p.uu.vi_read | p.lu.vi_read) & 0xFFFE) & ~written_vi
++        live_acc |= ((p.uu.acc_read | p.lu.acc_read) & 0xF) & ~written_acc
++        reg, lanes = p.uu.vf_write
++        if reg and lanes:
++            b, h = vf_bits(reg, lanes)
++            written_vf[h] |= b
++        reg, lanes = p.lu.vf_write
++        if reg and lanes and p.suppressed != reg:
++            b, h = vf_bits(reg, lanes)
++            written_vf[h] |= b
++        written_vi |= (p.uu.vi_write | p.lu.vi_write) & 0xFFFE
++        written_acc |= (p.uu.acc_write | p.lu.acc_write) & 0xF
++    return live_vf, written_vf, live_vi, written_vi, live_acc, written_acc
++
++
+ def emit_block(e, blk, name):
+     n = blk.n
+     # Pre-pass: which pairs have FMAC flags and which observe or queue flags.
+@@ -1076,6 +1187,11 @@ def emit_block(e, blk, name):
+         e('uint32_t am = 0u, acur = 0u, astk = 0u;', 1)
+         e('(void)am; (void)acur; (void)astk;', 1)
+ 
++    classify_loads(blk)
++    lvf, wvf, lvi, wvi, lacc, wacc = block_track_masks(blk)
++    e(f'if (vu.m_track) A::trackBlock(vu, 0x{lvf[0]:X}ull, 0x{lvf[1]:X}ull, 0x{wvf[0]:X}ull, 0x{wvf[1]:X}ull, '
++      f'{hx(lvi)}, {hx(wvi)}, {hx(lacc)}, {hx(wacc)});', 1)
++
+     pending = []      # FMAC pairs whose flags are neither folded nor queued
+     folded = [False]
+ 
+@@ -1107,6 +1223,8 @@ def emit_block(e, blk, name):
+         # pair or for the backup state left at the end of the block.
+         if p.backup_reg and (k == n - 1 or (blk.pairs[k + 1].is_branch if k + 1 < n else False)):
+             e(f'ov = s.vi[{p.backup_reg}];', 3)
++        if pair_has_misc(p):
++            e(f'if (vu.m_track) A::trackPairMisc(vu, {hx(p.upper)}, {hx(p.lower)}, {"true" if p.ibit else "false"});', 3)
+         vf0 = emit_pair_ops(e, blk, k)
+         if p.fmac:
+             e(f'fc{k} = vu.m_cycle;', 3)

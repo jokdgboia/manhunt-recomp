@@ -3,7 +3,7 @@
  "current": {
   "task": "Widescreen fixes, then the frame drops spread over cores",
   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
-  "updated": "2026-12-06T21:34:59+01:00",
+  "updated": "2026-12-06T23:57:18+01:00",
   "steps": [
    {
     "step": "Menu switching between 4:3 and 16:9",
@@ -31,9 +31,14 @@
     "detail": "The camcorder noise lines (thousands of thin strips) were narrowed in some places and not others, and dragged glows and the REC and timecode text with them. They are left alone now; the camcorder cutscene looks the same frame after frame."
    },
    {
-    "step": "Frame drops: spread the 3D work over cores",
-    "status": "in progress",
-    "detail": "The heavy part is the PS2's vector unit (VU1) work for each frame, done on one core at about twice the PS2's time. Next: run it on several cores."
+    "step": "Frame drops: spread over cores (tried)",
+    "status": "done",
+    "detail": "Built it: the PS2's vector unit work for each 3D object ran on helper cores from a guessed starting state, checked against the real state before use. It was exact, but Manhunt's vector programs read what the previous one or two objects left behind, so half or more of the objects failed the check and ran again, and it came out slower (40-48 frames per 2 s instead of 56-60). Kept aside as an experiment."
+   },
+   {
+    "step": "Frame drops: two frames of slack",
+    "status": "done",
+    "detail": "What actually fixes the drops: a frame whose 3D work takes longer than a frame on the Mac may now finish one frame later instead of costing the game a vblank, as long as the next frame is quicker. In the warehouse after an execution, 30 frames a second throughout in three runs out of three (before: two of three dropped to 20-24). The pictures are unchanged; at most one frame more delay while it catches up."
    }
   ]
  },
@@ -421,14 +426,20 @@
    "area": "Video",
    "change": "Widescreen fixes: menus and subtitles keep one shape every frame, nothing is narrowed over movies, each lamp glow stays on its own visibility mask, the camcorder noise and full-screen layers are left alone",
    "effect": "No flicker between shapes, no glows through walls, no rectangles of light; the lock-on marker stays where the game draws it"
+  },
+  {
+   "when": "2026-12-06T23:57:18+01:00",
+   "area": "Speed",
+   "change": "A frame's 3D (vector unit) work may run one more frame behind the game: a slow frame no longer costs a vblank when the next one is quicker",
+   "effect": "Busy widescreen spots at 30 frames a second: the warehouse after an execution, 40-48 game frames per 2 s before, 60 now"
   }
  ],
  "backlog": [
   {
    "item": "Steadier frame rate in busy widescreen views",
-   "status": "to do",
+   "status": "done",
    "added": "2026-12-06",
-   "detail": "The wider view shows more of the level. The Mac's 3D geometry work for a frame (one core, about twice the PS2's time) then sometimes passes the 33 ms a frame has, and that frame takes 50 ms. Options: let that work run one more frame behind the game (smooth, slightly more delay while behind), or spread it over several cores (more work)."
+   "detail": "Done 2026-12-06: frames may now finish one frame later instead of costing a vblank (30 frames a second in the warehouse test). Spreading the 3D work over cores was built and tested: exact but slower for Manhunt (its vector programs depend on the previous objects); kept as an experiment. Left: the speed of that work on one core."
   },
   {
    "item": "Native widescreen (16:9)",
