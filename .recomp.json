@@ -12,5 +12,5 @@
   "maintainers": [{ "name": "jokdgboia", "link": "https://github.com/jokdgboia" }],
   "links": [{ "label": "Engine fork", "url": "https://github.com/jokdgboia/PS2Recomp/tree/manhunt-recomp" }],
   "tags": ["apple-silicon"],
-  "notes": "Scenes 1 and 2 play through on Apple Silicon Macs at full speed in most places, with controller support and vibration, higher internal resolution, texture packs and prototype save states. Later scenes are being tested. The repository holds the tools, notes and engine changes; it contains no game data, so you need your own copy of the game."
+  "notes": "Scenes 1 and 2 play through on Apple Silicon Macs at full speed in most places, with controller support and vibration, native 16:9 widescreen, higher internal resolution, texture packs and prototype save states. Later scenes are being tested. The repository holds the tools, notes and engine changes; it contains no game data, so you need your own copy of the game."
 }
