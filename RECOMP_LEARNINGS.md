@@ -360,6 +360,8 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_WATCHV="vsync:count:addr,…"` (those words on one line every vsync: run a good
   and a bad case and compare frame by frame), `PS2X_POKEV="vsync:addr=value,…;vsync:…"`
   (write words at those vsyncs, hex; e.g. try camera offsets live), `PS2X_RAMDUMP`.
+- **Widescreen trace:** `PS2X_WIDE_TRACE="secs,secs,…"` (at each time, every flat draw of
+  the next 3 redraw batches: buffer, state, texture, box, the group it joined).
 - **Widescreen:** on by default in Manhunt (the game's RATIO option);
   `PS2X_MANHUNT_WIDESCREEN=0` leaves the option and camera to the game (4:3 unless
   chosen). The regression references are 4:3: compare pictures with
@@ -930,17 +932,34 @@ before a batch is drawn the flat ones (depth test off or ALWAYS) are narrowed by
   2 px across, 10 px up and down, so a slider's - and + join its bar and a list's lines
   join); an element left of 40% keeps to the left edge, right of 60% to the right edge, a
   wide one (>= 15% of the width: text, subtitles) narrows toward the middle, a small one in
-  the middle (a marker over someone) about its own centre. A draw that reads its own
-  buffer is narrowed only if it reads the pixels under itself (then its source is
-  narrowed too).
+  the middle about its own centre. A draw that reads its own buffer is narrowed only if
+  it reads the pixels under itself (then its source is narrowed too).
 - **Scene buffer** (where depth-tested triangles go): only textured draws with a picture
-  of their own (light glows), each element about its own centre. Untextured draws and
-  draws that read a frame buffer are left alone: Manhunt measures lamp visibility with
-  copies inside that buffer (section 8). Left alone everywhere: full-screen layers
-  (>= 90% of the width: copies, fades, the vignette, a clear drawn in strips) and other
-  buffers (shadows, effect targets).
-- The presenter shows 16:9 (4:3 while a movie plays, pillarboxed) and resizes a normal
-  window once when the mode changes (not borderless or fullscreen).
+  of their own, and **each glow about its own centre**: two triangles group only if they
+  share an edge (one quad), small same-state pieces under 24 px (the camcorder's REC and
+  timecode letters) group as text. Untextured draws, draws that read a frame buffer and
+  lines up to 2.5 px tall (the camcorder noise, thousands of strips) are left alone.
+- Left alone everywhere: pieces spanning >= 90% of the width or of the shown height
+  (the presenter's line count, 448: the buffer's clip rectangle is 512 tall), i.e. copies,
+  fades, the vignette and the clear drawn as 16 strips of 32 x 448; and other buffers
+  (shadows, effect targets).
+- Nothing is narrowed while a movie plays: the presenter shows it 4:3 (pillarboxed), so
+  what the game draws over it (subtitles) stays 4:3 too. A normal window is resized once
+  when the mode changes (not borderless or fullscreen).
+- **What went wrong first (the player's report, 2026-12-06 evening):** (1) every frame
+  starts with that clear in strips; touching everything, it merged the whole menu into
+  one full-width group, which is left alone, so text was narrowed in some frames and not
+  in others ("keeps switching between 4:3 and 16:9"); the noise strips did the same to
+  cutscene subtitles and glows. (2) All glows of a frame overlap, so they formed one group
+  narrowed toward a shared centre: each glow slid off its own visibility box (the
+  stretched one-pixel alpha) and showed through other lamps' boxes as hard-edged
+  rectangles: lamps behind walls "showing up". (3) The lock-on marker (`0x20cec0`,
+  texture "lockon" at `0x54fa48`) is drawn into the scene buffer by the frame function
+  (`0x1c8b70`, just before `0x3318c0` "gen_point" and the flares `0x341f60`), so it was
+  pulled along with any glow or noise strip it touched. (4) Subtitles over movies were
+  narrowed while the movie was shown 4:3.
+  Lesson: judge grouping rules on many consecutive frames (`PS2X_WIDE_TRACE`), not one
+  shot; anything animated (noise, flicker) changes the groups every frame.
 Checked on gameplay, the camcorder cutscenes, subtitles, tutorial boxes, the main and
 pause menus and the video settings page: the radar stays round, text keeps its shape.
 Full-screen menu art (the main menu's background) is stretched.
@@ -1114,6 +1133,11 @@ offset.
   (absorbs spikes, +1 frame of latency while behind), or run VU1 batches on more cores.
   (2) A 4:3 choice lasts the session only (the game's saves all say 4:3, so the saved
   value can't tell a choice from the old default).
+  Player's first widescreen session (zoo): menu text flickering between shapes, subtitles
+  shrunk, lamps showing through walls (save state), the lock-on "way off", artifacts:
+  all grouping mistakes, fixed (section 11c, "What went wrong first"); checked on the
+  player's state, the menu over consecutive frames, the reporter movie, the camcorder
+  cutscene and the crane. The lock-on marker could not be shown (no gun in the states).
 
 - 2026-12-06 afternoon: the player's report after two more sessions. (1) The crane could
   not be moved or left: input gate left off, fixed in the game logic (section 8, the

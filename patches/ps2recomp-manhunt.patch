@@ -13891,10 +13891,10 @@ index 0000000..fe1d177
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
 new file mode 100644
-index 0000000..e43c4d0
+index 0000000..eef8393
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
-@@ -0,0 +1,1550 @@
+@@ -0,0 +1,1622 @@
 +// Higher-resolution redraw of the recorded GS stream (runtime/gs/gs_hires.h)
 +// with OpenGL, on the thread that owns the window's GL context.
 +//
@@ -13927,7 +13927,8 @@ index 0000000..e43c4d0
 +#include <vector>
 +
 +double ps2xHostSeconds(); // ps2_pad.cpp: seconds since the runner started
-+bool ps2xWidescreen();     // ps2_runtime.cpp: the game draws a 16:9 view, shown at 16:9
++bool ps2xWidescreenShown(); // ps2_runtime.cpp: the game draws a 16:9 view, shown at 16:9 now (no movie)
++uint32_t ps2xShownHeight();  // ps2_runtime.cpp: lines of the frame buffer the window shows
 +
 +namespace
 +{
@@ -15056,7 +15057,7 @@ index 0000000..e43c4d0
 +                     stream.states.size(), textured, fromFrames, stream.prims.size(), stream.uploads.size());
 +    }
 +
-+    // Widescreen (ps2xWidescreen(): the game draws a 16:9 view into its
++    // Widescreen (ps2xWidescreenShown(): the game draws a 16:9 view into its
 +    // 4:3-sized frame buffer and the window shows it at 16:9, each PS2 pixel a
 +    // third wider). Flat 2D draws were laid out for 4:3 and would come out a
 +    // third too wide, so before a batch is drawn they are pulled in
@@ -15113,6 +15114,23 @@ index 0000000..e43c4d0
 +            v1 = std::max(v1, w);
 +        }
 +        return count > 0;
++    }
++
++    // Two triangles of one quad (a glow is a fan of two): the same state and a
++    // shared edge (two corners at exactly the same place).
++    bool sameQuad(const gs_hires::Prim &a, const gs_hires::Prim &b)
++    {
++        if (a.state != b.state || a.count < 3u || b.count < 3u)
++            return false;
++        int shared = 0;
++        for (int i = 0; i < 3; ++i)
++            for (int j = 0; j < 3; ++j)
++                if (a.v[i].x == b.v[j].x && a.v[i].y == b.v[j].y)
++                {
++                    ++shared;
++                    break;
++                }
++        return shared >= 2;
 +    }
 +
 +    void squeezePrim(gs_hires::Stream &stream, size_t index, float anchor, bool readsUnderItself)
@@ -15186,8 +15204,12 @@ index 0000000..e43c4d0
 +                y0 = std::min(y0, p.v[k].y);
 +                y1 = std::max(y1, p.v[k].y);
 +            }
-+            if (x1 - x0 >= 0.9f * width || x1 < -0.25f * width || x0 > 1.25f * width)
-+                continue; // a full-screen layer, or off the screen
++            const float height = static_cast<float>(
++                std::min<uint32_t>(st.draw.context.scissor.y1 - st.draw.context.scissor.y0 + 1u, ps2xShownHeight()));
++            if (x1 - x0 >= 0.9f * width || y1 - y0 >= 0.9f * height || x1 < -0.25f * width || x0 > 1.25f * width)
++                continue; // a full-screen layer or a piece of one (a clear in strips), or off the screen
++            if (!hud && y1 - y0 <= 2.5f)
++                continue; // the scene: lines (the camcorder's noise), stretched like the picture
 +            bool underItself = false;
 +            if (st.sourceFbp >= 0 && static_cast<uint32_t>(st.sourceFbp) == fbp)
 +            {
@@ -15228,6 +15250,9 @@ index 0000000..e43c4d0
 +                    break; // sorted by x0: no later box reaches A
 +                if (A.fbp != B.fbp || A.y0 - kTouchY > B.y1 || B.y0 - kTouchY > A.y1)
 +                    continue;
++                if (!A.hud && !sameQuad(stream.prims[A.prim], stream.prims[B.prim]) &&
++                    !(stream.prims[A.prim].state == stream.prims[B.prim].state && A.x1 - A.x0 < 24.0f && B.x1 - B.x0 < 24.0f))
++                    continue; // the scene: each glow on its own (its own visibility box); letters (camcorder text) together
 +                const size_t ra = root(order[oa]), rb = root(order[ob]);
 +                if (ra != rb)
 +                    flats[rb].group = ra;
@@ -15243,6 +15268,53 @@ index 0000000..e43c4d0
 +            Box &b = boxes[root(a)];
 +            b.x0 = std::min(b.x0, flats[a].x0);
 +            b.x1 = std::max(b.x1, flats[a].x1);
++        }
++        // PS2X_WIDE_TRACE="seconds,seconds,...": at each time describe the flat
++        // draws of the next 3 batches.
++        static std::vector<double> s_traceAt = []()
++        {
++            std::vector<double> at;
++            const char *text = std::getenv("PS2X_WIDE_TRACE");
++            while (text && *text)
++            {
++                char *end = nullptr;
++                const double value = std::strtod(text, &end);
++                if (end == text)
++                    break;
++                at.push_back(value);
++                text = (*end == ',') ? end + 1 : end;
++            }
++            return at;
++        }();
++        static int s_traceLeft = 0;
++        if (!s_traceAt.empty() && ps2xHostSeconds() >= s_traceAt.front())
++        {
++            s_traceAt.erase(s_traceAt.begin());
++            s_traceLeft = 3;
++        }
++        const bool trace = s_traceLeft > 0;
++        if (trace)
++        {
++            --s_traceLeft;
++            std::fprintf(stderr, "[wide] t=%.2f\n", ps2xHostSeconds());
++            std::fprintf(stderr, "[wide] batch: %zu prims, %zu flat, displayed", n, flats.size());
++            for (uint32_t fbp : r.displayedFbps)
++                std::fprintf(stderr, " %u", fbp);
++            std::fprintf(stderr, ", scene %lld\n", static_cast<long long>(r.sceneFbp));
++            for (size_t a = 0; a < flats.size(); ++a)
++            {
++                const Flat &f = flats[a];
++                const Box &b = boxes[root(a)];
++                const gs_hires::Prim &p = stream.prims[f.prim];
++                const gs_hires::State &st = stream.states[p.state];
++                std::fprintf(stderr,
++                             "[wide] prim %zu st %u fb %u %s type %u tme %u tex %u/%02x src %d abe %u alpha %llx box %.1f-%.1f,%.1f-%.1f "
++                             "rgba %u,%u,%u,%u group %zu %.1f-%.1f\n",
++                             f.prim, p.state, f.fbp, f.hud ? "hud" : "scene", static_cast<unsigned>(p.type),
++                             st.draw.prim.tme ? 1u : 0u, st.draw.context.tex0.tbp0, st.draw.context.tex0.psm, st.sourceFbp,
++                             st.draw.prim.abe ? 1u : 0u, static_cast<unsigned long long>(st.draw.context.alpha), f.x0, f.x1,
++                             f.y0, f.y1, p.v[0].r, p.v[0].g, p.v[0].b, p.v[0].a, root(a), b.x0, b.x1);
++            }
 +        }
 +        for (size_t a = 0; a < flats.size(); ++a)
 +        {
@@ -15309,7 +15381,7 @@ index 0000000..e43c4d0
 +        std::unique_ptr<gs_hires::Stream> stream = gs_hires::recorder().take();
 +        if (!stream)
 +            return true;
-+        if (ps2xWidescreen())
++        if (ps2xWidescreenShown())
 +            widenFlatDraws(r, *stream);
 +
 +        // Keep the window's GL state as raylib left it.
@@ -17851,7 +17923,7 @@ index 0000000..e0a42fa
 +void ps2xRumbleUpdate(bool) {}
 +void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..fd72408 100644
+index 45cb9d2..5fbf5ea 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -17927,7 +17999,7 @@ index 45cb9d2..fd72408 100644
  
      constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
      constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
-@@ -373,6 +399,623 @@ namespace
+@@ -373,6 +399,636 @@ namespace
      }
  }
  
@@ -18200,6 +18272,19 @@ index 45cb9d2..fd72408 100644
 +bool ps2xWidescreen()
 +{
 +    return g_ps2xWidescreen.load(std::memory_order_relaxed);
++}
++// The picture is shown at 16:9 now (not while a movie plays: movies and what
++// the game draws over them, subtitles included, are 4:3).
++bool ps2xWidescreenShown()
++{
++    return ps2xWidescreen() && !ps2xMpegPlaying();
++}
++// Lines of the frame buffer the window shows (448 for Manhunt; the GPU redraw
++// tells a full-height layer drawn in strips from the HUD with it).
++static std::atomic<uint32_t> g_ps2xShownHeight{448u};
++uint32_t ps2xShownHeight()
++{
++    return g_ps2xShownHeight.load(std::memory_order_relaxed);
 +}
 +extern "C" int glfwJoystickPresent(int jid);                         // GLFW, inside raylib
 +extern "C" int glfwJoystickIsGamepad(int jid);
@@ -18551,7 +18636,7 @@ index 45cb9d2..fd72408 100644
  static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
  {
      static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
-@@ -387,14 +1030,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -387,14 +1043,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
  
      const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
@@ -18650,8 +18735,7 @@ index 45cb9d2..fd72408 100644
 +                          << " all4MB=" << nonzero(0u, 0x400000u) << std::endl;
 +            }
 +        }
-     }
--    else if (s_hasUploadedFrame)
++    }
 +    bool needsLatch = false;
 +    static QueuedFrame s_queued;
 +    const bool fromPresenter = g_presenterRunning.load(std::memory_order_acquire);
@@ -18670,12 +18754,13 @@ index 45cb9d2..fd72408 100644
 +            s_lastPresentationTick = currentTick;
 +            s_hasLatchedInitialFrame = true;
 +        }
-+    }
+     }
+-    else if (s_hasUploadedFrame)
 +    if (!needsLatch && s_hasUploadedFrame)
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
          outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
-@@ -407,12 +1153,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -407,12 +1166,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      uint32_t displayFbp = 0u;
      uint32_t sourceFbp = 0u;
      bool usedPreferredDisplaySource = false;
@@ -18710,7 +18795,7 @@ index 45cb9d2..fd72408 100644
      {
          Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
          UpdateTexture(tex, blank.data);
-@@ -427,9 +1189,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -427,9 +1202,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
  
      PS2_IF_AGRESSIVE_LOGS({
          static uint32_t s_uploadDebugCount = 0u;
@@ -18721,7 +18806,7 @@ index 45cb9d2..fd72408 100644
              usedPreferredDisplaySource != s_lastPreferred ||
              width != s_lastWidth ||
              height != s_lastHeight)
-@@ -444,6 +1205,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -444,6 +1218,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          }
          ++s_uploadDebugCount;
      });
@@ -18733,7 +18818,7 @@ index 45cb9d2..fd72408 100644
      s_lastDisplayFbp = displayFbp;
      s_lastSourceFbp = sourceFbp;
      s_lastPreferred = usedPreferredDisplaySource;
-@@ -451,7 +1217,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -451,7 +1230,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      s_lastHeight = height;
  
      std::fill(s_uploadBuffer.begin(), s_uploadBuffer.end(), 0u);
@@ -18742,7 +18827,7 @@ index 45cb9d2..fd72408 100644
      {
          const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
          const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
-@@ -462,25 +1228,279 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -462,25 +1241,279 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          {
              const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
              const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
@@ -19024,7 +19109,7 @@ index 45cb9d2..fd72408 100644
  
      m_eeScheduler = std::make_unique<EeScheduler>(*this);
  
-@@ -503,8 +1523,8 @@ PS2Runtime::PS2Runtime()
+@@ -503,8 +1536,8 @@ PS2Runtime::PS2Runtime()
      m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
      m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
      m_guestHeapConfigured = false;
@@ -19035,7 +19120,7 @@ index 45cb9d2..fd72408 100644
  }
  
  void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
-@@ -529,6 +1549,7 @@ PS2Runtime::~PS2Runtime()
+@@ -529,6 +1562,7 @@ PS2Runtime::~PS2Runtime()
      try
      {
          requestStop();
@@ -19043,7 +19128,7 @@ index 45cb9d2..fd72408 100644
          m_iopSubsystem.reset();
          m_iopHost.reset();
  #if defined(PLATFORM_VITA)
-@@ -537,6 +1558,7 @@ PS2Runtime::~PS2Runtime()
+@@ -537,6 +1571,7 @@ PS2Runtime::~PS2Runtime()
  #else
          if (IsAudioDeviceReady())
          {
@@ -19051,7 +19136,7 @@ index 45cb9d2..fd72408 100644
              CloseAudioDevice();
              m_audioBackend.setAudioReady(false);
          }
-@@ -596,7 +1618,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
+@@ -596,7 +1631,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
  {
      auto scope = m_iopHost->enterCall(ctx, rdram);
      request.callToken = scope.token();
@@ -19071,7 +19156,7 @@ index 45cb9d2..fd72408 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -665,45 +1698,78 @@ bool PS2Runtime::syncCoreSubsystems()
+@@ -665,45 +1711,78 @@ bool PS2Runtime::syncCoreSubsystems()
      }
  
      m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
@@ -19171,7 +19256,7 @@ index 45cb9d2..fd72408 100644
      resetIop();
      m_vu0.reset();
      m_vu1.reset();
-@@ -728,15 +1794,63 @@ bool PS2Runtime::initialize(const char *title)
+@@ -728,15 +1807,63 @@ bool PS2Runtime::initialize(const char *title)
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
@@ -19237,7 +19322,7 @@ index 45cb9d2..fd72408 100644
          if (m_debugUiInitCallback)
          {
              m_debugUiInitCallback(*this, m_debugUiUserData);
-@@ -971,9 +2085,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+@@ -971,9 +2098,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
      }
      {
          std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
@@ -19249,7 +19334,7 @@ index 45cb9d2..fd72408 100644
      }
  
      LoadedModule module;
-@@ -1064,6 +2177,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+@@ -1064,6 +2190,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
          paths.cdRoot = paths.elfDirectory;
          paths.mcRoot = paths.elfDirectory / "mc0";
      }
@@ -19260,7 +19345,7 @@ index 45cb9d2..fd72408 100644
  
      setIoPaths(paths);
  }
-@@ -1317,6 +2434,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1317,6 +2447,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
@@ -19289,7 +19374,7 @@ index 45cb9d2..fd72408 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1342,6 +2481,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1342,6 +2494,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
      }
  }
  
@@ -19304,7 +19389,7 @@ index 45cb9d2..fd72408 100644
  bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                       R5900Context *ctx,
                                       uint32_t targetPc,
-@@ -1353,6 +2500,95 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1353,6 +2513,95 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
      ctx->pc = targetPc;
      const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
  
@@ -19400,7 +19485,7 @@ index 45cb9d2..fd72408 100644
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
      // this charge bounds straight-line call chains that have no local loop.
-@@ -1369,6 +2605,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1369,6 +2618,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -19408,7 +19493,7 @@ index 45cb9d2..fd72408 100644
          return false;
      }
  
-@@ -1387,15 +2624,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2637,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -19427,7 +19512,7 @@ index 45cb9d2..fd72408 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2643,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2656,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -19447,7 +19532,7 @@ index 45cb9d2..fd72408 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3198,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3211,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -19530,7 +19615,7 @@ index 45cb9d2..fd72408 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3427,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3440,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -19562,7 +19647,7 @@ index 45cb9d2..fd72408 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3563,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3576,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -19576,7 +19661,7 @@ index 45cb9d2..fd72408 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3679,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3692,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -19834,7 +19919,7 @@ index 45cb9d2..fd72408 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3948,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3961,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -19842,7 +19927,7 @@ index 45cb9d2..fd72408 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +3956,11 @@ void PS2Runtime::run()
+@@ -2367,6 +3969,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -19854,7 +19939,7 @@ index 45cb9d2..fd72408 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +3979,553 @@ void PS2Runtime::run()
+@@ -2385,13 +3992,553 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -20409,7 +20494,7 @@ index 45cb9d2..fd72408 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4538,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4551,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -20430,7 +20515,7 @@ index 45cb9d2..fd72408 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2422,29 +4562,463 @@ void PS2Runtime::run()
+@@ -2422,29 +4575,465 @@ void PS2Runtime::run()
          });
          uint32_t presentWidth = FB_WIDTH;
          uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
@@ -20639,6 +20724,8 @@ index 45cb9d2..fd72408 100644
 -        ClearBackground(BLACK);
          const float srcWidth = static_cast<float>(std::max<uint32_t>(1u, presentWidth));
          const float srcHeight = static_cast<float>(std::max<uint32_t>(1u, presentHeight));
++        if (presentHeight >= 64u)
++            g_ps2xShownHeight.store(presentHeight, std::memory_order_relaxed);
 +
 +        // Smoothing: FXAA at the game's resolution into a render texture, then
 +        // that is scaled to the window (see Smoothing above).
@@ -20783,7 +20870,7 @@ index 45cb9d2..fd72408 100644
 +        // side bars. A window that is not full screen takes the 16:9 shape too
 +        // (and back), keeping its height.
 +        const bool widescreen = ps2xWidescreen();
-+        const bool wideNow = widescreen && !ps2xMpegPlaying();
++        const bool wideNow = ps2xWidescreenShown();
 +        {
 +            static bool s_windowWide = false;
 +            if (widescreen != s_windowWide && !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) && !IsWindowFullscreen())
@@ -20900,7 +20987,7 @@ index 45cb9d2..fd72408 100644
  
          if (WindowShouldClose())
          {
-@@ -2455,10 +5029,21 @@ void PS2Runtime::run()
+@@ -2455,10 +5044,21 @@ void PS2Runtime::run()
      }
  
      requestStop();

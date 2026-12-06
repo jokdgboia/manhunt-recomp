@@ -2,75 +2,57 @@
  "rows": [
   {
    "order": 1,
-   "step": "The game's own widescreen option",
+   "step": "Menu switching between 4:3 and 16:9",
    "status": "done",
-   "detail": "Settings > Video > RATIO. On a PS2 it widens the camera's view by only 19% and makes it 11% shorter, for a TV that stretches the picture by 33%: everything looks about 12% too wide, and the HUD stays stretched.",
-   "task": "Proper widescreen, on by default",
-   "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
-   "updated": "2026-12-06T19:57:19+01:00"
+   "detail": "Every frame starts with a full-screen clear drawn as 16 tall strips. Touching everything, it made the whole menu one full-width piece, which is left alone, so the text was narrowed in some frames and stretched in others. Strips like that are now left out; the menu splits the same way every frame (checked over consecutive frames).",
+   "task": "Widescreen fixes, then the frame drops spread over cores",
+   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
+   "updated": "2026-12-06T21:34:59+01:00"
   },
   {
    "order": 2,
-   "step": "A true 16:9 view",
+   "step": "Subtitles shrunk",
    "status": "done",
-   "detail": "RATIO is now WIDESCREEN by default (also after loading a save or an older save state), and the camera then sees a third more at the sides with the same height: people and objects keep their real proportions.",
-   "task": "Proper widescreen, on by default",
-   "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
-   "updated": "2026-12-06T19:57:19+01:00"
+   "detail": "During movies the picture is shown 4:3, but the subtitles drawn over them were still narrowed for 16:9. Nothing is narrowed while a movie plays now.",
+   "task": "Widescreen fixes, then the frame drops spread over cores",
+   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
+   "updated": "2026-12-06T21:34:59+01:00"
   },
   {
    "order": 3,
-   "step": "HUD, text and menus in shape",
+   "step": "Lights showing up where they shouldn't",
    "status": "done",
-   "detail": "The radar stays round, the weapon and health display and the button icons keep their shape at the screen edges, subtitles, tutorial boxes and menus keep their letters' shape. Only full-screen menu art (the main menu's background picture) is stretched.",
-   "task": "Proper widescreen, on by default",
-   "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
-   "updated": "2026-12-06T19:57:19+01:00"
+   "detail": "From your save state: the glows of all the lamps in a frame overlap, and I narrowed them as one group, so each glow slid off its own visibility mask and showed through other lamps' masks as hard-edged rectangles. Each glow is now narrowed on its own: your state looks like 4:3 there, and a big wrong glow in the intro cutscene is gone too.",
+   "task": "Widescreen fixes, then the frame drops spread over cores",
+   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
+   "updated": "2026-12-06T21:34:59+01:00"
   },
   {
    "order": 4,
-   "step": "Window and movies",
+   "step": "Lock-on aim off",
    "status": "done",
-   "detail": "The window opens at 16:9 (full screen fills a 16:9 screen); movies stay 4:3 with side bars. The debug panel that sat in a corner of the picture is hidden (F1 shows it).",
-   "task": "Proper widescreen, on by default",
-   "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
-   "updated": "2026-12-06T19:57:19+01:00"
+   "detail": "The lock-on marker is drawn into the 3D picture just before the lamp glows, so it was pulled along with any glow or camcorder noise line it touched. It now stays where the game puts it. I could not show it on screen (no gun in the save states I have): tell me if it is still off.",
+   "task": "Widescreen fixes, then the frame drops spread over cores",
+   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
+   "updated": "2026-12-06T21:34:59+01:00"
   },
   {
    "order": 5,
-   "step": "Lamps glowing through the crane",
+   "step": "Artifacts and cutscenes",
    "status": "done",
-   "detail": "Found in testing: the game measures how visible each lamp is by reading the picture around it, and my first version moved those reads, so lamps hidden behind the crane glowed. Those draws are now left alone: no glows there, the same as 4:3, in 4 runs.",
-   "task": "Proper widescreen, on by default",
-   "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
-   "updated": "2026-12-06T19:57:19+01:00"
+   "detail": "The camcorder noise lines (thousands of thin strips) were narrowed in some places and not others, and dragged glows and the REC and timecode text with them. They are left alone now; the camcorder cutscene looks the same frame after frame.",
+   "task": "Widescreen fixes, then the frame drops spread over cores",
+   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
+   "updated": "2026-12-06T21:34:59+01:00"
   },
   {
    "order": 6,
-   "step": "Choosing 4:3",
-   "status": "done",
-   "detail": "RATIO 4:3 in the game's Video settings switches back at once (view, HUD, window shape) and WIDESCREEN switches on again. The choice lasts until you quit.",
-   "task": "Proper widescreen, on by default",
-   "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
-   "updated": "2026-12-06T19:57:19+01:00"
-  },
-  {
-   "order": 7,
-   "step": "Busy views",
-   "status": "done",
-   "detail": "Measured: the wider view shows more of the level, which costs the Mac more 3D geometry work per frame (one core, about twice the PS2's time). In the warehouse after an execution some stretches ran at 24-27 frames a second where 4:3 holds 30. Added to the backlog.",
-   "task": "Proper widescreen, on by default",
-   "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
-   "updated": "2026-12-06T19:57:19+01:00"
-  },
-  {
-   "order": 8,
-   "step": "Regression routes",
-   "status": "done",
-   "detail": "Widescreen off: the same pictures as the 4:3 references (one late intro shot came out darker once, a flickering light; the rerun matched). Widescreen on: intro, continue and scene 2 at 99.4-99.7% speed, no freezes, at most one sound gap, the controller read throughout. The window opens at 16:9 with the logo movie at 4:3 inside it.",
-   "task": "Proper widescreen, on by default",
-   "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
-   "updated": "2026-12-06T19:57:19+01:00"
+   "step": "Frame drops: spread the 3D work over cores",
+   "status": "in progress",
+   "detail": "The heavy part is the PS2's vector unit (VU1) work for each frame, done on one core at about twice the PS2's time. Next: run it on several cores.",
+   "task": "Widescreen fixes, then the frame drops spread over cores",
+   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
+   "updated": "2026-12-06T21:34:59+01:00"
   }
  ],
  "meta": [
@@ -86,7 +68,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T18:57:20Z"
+   "value": "2026-12-06T20:35:01Z"
   }
  ]
 }
