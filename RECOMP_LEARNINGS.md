@@ -95,6 +95,25 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   VRAM word); 4-bit targets drawn serially.
 - **EE performance counter (COP0 r25):** games use `MFPC` for timing (Manhunt's ms clock
   divides it by 294912). Make `cop0_perf` count EE cycles.
+- **Script interpreters that time-slice on the performance counter** see our EE clock,
+  which straight-line code does not advance: each script runs whole blocks in one slice
+  where the PS2 spread them over frames, so script steps and the game's own updates
+  happen in a different order. Manhunt gives each level script 0.1 ms of `MFPC` a frame
+  (section 8); its cranes depended on that order (fixed in the game logic, not by
+  charging the interpreter: a charge per instruction moved the order but did not restore
+  it, and would change every script's pace on guessed costs). Suspect it when one
+  scripted contraption misbehaves while the rest of the game is fine.
+- **Memory card dates:** `sceMcSetFileInfo(port, slot, name, info, flags)` must keep what
+  the game sets (flag 1 creation date, 2 modification date; `info` a `sceMcTblGetDir`).
+  Manhunt overwrites a save in place, then stamps its *creation* date with the clock and
+  shows that date in its save list: a no-op stub left every slot showing the day it was
+  first used. Host creation dates do not survive copies (cp, Finder, backups), so the
+  runtime keeps game-set dates in a hidden file per card directory (`.ps2x_mc_dates`,
+  `name<TAB>YYYY-MM-DD HH:MM:SS`); a file without one reports its modification date.
+- **`sceCdReadClock` keeps Japan time (UTC+9)**, as the console's clock does whatever the
+  country; games convert it with libscf (`sceScfGetLocalTimefromRTC`: + timezone + summer
+  time - 9 h, from `GetOsdConfigParam`, which reports the host's UTC offset). Local time
+  there shifted every converted time by (offset - 9 h).
 - **Spinning threads:** a thread that yields in a loop (e.g. `RotateThreadReadyQueue`
   until vblank) must be charged EE time, else the PS2 clock runs ~12× slow.
 - **IOP batching:** stepping the IOP on every EE checkpoint (~32 cycles) cost 25% of the
@@ -260,6 +279,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Sound garbled or crackly although the game runs at ~100% | `[perf]`: `dropped>0` or `pitch` pinned at +5% means the SPU2 makes more than 48,000 samples/s (IOP clock ahead, section 3); `gaps` mean the game itself is slow there |
 | Frame drops or stutter at 100% speed | `[perf]`: `shown` < `gameframes`, high `getframe`/`loopmax`: the window waits for the renderer; pick frames up on their own thread (section 6) |
 | Saves exist on the card but the game's load menu shows the slots empty | `[MC] GetDir` order (`[MC]` lines list it): games expect creation order (section 3) |
+| Save list shows old dates (the month a slot was first used) or times hours off | `sceMcSetFileInfo` ignored, or the CD clock not in Japan time (section 3); `[MC] SetFileInfo` lines show what the game set |
+| One control does nothing in one place (a crane, a vehicle) while the game runs on | an input gate a cutscene start turned off and nothing turned back on: watch the gate with `PS2X_WRITEWATCH=addr,secs`, compare runs with `PS2X_WATCHV` (Manhunt: section 8, the cranes) |
+| A scripted object behaves differently from the PS2 | script time slices on `MFPC` (section 3): log them (`PS2X_MANHUNT_SCRIPTLOG`), compare the order of script steps and game updates |
 | Freeze (no game frames, CPU still waiting on vblanks), the same pc in every `[freeze]` report | a host override that returns without `ctx->pc = ra`, called again and again by the dispatcher (section 3); else an interrupt delivered under DI |
 | Picture frozen but frames still flip, sound plays, input dead (`PS2X_PAD_TRACE=1` prints `[pad] no pad read`) | a function returning into its own start after a call took a suspension for a return (section 3, recursion); `PS2X_XFER_TRIGGER=<that function>` prints the 400 transfers before it |
 | Movie sound is loud noise | samples a byte out of step: lost or misordered sound packets (libmpeg callback semantics, section 3). Check level and smoothness (RMS, lag-1 correlation: speech ~0.7, music ~0.99, misaligned PCM ~0.1 with RMS ~18000) and compare an IOP buffer dump (`PS2X_PCM_DUMP`) with the stream in the disc image |
@@ -331,7 +353,21 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_SD_TRACE_FROM=vsync` (libsd remote calls); `PS2X_PCM_OFF=1` (movie sound back to
   a simulated position, for A/B).
 - **Memory:** `PS2X_PEEK="secs:addr,…"`, `PS2X_FINDWORD="secs:word,…"`,
-  `PS2X_WRITEWATCH=addr,secs` (reports the guest PC of writes), `PS2X_RAMDUMP`.
+  `PS2X_WRITEWATCH=addr,secs` (reports the guest PC of writes, the first 80 after
+  `secs`: start it just before the moment, a value written every frame uses them up),
+  `PS2X_WATCHV="vsync:count:addr,…"` (those words on one line every vsync: run a good
+  and a bad case and compare frame by frame), `PS2X_RAMDUMP`.
+- **Manhunt scripts:** `PS2X_MANHUNT_SCRIPTLOG=secs` (from then on the first 400 time
+  slices of the level scripts: owner, instructions run, end state, counter used, where
+  it stopped). A save state holds IOP RAM too: section `IOPE` begins with `IMEM` (tag,
+  u64 size, u64 byte count, then the 2 MB), so module variables can be read offline.
+- **Sound level:** every `[perf]` line ends with `level` (loudest output sample in the
+  window, dB) and `quiet` (longest stretch below -50 dB, ms): the game's own sound gone
+  quiet, where `silent` counts the queue running dry. Measured in muted runs too.
+- **Unit tests:** `ps2xTest` does not build in this fork (`ps2_gs_tests.cpp`); to test a
+  stub, link a one-off program against `libps2_runtime.a` with the runner's compile
+  flags (`compile_commands.json`) and link line (`ps2EntryRunner.dir/link.txt`) plus a
+  stub function table (see `ps2xTest/src/test_function_table.cpp`).
   Recipe that found the "wrong microcode" bug: FINDWORD the address of a code packet →
   a global holding it → WRITEWATCH that global → the function that decides uploads.
 - **GS:** `PS2X_PROBE=x,y,secs` (which primitives cover a pixel and their state),
@@ -522,8 +558,12 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   gets one 9-word record per active stream (stream number = bits 4-9 of word 1, "ready"
   = bit 31 of word 4); `0x3ae100` unpacks them into byte arrays per stream: state at
   `0x5e5d40` (0 = not playing), ready at `0x5e5dd0`. `SOUND_GetStreamInfo` (`0x3b02a0`)
-  copies the ready byte to info+0x12. The game's voice-slot stopper `0x379250` waits
-  for that byte (vblank by vblank, up to 101) before stopping a slot's stream (12/13).
+  copies the ready byte to info+0x12. The execution code (`0x1bea70`) calls `0x379250`
+  with the execution level: it waits for that byte on the stream in voice slot 12/13
+  (vblank by vblank, up to 101), then sets its SPU channel volume (`0x3b1050`,
+  SOUND_SetChannelVolumeSmooth, channel 32/33) and starts it (MultiStream command 0x2e,
+  `0x3b00e0`); on timeout it stops every stream (`0x379430`). (Earlier read as a
+  "stopper"; it starts the slot's stream.)
 - **The delay at every execution start was that wait** (1.7 s at 5-11 frames/s, then a
   force-stop of all streams): the slot's voice line had already ended without ever
   being reported ready (our disc reads finish at once, so short lines load and end
@@ -537,6 +577,49 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   check the game's Vibration option, the word at `0x5e0678` (1 = on). Executions do not
   vibrate (the scripted execution sent no motor command); the player's scene 2 state
   had the large motor last at level 185. To test: watch those words in a save state.
+- **Execution sound (open, 2026-12-06):** the player hears "often" no sound in execution
+  cutscenes. The 1.7 s fix above reports a stream that is not playing and not ready as
+  ready; if that stream is the execution's own sound still loading, it is started too
+  early. Every execution start now logs the stream's state (`[manhunt] execution sound:
+  stream 12 not playing, not ready: started at once`, `... ready after 0.4 s`, a timeout
+  line); with `[perf]` `level`/`quiet` a silent execution shows in the player's log.
+  `PS2X_MANHUNT_STREAMWAIT=0` waits like the game (the 1.7 s delay may come back). The
+  `[IOP] unhandled import lgaud:22` lines before executions are harmless: the sound
+  driver (IOP module 11) offers each loaded speech sample (ids 0x13d-0x2d3, "Ped
+  Comment" loader) to the USB headset, handle -1 (none); with a headset (driver words
+  +0x4604 handle, +0x4948 "speech to headset") it would also mute the TV voice
+  (`libsd#5` volume 0).
+- **Input gate** `-0x71FC(gp)` (`0x546a74`): while 0 the input events (`0x1eb460`: sticks
+  and presses into `0x59bc60`, the frame's word in `0x59bc64`) are dropped, so neither
+  pad-driven objects nor the scripts' `HasPadButtonBeenPressed` see anything (walking
+  reads the stick elsewhere and still works). `CutSceneStart` (`0x2c3cd0`) sets it 0 and
+  hides the HUD (`0x10b770(0)`; HUD flags `0x549318`, `0x547438`, `0x54b534/38/3c`, all
+  1 in play); `CutSceneEnd` (`0x2c3e50`) restores neither. The player's update turns both
+  back on each frame of its normal path (`0x330390`, `0x330400`).
+- **Level scripts:** `LEVELS/*/*.MLS` carry their source (`SRCE` chunks; `SCPT` table:
+  64-byte name, id, code offset; `CODE` = 32-bit words, opcode then operands). Interpreter:
+  step `0x1d72f0` (opcode at code+ip; < 0x47 stack/arithmetic/jumps, 0x75-0x14b
+  `0x1cd6e0`, 0x14c-0x1d8 `0x3129c0`, 0x1d9-0x305 `0x315ed0` with jump table `0x5342d0`),
+  slice runner `0x1d70c0` (budget a1; -1 at level start = unlimited), yield check
+  `0x1d7160`: mode `-0x4D50(gp)` = 1, 0.1 ms of `MFPC` a slice (`-0x4D4C(gp)` = 29491;
+  mode 2, 12 instructions, is never set). Commands decoded: CutSceneStart 0x147,
+  CutSceneEnd 0x148, LockPlayerMovement 0x1e0 (`0x1aa8a0`, player+0x6E4 bit 0x200),
+  SetPadControlEntityRotation 0x2b6, SetCameraModeCrane 0x2b8, scriptHogProcessorStart/
+  End 0x212/0x213, SetVector 0x183, GetEntity 0x76, MoveEntity 0x1e8, sleep 0x6a.
+- **The scrapyard cranes** (SCRAP2: `CJ_CRANEBODY`, `CJ_CRANEBODY01`; player report
+  2026-12-06: "can't move the crane or get out of it"). Using one runs the crane's
+  OnUseByPlayer, the fuel tank's ACTIVATE, then UseCrane: CutSceneStart (input and HUD
+  off) ... LockPlayerMovement(TRUE), SetPadControlEntityRotation(this, TRUE), and later
+  `while bCycle do if HasPadButtonBeenPressed(PAD_TRIANGLE)`. Input comes back only if
+  the player's update makes one more normal pass between CutSceneStart and the lock,
+  which depends on the frames those three scripts land in relative to the use animation
+  (the slices above): here it mostly did not. Fix (game override,
+  `PS2X_MANHUNT_CRANE=0` off): LockPlayerMovement(TRUE) also turns input and HUD on (the
+  cranes are its only users; a locked player with input off can do nothing).
+- **Save list dates:** `0x380650` copies each save's `_Create` date (GetDir entry +0) into
+  its slot; `0x380b40` prints it ("%02d %s %04d %02d:%02d:%02d", month 1-12 through
+  table `0x539010`). After writing a save `0x380de0` stamps it: sceCdReadClock,
+  sceScfGetLocalTimefromRTC (`0x3a8038`), sceMcSetFileInfo(flag 1) (section 3).
 
 ---
 
@@ -935,6 +1018,15 @@ offset.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-12-06 afternoon: the player's report after two more sessions. (1) The crane could
+  not be moved or left: input gate left off, fixed in the game logic (section 8, the
+  cranes; tested from the player's save state in front of the crane: turns, magnet,
+  △ out, HUD shown). (2) Save dates "showing November": `sceMcSetFileInfo` was a no-op
+  and the clock local time (section 3); existing saves show their last-saved date. (3)
+  Execution cutscenes often silent: not reproduced (no save state before an
+  execution); logging added (section 8, execution sound). Next: the player's next log,
+  or a save state taken just before an execution.
 
 - 2026-12-06: the player's scrapyard sessions (29 Nov, 5 Dec): "still some large fps
   drops". Window stalls from re-uploaded textures, fixed (section 11c; PS2Recomp

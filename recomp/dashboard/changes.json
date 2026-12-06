@@ -1,6 +1,18 @@
 {
  "rows": [
   {
+   "when": "2026-12-06T13:51:28+01:00",
+   "area": "Gameplay",
+   "change": "Scrapyard cranes: input and the HUD are switched back on when the crane takes the controller",
+   "effect": "From your save state: the crane turns, the magnet works, triangle gets you out (before: no control and no way out)"
+  },
+  {
+   "when": "2026-12-06T13:51:28+01:00",
+   "area": "Saves",
+   "change": "Save dates: the date the game stamps on each save is kept, and the clock runs in Japan time like a real PS2's",
+   "effect": "Load screen shows each save's real date (was the day the slot was first used, in November)"
+  },
+  {
    "when": "2026-12-06T09:31:04+01:00",
    "area": "Speed",
    "change": "Sharp picture: each texture is uploaded to the graphics card once (recognised by its content) instead of again every time the game moves it in video memory",
@@ -356,7 +368,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T08:31:06Z"
+   "value": "2026-12-06T12:51:30Z"
   }
  ]
 }

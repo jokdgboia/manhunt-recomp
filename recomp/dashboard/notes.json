@@ -1,34 +1,34 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Large frame-rate drops in your scrapyard sessions",
-  "why": "Your sessions on 29 Nov and 5 Dec: \"not too bad overall, but still some large fps drops sometimes\".",
-  "updated": "2026-12-06T09:31:04+01:00",
+  "task": "The crane, save dates and silent executions",
+  "why": "Your report after two more sessions: \"I can't move the crane or get out of it\", \"wrong dates on save, showing November\", \"sometimes (often) no sound on execution cutscenes\".",
+  "updated": "2026-12-06T13:51:28+01:00",
   "steps": [
    {
-    "step": "Find where the drops come from",
+    "step": "The crane: find why it ignores the controller",
     "status": "done",
-    "detail": "The game itself held 30 frames a second almost all the time (60 game frames every 2 s). The drops were in the window: in the scrapyard it sometimes showed only 39 of the game's 60 frames in 2 s, with single window updates taking 100-190 ms. The 5 Dec session had three times as many as 29 Nov."
+    "detail": "From your save state in front of it: getting in starts a short cutscene that switches the game's input off. On the PS2 the player's own update switches it back on in the next frame, before the crane script locks Cash's movement. Here the script got to the lock first (its timing depends on three scripts and the use animation), so input stayed off: no turning, no way out, and no HUD."
    },
    {
-    "step": "Reproduce it from your memory card",
+    "step": "The crane: fix and test",
     "status": "done",
-    "detail": "A copy of your card continues in the scrapyard; a scripted walk there showed the same stalls. New log lines ([slowloop]) time each part of every slow window update and say what the graphics side was doing."
+    "detail": "When the crane locks Cash in, input and the HUD are switched back on (the cranes are the only things in the game that use that lock). From your save state: the crane turns left and right, the magnet works, triangle gets you out, the HUD shows, and the game holds 30 frames a second after."
    },
    {
-    "step": "Cause and fix",
+    "step": "Save dates showing November",
     "status": "done",
-    "detail": "The sharp picture uploaded and mip-mapped the same textures to the graphics card again and again: the game moves textures around in the PS2's video memory, and every move, or every reset of the decoded-texture cache, looked like a new texture: up to 900 (77 MB) in one update. Each picture is now uploaded once, recognised by its content; the cache drops only textures unused for a few seconds; texture-pack pictures are uploaded within a size budget. Same walk: no window update over 50 ms during play, 59-62 of 60 frames shown every 2 s (was down to 27)."
+    "detail": "Manhunt shows a save's creation date and stamps it with the clock after every save; the emulator ignored the stamp, so each slot kept the day it was first used (23-28 Nov). The stamp is now kept (in a hidden file on the card, so copies keep it), the clock now runs in Japan time as a real PS2's does (the game converts it to your time zone), and your existing saves show their last-saved date: the load screen now shows 06 DEC 2026 12:04:35 for slot 1."
    },
    {
-    "step": "Checks",
-    "status": "done",
-    "detail": "Regression routes: intro and continue unchanged. The sharp picture of your scene 2 save state is pixel-identical to the previous build. The scene 2 test walk now takes another path after its first turn (it steers relative to the camera, so frame timing changes it): those shots are now for looking at only."
+    "step": "Silent execution cutscenes",
+    "status": "in progress",
+    "detail": "Not reproduced yet: there is no save state from just before an execution. Suspect: an earlier speed fix (no 1.7 s pause at execution start) may start the execution's sound before it has loaded. Every execution start is now logged with its sound stream's state, and the log shows the sound level every 2 s, so a silent execution will show in your next session's log."
    },
    {
     "step": "Your next session",
     "status": "to do",
-    "detail": "Confirm the drops are gone. If one remains, the session log now records what the window was doing at that moment."
+    "detail": "Try a crane and a save. If an execution is silent, note roughly when; best: press F5 just before an execution (when the prompt shows behind a hunter) so it can be replayed here."
    }
   ]
  },
@@ -374,9 +374,27 @@
    "area": "Speed",
    "change": "Sharp picture: each texture is uploaded to the graphics card once (recognised by its content) instead of again every time the game moves it in video memory",
    "effect": "Scrapyard walk from your card: no window stall over 50 ms during play (were up to 190 ms), 59-62 of 60 frames shown every 2 s (was down to 27); same picture"
+  },
+  {
+   "when": "2026-12-06T13:51:28+01:00",
+   "area": "Gameplay",
+   "change": "Scrapyard cranes: input and the HUD are switched back on when the crane takes the controller",
+   "effect": "From your save state: the crane turns, the magnet works, triangle gets you out (before: no control and no way out)"
+  },
+  {
+   "when": "2026-12-06T13:51:28+01:00",
+   "area": "Saves",
+   "change": "Save dates: the date the game stamps on each save is kept, and the clock runs in Japan time like a real PS2's",
+   "effect": "Load screen shows each save's real date (was the day the slot was first used, in November)"
   }
  ],
  "backlog": [
+  {
+   "item": "Execution cutscenes often silent",
+   "status": "in progress",
+   "added": "2026-12-06",
+   "detail": "Logging added at every execution start (sound stream state) and a sound level in the session log. Needs a silent case: a save state just before an execution, or the next session log."
+  },
   {
    "item": "Sound in movies (the reporter scene, every level's intro and outro)",
    "status": "done",

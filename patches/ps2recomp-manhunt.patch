@@ -8009,6 +8009,50 @@ index e1be7d2..2c9b553 100644
          setReturnU32(ctx, returnValue);
      }
  
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
+index 56a978e..72855cb 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
+@@ -517,23 +517,29 @@ namespace ps2_stubs
+             return;
+         }
+ 
+-        std::time_t now = std::time(nullptr);
+-        std::tm localTm{};
++        // The PS2's clock keeps Japan time (UTC+9) whatever the player's
++        // country; games turn it into the player's time with the console's
++        // timezone setting (libscf sceScfGetLocalTimefromRTC adds timezone +
++        // summer time - 9 h), and GetOsdConfigParam reports the host's offset
++        // from UTC as that setting. Local time here came out shifted by
++        // (offset - 9 h): Manhunt stamped its saves with it.
++        const std::time_t japanNow = std::time(nullptr) + 9 * 60 * 60;
++        std::tm clockTm{};
+ #ifdef _WIN32
+-        localtime_s(&localTm, &now);
++        gmtime_s(&clockTm, &japanNow);
+ #else
+-        localtime_r(&now, &localTm);
++        gmtime_r(&japanNow, &clockTm);
+ #endif
+ 
+         // sceCdCLOCK format (BCD fields).
+         clockData[0] = 0;
+-        clockData[1] = toBcd(static_cast<uint32_t>(localTm.tm_sec));
+-        clockData[2] = toBcd(static_cast<uint32_t>(localTm.tm_min));
+-        clockData[3] = toBcd(static_cast<uint32_t>(localTm.tm_hour));
++        clockData[1] = toBcd(static_cast<uint32_t>(clockTm.tm_sec));
++        clockData[2] = toBcd(static_cast<uint32_t>(clockTm.tm_min));
++        clockData[3] = toBcd(static_cast<uint32_t>(clockTm.tm_hour));
+         clockData[4] = 0;
+-        clockData[5] = toBcd(static_cast<uint32_t>(localTm.tm_mday));
+-        clockData[6] = toBcd(static_cast<uint32_t>(localTm.tm_mon + 1));
+-        clockData[7] = toBcd(static_cast<uint32_t>((localTm.tm_year + 1900) % 100));
++        clockData[5] = toBcd(static_cast<uint32_t>(clockTm.tm_mday));
++        clockData[6] = toBcd(static_cast<uint32_t>(clockTm.tm_mon + 1));
++        clockData[7] = toBcd(static_cast<uint32_t>((clockTm.tm_year + 1900) % 100));
+         setReturnS32(ctx, 1);
+     }
+ 
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/Common.h b/ps2xRuntime/src/lib/Kernel/Stubs/Common.h
 index 76a237d..e1b11db 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/Common.h
@@ -9126,13 +9170,15 @@ index 44eaef4..142533c 100644
 +    return ps2xHostSeconds() - g_mpegLastActivity.load(std::memory_order_relaxed) < 1.0;
 +}
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp
-index 564d873..5f26fa1 100644
+index 564d873..9634bf1 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Stubs/MemoryCard.cpp
-@@ -1,6 +1,11 @@
+@@ -1,6 +1,13 @@
  #include "Common.h"
  #include "MemoryCard.h"
  
++#include <chrono>
++#include <map>
 +#include <sys/stat.h>
 +#if !defined(_WIN32) && !defined(__APPLE__)
 +#include <fcntl.h>
@@ -9141,7 +9187,7 @@ index 564d873..5f26fa1 100644
  namespace ps2_stubs
  {
      namespace
-@@ -268,6 +273,252 @@ namespace ps2_stubs
+@@ -268,6 +275,252 @@ namespace ps2_stubs
              return std::chrono::system_clock::to_time_t(systemTime);
          }
  
@@ -9394,7 +9440,113 @@ index 564d873..5f26fa1 100644
          void writeMcCString(uint8_t *rdram, uint32_t addr, const std::string &value)
          {
              if (addr == 0u)
-@@ -306,10 +557,11 @@ namespace ps2_stubs
+@@ -302,14 +555,117 @@ namespace ps2_stubs
+             out.Year = static_cast<uint16_t>(tm.tm_year + 1900);
+         }
+ 
++        // Creation dates the game set. A card entry has a creation and a
++        // modification date, and games can set them (sceMcSetFileInfo): Manhunt
++        // overwrites a save in place, then stamps its creation date with the
++        // clock, and its save list shows that date. A host file's creation date
++        // does not survive copies (cp, Finder, backups) and cannot be set
++        // everywhere, so each card directory keeps the dates the game set in a
++        // hidden file, one "name<TAB>YYYY-MM-DD HH:MM:SS" a line (as the game
++        // gave them). A file without one reports its modification date, which
++        // copies keep, as its creation date.
++        constexpr const char *kMcDatesFile = ".ps2x_mc_dates";
++        constexpr const char *kMcDatesHeader = "# ps2x memory card creation dates set by the game (name, tab, date)";
++
++        std::map<std::string, SceMcStDateTime> readMcDates(const std::filesystem::path &hostDir)
++        {
++            std::map<std::string, SceMcStDateTime> dates;
++            std::ifstream in(hostDir / kMcDatesFile);
++            std::string line;
++            while (in && std::getline(in, line))
++            {
++                if (!line.empty() && line.back() == '\r')
++                {
++                    line.pop_back();
++                }
++                const size_t tab = line.find('\t');
++                unsigned year = 0, month = 0, day = 0, hour = 0, minute = 0, second = 0;
++                if (line.empty() || line[0] == '#' || tab == std::string::npos ||
++                    std::sscanf(line.c_str() + tab + 1, "%u-%u-%u %u:%u:%u", &year, &month, &day, &hour, &minute, &second) != 6)
++                {
++                    continue;
++                }
++                SceMcStDateTime value{};
++                value.Year = static_cast<uint16_t>(year);
++                value.Month = static_cast<uint8_t>(month);
++                value.Day = static_cast<uint8_t>(day);
++                value.Hour = static_cast<uint8_t>(hour);
++                value.Min = static_cast<uint8_t>(minute);
++                value.Sec = static_cast<uint8_t>(second);
++                dates[line.substr(0, tab)] = value;
++            }
++            return dates;
++        }
++
++        // Sets (or with nullptr forgets) the creation date of one entry.
++        void setMcCreated(const std::filesystem::path &hostDir, const std::string &name, const SceMcStDateTime *value)
++        {
++            std::map<std::string, SceMcStDateTime> dates = readMcDates(hostDir);
++            if (value)
++            {
++                dates[name] = *value;
++            }
++            else if (dates.erase(name) == 0u)
++            {
++                return;
++            }
++            std::error_code ec;
++            if (dates.empty())
++            {
++                std::filesystem::remove(hostDir / kMcDatesFile, ec);
++                return;
++            }
++            const std::filesystem::path temp = hostDir / (std::string(kMcDatesFile) + ".tmp");
++            {
++                std::ofstream out(temp, std::ios::trunc);
++                if (!out)
++                {
++                    return;
++                }
++                out << kMcDatesHeader << '\n';
++                for (const auto &[entryName, date] : dates)
++                {
++                    char text[32];
++                    std::snprintf(text, sizeof(text), "%04u-%02u-%02u %02u:%02u:%02u", date.Year, date.Month, date.Day,
++                                  date.Hour, date.Min, date.Sec);
++                    out << entryName << '\t' << text << '\n';
++                }
++                if (!out)
++                {
++                    return;
++                }
++            }
++            std::filesystem::rename(temp, hostDir / kMcDatesFile, ec);
++        }
++
++        // A card date (local time, as the game's clock gives it) as a host time.
++        bool mcDateToTimeT(const SceMcStDateTime &date, std::time_t &out)
++        {
++            if (date.Year < 1970u || date.Month < 1u || date.Month > 12u || date.Day < 1u || date.Day > 31u)
++            {
++                return false;
++            }
++            std::tm tm{};
++            tm.tm_year = date.Year - 1900;
++            tm.tm_mon = date.Month - 1;
++            tm.tm_mday = date.Day;
++            tm.tm_hour = date.Hour;
++            tm.tm_min = date.Min;
++            tm.tm_sec = date.Sec;
++            tm.tm_isdst = -1;
++            out = std::mktime(&tm);
++            return out != static_cast<std::time_t>(-1);
++        }
++
+         void fillMcDirTableEntry(SceMcTblGetDir &entry,
                                   const std::string &name,
                                   bool isDirectory,
                                   uint32_t sizeBytes,
@@ -9408,7 +9560,7 @@ index 564d873..5f26fa1 100644
              writeMcDateTime(entry._Modify, modifiedTime);
              entry.FileSizeByte = isDirectory ? 0u : sizeBytes;
              entry.AttrFile = static_cast<uint16_t>(kMcAttrReadable |
-@@ -556,7 +808,7 @@ namespace ps2_stubs
+@@ -556,7 +912,7 @@ namespace ps2_stubs
          }
  
          RUNTIME_LOG("[MC] Chdir port=" << port << " '" << requestedDir
@@ -9417,7 +9569,7 @@ index 564d873..5f26fa1 100644
          writeMcCString(rdram, currentDirAddr, currentDir);
          setReturnS32(ctx, 0);
      }
-@@ -606,14 +858,18 @@ namespace ps2_stubs
+@@ -606,14 +962,19 @@ namespace ps2_stubs
                          std::error_code ec;
                          if (std::filesystem::exists(hostPath, ec) && !ec)
                          {
@@ -9436,10 +9588,11 @@ index 564d873..5f26fa1 100644
                              {
                                  result = kMcResultSucceed;
 +                                (void)orderedMcDirEntries(hostPath.parent_path()); // now a free entry
++                                setMcCreated(hostPath.parent_path(), hostPath.filename().string(), nullptr);
                              }
                              else
                              {
-@@ -772,52 +1028,39 @@ namespace ps2_stubs
+@@ -772,52 +1133,43 @@ namespace ps2_stubs
                                  return;
                              }
                              SceMcTblGetDir entry{};
@@ -9454,7 +9607,11 @@ index 564d873..5f26fa1 100644
 -                        std::vector<std::filesystem::directory_entry> dirEntries;
 -                        for (const auto &entry : std::filesystem::directory_iterator(
 -                                 hostDir, std::filesystem::directory_options::skip_permission_denied, ec))
--                        {
++                        // In the card's own entry order (see orderedMcDirEntries);
++                        // creation dates as the game set them (see readMcDates).
++                        const std::map<std::string, SceMcStDateTime> createdDates = readMcDates(hostDir);
++                        for (const McHostEntry &row : orderedMcDirEntries(hostDir))
+                         {
 -                            if (ec)
 -                            {
 -                                break;
@@ -9471,9 +9628,7 @@ index 564d873..5f26fa1 100644
 -                                  });
 -
 -                        for (const auto &entry : dirEntries)
-+                        // In the card's own entry order (see orderedMcDirEntries).
-+                        for (const McHostEntry &row : orderedMcDirEntries(hostDir))
-                         {
+-                        {
 -                            const std::string name = entry.path().filename().string();
 +                            const std::string &name = row.name;
                              if (!wildcardMatch(pattern, name))
@@ -9489,8 +9644,6 @@ index 564d873..5f26fa1 100644
                              entryEc.clear();
                              const std::time_t modifiedTime = fileTimeToTimeTMc(entry.last_write_time(entryEc));
 +                            const std::time_t stamp = entryEc ? now : modifiedTime;
-+                            const std::time_t createdTime =
-+                                row.createdNs > 0 ? static_cast<std::time_t>(row.createdNs / 1000000000LL) : stamp;
                              SceMcTblGetDir tableEntry{};
                              fillMcDirTableEntry(tableEntry,
                                                  name,
@@ -9498,11 +9651,15 @@ index 564d873..5f26fa1 100644
                                                  sizeBytes,
 -                                                entryEc ? now : modifiedTime);
 +                                                stamp,
-+                                                createdTime);
++                                                stamp);
++                            if (const auto created = createdDates.find(name); created != createdDates.end())
++                            {
++                                tableEntry._Create = created->second;
++                            }
                              entries.push_back(tableEntry);
                          }
  
-@@ -842,8 +1085,16 @@ namespace ps2_stubs
+@@ -842,8 +1194,16 @@ namespace ps2_stubs
  
              setMcCommandResultLocked(kMcCmdGetDir, result);
          }
@@ -9521,7 +9678,7 @@ index 564d873..5f26fa1 100644
          setReturnS32(ctx, 0);
      }
  
-@@ -905,9 +1156,19 @@ namespace ps2_stubs
+@@ -905,9 +1265,19 @@ namespace ps2_stubs
              }
          }
  
@@ -9544,7 +9701,7 @@ index 564d873..5f26fa1 100644
          setReturnS32(ctx, 0);
      }
  
-@@ -965,6 +1226,7 @@ namespace ps2_stubs
+@@ -965,6 +1335,7 @@ namespace ps2_stubs
                      else if (std::filesystem::create_directory(hostPath, ec) && !ec)
                      {
                          result = kMcResultSucceed;
@@ -9552,18 +9709,19 @@ index 564d873..5f26fa1 100644
                      }
                      else
                      {
-@@ -1029,6 +1291,10 @@ namespace ps2_stubs
+@@ -1029,6 +1400,11 @@ namespace ps2_stubs
                          }
                          else
                          {
 +                            if (!exists)
 +                            {
 +                                (void)orderedMcDirEntries(hostPath.parent_path()); // record its place
++                                setMcCreated(hostPath.parent_path(), hostPath.filename().string(), nullptr); // a new file
 +                            }
                              result = allocateMcFdLocked(file, port, hostPath);
                              if (result < 0)
                              {
-@@ -1040,6 +1306,8 @@ namespace ps2_stubs
+@@ -1040,6 +1416,8 @@ namespace ps2_stubs
              }
              setMcCommandResultLocked(kMcCmdOpen, result);
          }
@@ -9572,7 +9730,7 @@ index 564d873..5f26fa1 100644
          setReturnS32(ctx, 0);
      }
  
-@@ -1108,8 +1376,20 @@ namespace ps2_stubs
+@@ -1108,8 +1486,28 @@ namespace ps2_stubs
                      if (std::filesystem::exists(oldHostPath, ec) && !ec &&
                          std::filesystem::exists(newHostPath.parent_path(), ec) && !ec)
                      {
@@ -9581,6 +9739,14 @@ index 564d873..5f26fa1 100644
 +                        (void)orderedMcDirEntries(oldDir);
                          std::filesystem::rename(oldHostPath, newHostPath, ec);
                          result = ec ? kMcResultDeniedPermit : kMcResultSucceed;
++                        if (!ec)
++                        {
++                            // The creation date goes with the entry.
++                            const std::map<std::string, SceMcStDateTime> dates = readMcDates(oldDir);
++                            const auto created = dates.find(oldHostPath.filename().string());
++                            setMcCreated(newDir, newHostPath.filename().string(), created != dates.end() ? &created->second : nullptr);
++                            setMcCreated(oldDir, oldHostPath.filename().string(), nullptr);
++                        }
 +                        if (!ec && oldDir == newDir)
 +                        {
 +                            renameMcOrderEntry(oldDir, oldHostPath.filename().string(), newHostPath.filename().string());
@@ -9593,7 +9759,62 @@ index 564d873..5f26fa1 100644
                      }
                  }
              }
-@@ -1213,7 +1493,14 @@ namespace ps2_stubs
+@@ -1157,11 +1555,24 @@ namespace ps2_stubs
+         setReturnS32(ctx, 0);
+     }
+ 
++    // sceMcSetFileInfo(port, slot, name, info, flags): sets what flags name of
++    // the entry from info (a sceMcTblGetDir): 1 its creation date, 2 its
++    // modification date, 4 its attributes (kept as the host has them).
+     void sceMcSetFileInfo(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+     {
++        constexpr uint32_t kSetCreated = 0x01u;
++        constexpr uint32_t kSetModified = 0x02u;
+         const int32_t port = static_cast<int32_t>(getRegU32(ctx, 4));
+         const int32_t slot = static_cast<int32_t>(getRegU32(ctx, 5));
+         const std::string path = readPs2CStringBounded(rdram, getRegU32(ctx, 6), kMcMaxPathLen);
++        const uint32_t infoAddr = getRegU32(ctx, 7);
++        const uint32_t flags = getRegU32(ctx, 8);
++        SceMcTblGetDir info{};
++        const uint8_t *infoPtr = infoAddr ? getConstMemPtr(rdram, infoAddr) : nullptr;
++        if (infoPtr)
++        {
++            std::memcpy(&info, infoPtr, sizeof(info));
++        }
+ 
+         int32_t result = kMcResultNoEntry;
+         {
+@@ -1181,12 +1592,29 @@ namespace ps2_stubs
+                     if (std::filesystem::exists(hostPath, ec) && !ec)
+                     {
+                         result = kMcResultSucceed;
++                        if (infoPtr && (flags & kSetCreated) != 0u)
++                        {
++                            setMcCreated(hostPath.parent_path(), hostPath.filename().string(), &info._Create);
++                        }
++                        std::time_t modified = 0;
++                        if (infoPtr && (flags & kSetModified) != 0u && mcDateToTimeT(info._Modify, modified))
++                        {
++                            const auto hostTime = std::filesystem::file_time_type::clock::now() +
++                                                  std::chrono::duration_cast<std::filesystem::file_time_type::duration>(
++                                                      std::chrono::system_clock::from_time_t(modified) - std::chrono::system_clock::now());
++                            std::filesystem::last_write_time(hostPath, hostTime, ec);
++                        }
+                     }
+                 }
+             }
+ 
+             setMcCommandResultLocked(kMcCmdSetFileInfo, result);
+         }
++        const SceMcStDateTime &created = info._Create;
++        RUNTIME_LOG("[MC] SetFileInfo port=" << port << " '" << path << "' flags=0x" << std::hex << flags << std::dec
++                                             << " created=" << created.Year << "-" << static_cast<int>(created.Month) << "-"
++                                             << static_cast<int>(created.Day) << " " << static_cast<int>(created.Hour) << ":"
++                                             << static_cast<int>(created.Min) << " -> " << result << std::endl);
+         setReturnS32(ctx, 0);
+     }
+ 
+@@ -1213,7 +1641,14 @@ namespace ps2_stubs
              return;
          }
  
@@ -17401,7 +17622,7 @@ index 0000000..e0a42fa
 +void ps2xRumbleUpdate(bool) {}
 +void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..58aef82 100644
+index 45cb9d2..7783968 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -17477,7 +17698,7 @@ index 45cb9d2..58aef82 100644
  
      constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
      constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
-@@ -373,6 +399,594 @@ namespace
+@@ -373,6 +399,610 @@ namespace
      }
  }
  
@@ -17518,6 +17739,12 @@ index 45cb9d2..58aef82 100644
 +        std::atomic<uint64_t> queueSum{0}, queueCalls{0};
 +        std::atomic<uint32_t> queueMin{UINT32_MAX};
 +        std::atomic<int32_t> ratioMinPpm{INT32_MAX}, ratioMaxPpm{INT32_MIN};
++        // What the player hears: the loudest output sample, and the longest
++        // stretch below -50 dB (the game's own sound gone quiet, as opposed to
++        // the queue running dry, which `silent` counts).
++        static constexpr uint32_t kQuietBelow = 104u; // -50 dB of full scale
++        std::atomic<uint32_t> peak{0u}, longestQuiet{0u};
++        uint32_t quietRun = 0u; // frames, audio thread only
 +
 +        float frameAt(size_t offset, int channel) const
 +        {
@@ -17582,6 +17809,7 @@ index 45cb9d2..58aef82 100644
 +            while (ppm > seen && !ratioMaxPpm.compare_exchange_weak(seen, ppm, std::memory_order_relaxed)) {}
 +
 +            uint64_t silent = 0u;
++            uint32_t loudest = 0u, longestRun = 0u;
 +            for (unsigned int i = 0; i < frames; ++i)
 +            {
 +                float left = 0.0f, right = 0.0f;
@@ -17621,9 +17849,18 @@ index 45cb9d2..58aef82 100644
 +                }
 +                out[i * 2u] = static_cast<int16_t>(std::clamp(left * gain, -1.0f, 1.0f) * 32767.0f);
 +                out[i * 2u + 1u] = static_cast<int16_t>(std::clamp(right * gain, -1.0f, 1.0f) * 32767.0f);
++                const uint32_t amp = static_cast<uint32_t>(std::max(std::abs(static_cast<int32_t>(out[i * 2u])),
++                                                                    std::abs(static_cast<int32_t>(out[i * 2u + 1u]))));
++                loudest = std::max(loudest, amp);
++                quietRun = amp < kQuietBelow ? quietRun + 1u : 0u;
++                longestRun = std::max(longestRun, quietRun);
 +            }
 +            outFrames.fetch_add(frames, std::memory_order_relaxed);
 +            silentFrames.fetch_add(silent, std::memory_order_relaxed);
++            uint32_t seenPeak = peak.load(std::memory_order_relaxed);
++            while (loudest > seenPeak && !peak.compare_exchange_weak(seenPeak, loudest, std::memory_order_relaxed)) {}
++            uint32_t seenQuiet = longestQuiet.load(std::memory_order_relaxed);
++            while (longestRun > seenQuiet && !longestQuiet.compare_exchange_weak(seenQuiet, longestRun, std::memory_order_relaxed)) {}
 +        }
 +    };
 +
@@ -18072,7 +18309,7 @@ index 45cb9d2..58aef82 100644
  static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
  {
      static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
-@@ -387,14 +1001,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -387,14 +1017,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
  
      const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
@@ -18171,8 +18408,7 @@ index 45cb9d2..58aef82 100644
 +                          << " all4MB=" << nonzero(0u, 0x400000u) << std::endl;
 +            }
 +        }
-     }
--    else if (s_hasUploadedFrame)
++    }
 +    bool needsLatch = false;
 +    static QueuedFrame s_queued;
 +    const bool fromPresenter = g_presenterRunning.load(std::memory_order_acquire);
@@ -18180,7 +18416,8 @@ index 45cb9d2..58aef82 100644
 +    {
 +        // The presenter thread picked frames up; show the next one in turn.
 +        needsLatch = popPresentedFrame(s_queued);
-+    }
+     }
+-    else if (s_hasUploadedFrame)
 +    else
 +    {
 +        needsLatch = !s_hasLatchedInitialFrame || currentTick != s_lastPresentationTick;
@@ -18196,7 +18433,7 @@ index 45cb9d2..58aef82 100644
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
          outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
-@@ -407,12 +1124,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -407,12 +1140,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      uint32_t displayFbp = 0u;
      uint32_t sourceFbp = 0u;
      bool usedPreferredDisplaySource = false;
@@ -18231,7 +18468,7 @@ index 45cb9d2..58aef82 100644
      {
          Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
          UpdateTexture(tex, blank.data);
-@@ -427,9 +1160,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -427,9 +1176,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
  
      PS2_IF_AGRESSIVE_LOGS({
          static uint32_t s_uploadDebugCount = 0u;
@@ -18242,7 +18479,7 @@ index 45cb9d2..58aef82 100644
              usedPreferredDisplaySource != s_lastPreferred ||
              width != s_lastWidth ||
              height != s_lastHeight)
-@@ -444,6 +1176,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -444,6 +1192,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          }
          ++s_uploadDebugCount;
      });
@@ -18254,7 +18491,7 @@ index 45cb9d2..58aef82 100644
      s_lastDisplayFbp = displayFbp;
      s_lastSourceFbp = sourceFbp;
      s_lastPreferred = usedPreferredDisplaySource;
-@@ -451,7 +1188,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -451,7 +1204,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      s_lastHeight = height;
  
      std::fill(s_uploadBuffer.begin(), s_uploadBuffer.end(), 0u);
@@ -18263,7 +18500,7 @@ index 45cb9d2..58aef82 100644
      {
          const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
          const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
-@@ -462,25 +1199,279 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -462,25 +1215,279 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          {
              const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
              const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
@@ -18545,7 +18782,7 @@ index 45cb9d2..58aef82 100644
  
      m_eeScheduler = std::make_unique<EeScheduler>(*this);
  
-@@ -503,8 +1494,8 @@ PS2Runtime::PS2Runtime()
+@@ -503,8 +1510,8 @@ PS2Runtime::PS2Runtime()
      m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
      m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
      m_guestHeapConfigured = false;
@@ -18556,7 +18793,7 @@ index 45cb9d2..58aef82 100644
  }
  
  void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
-@@ -529,6 +1520,7 @@ PS2Runtime::~PS2Runtime()
+@@ -529,6 +1536,7 @@ PS2Runtime::~PS2Runtime()
      try
      {
          requestStop();
@@ -18564,7 +18801,7 @@ index 45cb9d2..58aef82 100644
          m_iopSubsystem.reset();
          m_iopHost.reset();
  #if defined(PLATFORM_VITA)
-@@ -537,6 +1529,7 @@ PS2Runtime::~PS2Runtime()
+@@ -537,6 +1545,7 @@ PS2Runtime::~PS2Runtime()
  #else
          if (IsAudioDeviceReady())
          {
@@ -18572,7 +18809,7 @@ index 45cb9d2..58aef82 100644
              CloseAudioDevice();
              m_audioBackend.setAudioReady(false);
          }
-@@ -596,7 +1589,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
+@@ -596,7 +1605,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
  {
      auto scope = m_iopHost->enterCall(ctx, rdram);
      request.callToken = scope.token();
@@ -18592,7 +18829,7 @@ index 45cb9d2..58aef82 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -665,45 +1669,78 @@ bool PS2Runtime::syncCoreSubsystems()
+@@ -665,45 +1685,78 @@ bool PS2Runtime::syncCoreSubsystems()
      }
  
      m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
@@ -18692,15 +18929,10 @@ index 45cb9d2..58aef82 100644
      resetIop();
      m_vu0.reset();
      m_vu1.reset();
-@@ -728,15 +1765,63 @@ bool PS2Runtime::initialize(const char *title)
+@@ -728,15 +1781,63 @@ bool PS2Runtime::initialize(const char *title)
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
--#if defined(PLATFORM_VITA)
--        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title); // raylib vita does not support audio
--#else
--        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
--        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
 +        // Present in step with the display: the loop then runs at the display's
 +        // refresh rate and shows each new game frame at the next refresh. A free
 +        // 60 Hz timer drifted against both the game's vsyncs and a 120/144 Hz
@@ -18711,11 +18943,12 @@ index 45cb9d2..58aef82 100644
 +            const char *text = std::getenv("PS2X_VSYNC");
 +            return !(text && text[0] == '0');
 +        }();
-+#if defined(PLATFORM_VITA)
-+        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title); // raylib vita does not support audio
-+#else
+ #if defined(PLATFORM_VITA)
+         InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title); // raylib vita does not support audio
+ #else
+-        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
 +        SetConfigFlags(FLAG_WINDOW_RESIZABLE | (s_hostVsync ? FLAG_VSYNC_HINT : 0u));
-+        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
+         InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
 +        // Controllers: GLFW's id for a controller carries its firmware version,
 +        // and the built-in database knows the Xbox Series controller (045e:0b13)
 +        // only as firmware 5.01/5.05; with newer firmware (5.23 here) it was seen
@@ -18762,7 +18995,7 @@ index 45cb9d2..58aef82 100644
          if (m_debugUiInitCallback)
          {
              m_debugUiInitCallback(*this, m_debugUiUserData);
-@@ -971,9 +2056,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+@@ -971,9 +2072,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
      }
      {
          std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
@@ -18774,7 +19007,7 @@ index 45cb9d2..58aef82 100644
      }
  
      LoadedModule module;
-@@ -1064,6 +2148,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+@@ -1064,6 +2164,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
          paths.cdRoot = paths.elfDirectory;
          paths.mcRoot = paths.elfDirectory / "mc0";
      }
@@ -18785,7 +19018,7 @@ index 45cb9d2..58aef82 100644
  
      setIoPaths(paths);
  }
-@@ -1317,6 +2405,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1317,6 +2421,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
@@ -18814,7 +19047,7 @@ index 45cb9d2..58aef82 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1342,6 +2452,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1342,6 +2468,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
      }
  }
  
@@ -18829,7 +19062,7 @@ index 45cb9d2..58aef82 100644
  bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                       R5900Context *ctx,
                                       uint32_t targetPc,
-@@ -1353,6 +2471,95 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1353,6 +2487,95 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
      ctx->pc = targetPc;
      const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
  
@@ -18925,7 +19158,7 @@ index 45cb9d2..58aef82 100644
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
      // this charge bounds straight-line call chains that have no local loop.
-@@ -1369,6 +2576,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1369,6 +2592,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -18933,7 +19166,7 @@ index 45cb9d2..58aef82 100644
          return false;
      }
  
-@@ -1387,15 +2595,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2611,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -18952,7 +19185,7 @@ index 45cb9d2..58aef82 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2614,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2630,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -18972,7 +19205,7 @@ index 45cb9d2..58aef82 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3169,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3185,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -19055,7 +19288,7 @@ index 45cb9d2..58aef82 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3398,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3414,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -19087,7 +19320,7 @@ index 45cb9d2..58aef82 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3534,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3550,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -19101,7 +19334,7 @@ index 45cb9d2..58aef82 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3650,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3666,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -19359,7 +19592,7 @@ index 45cb9d2..58aef82 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3919,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3935,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -19367,7 +19600,7 @@ index 45cb9d2..58aef82 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +3927,11 @@ void PS2Runtime::run()
+@@ -2367,6 +3943,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -19379,7 +19612,7 @@ index 45cb9d2..58aef82 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +3950,491 @@ void PS2Runtime::run()
+@@ -2385,13 +3966,527 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -19616,6 +19849,42 @@ index 45cb9d2..58aef82 100644
 +                            }
 +                            std::fprintf(stderr, "\n");
 +                        }
++                    }
++                }
++                // PS2X_WATCHV="35110:60:5af59c,546a74": from that vsync on, for
++                // that many vsyncs, print the word at each EE address on one line
++                // (compare a good and a bad run frame by frame).
++                static const char *s_watchV = std::getenv("PS2X_WATCHV");
++                if (s_watchV)
++                {
++                    static const uint64_t s_watchFrom = std::strtoull(s_watchV, nullptr, 10);
++                    static const uint64_t s_watchCount = []()
++                    {
++                        const char *colon = std::strchr(s_watchV, ':');
++                        return colon ? std::strtoull(colon + 1, nullptr, 10) : 0ull;
++                    }();
++                    static uint64_t s_watchLast = 0u;
++                    if (vsyncNow >= s_watchFrom && vsyncNow < s_watchFrom + s_watchCount && vsyncNow != s_watchLast)
++                    {
++                        s_watchLast = vsyncNow;
++                        std::string line = "[watchv] vsync=" + std::to_string(vsyncNow);
++                        const char *list = std::strchr(s_watchV, ':');
++                        list = list ? std::strchr(list + 1, ':') : nullptr;
++                        while (list && *list)
++                        {
++                            ++list;
++                            char *endPtr = nullptr;
++                            const uint32_t address = static_cast<uint32_t>(std::strtoul(list, &endPtr, 16)) & 0x1FFFFFCu;
++                            if (endPtr == list)
++                                break;
++                            list = endPtr;
++                            uint32_t value = 0u;
++                            std::memcpy(&value, m_memory.getRDRAM() + address, sizeof(value));
++                            char hex[16];
++                            std::snprintf(hex, sizeof(hex), " %08x", value);
++                            line += hex;
++                        }
++                        std::fprintf(stderr, "%s\n", line.c_str());
 +                    }
 +                }
 +            }
@@ -19872,7 +20141,7 @@ index 45cb9d2..58aef82 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4447,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4499,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -19893,7 +20162,7 @@ index 45cb9d2..58aef82 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2422,29 +4471,443 @@ void PS2Runtime::run()
+@@ -2422,29 +4523,447 @@ void PS2Runtime::run()
          });
          uint32_t presentWidth = FB_WIDTH;
          uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
@@ -20063,8 +20332,12 @@ index 45cb9d2..58aef82 100644
 +                const double callsM = static_cast<double>(callsNow - s_lastCalls) / 1e6;
 +                s_lastLoops = loopsNow;
 +                s_lastCalls = callsNow;
++                const uint32_t peak = audio.peak.exchange(0u);
++                const uint32_t quietFrames = audio.longestQuiet.exchange(0u);
 +                std::cerr << line << " guest loops=" << std::fixed << std::setprecision(1) << loopsM << "M calls=" << callsM
-+                          << "M" << std::defaultfloat << std::endl;
++                          << "M level=" << std::setprecision(0)
++                          << (peak ? 20.0 * std::log10(static_cast<double>(peak) / 32767.0) : -99.0) << "dB quiet="
++                          << quietFrames / 48u << "ms" << std::defaultfloat << std::endl;
 +                // A hitch: full speed but few game frames and little 3D work (the
 +                // game busy elsewhere, e.g. Manhunt's execution camera search).
 +                // Profile the guest calls for 3 s, at most four times a session.
@@ -20343,7 +20616,7 @@ index 45cb9d2..58aef82 100644
  
          if (WindowShouldClose())
          {
-@@ -2455,10 +4918,21 @@ void PS2Runtime::run()
+@@ -2455,10 +4974,21 @@ void PS2Runtime::run()
      }
  
      requestStop();
@@ -23483,10 +23756,10 @@ index 563bcbd..bdc88cc 100644
  #ifdef _DEBUG
 diff --git a/ps2xRuntime/src/runner/manhunt_overrides.cpp b/ps2xRuntime/src/runner/manhunt_overrides.cpp
 new file mode 100644
-index 0000000..48fcbde
+index 0000000..7383ea0
 --- /dev/null
 +++ b/ps2xRuntime/src/runner/manhunt_overrides.cpp
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,424 @@
 +// Game-specific adjustments for Manhunt (NTSC-U, SLUS-208.27).
 +//
 +// GS memory layout. Manhunt asks RenderWare for 512x448, 32-bit, interlaced
@@ -23688,24 +23961,32 @@ index 0000000..48fcbde
 +        return queued || busy;
 +    }
 +
-+    // The delay at every execution start. The game's stream stopper
-+    // (0x379250, called with a voice slot) asks MultiStream's
-+    // SOUND_GetStreamInfo for the slot's stream (12 or 13) and waits a vblank
-+    // at a time, up to 101 (1.7 s, nothing drawn), until the stream reports
-+    // "ready" (info byte 0x12, bit 31 of the IOP's status word); on timeout it
-+    // force-stops every stream. The stream in the slot is often a voice line
-+    // that has already ended: the library shows it as not playing (state byte
-+    // 0) and its ready byte, cleared when the line started, never set. On the
-+    // PS2 the line was reported ready while it played (disc reads take time
-+    // there; ours finish at once), so the byte stayed set and the wait passed
-+    // at once. An ended stream has nothing to wait for: report it ready to
-+    // that one caller. PS2X_MANHUNT_STREAMWAIT=0 turns this off.
++    // The delay at every execution start. The execution code (0x1bea70) calls
++    // 0x379250 with the execution's level; it takes the stream loaded into
++    // voice slot 12 or 13, asks MultiStream's SOUND_GetStreamInfo for it and
++    // waits a vblank at a time, up to 101 (1.7 s, nothing drawn), until the
++    // stream reports "ready" (info byte 0x12, bit 31 of the IOP's status
++    // word); then it sets the stream's SPU channel volume (0x3b1050) and starts
++    // it (MultiStream command 0x2e, 0x3b00e0). On timeout it stops every
++    // stream instead (0x379430). The stream in the slot was often not playing
++    // and not ready (state byte 0, ready byte never set; read then as a voice
++    // line that had already ended: our disc reads finish at once, so short
++    // lines load and end between two status reports, where on the PS2 they
++    // are reported ready while they play), so the game waited the full 1.7 s.
++    // Such a stream is now reported ready to that one caller.
++    // PS2X_MANHUNT_STREAMWAIT=0 turns this off. Open (2026-12-06): executions
++    // are often silent. If the slot's stream is the execution's own sound,
++    // still loading, this starts it too early. Each execution start is logged
++    // with the stream's state ("[manhunt] execution sound"), and a timeout too.
 +    constexpr uint32_t kSoundGetStreamInfo = 0x3b02a0u;
 +    constexpr uint32_t kStreamStopperCallReturn = 0x3792d0u; // after its jal SOUND_GetStreamInfo
 +    constexpr uint32_t kStreamStates = 0x5e5d40u;            // MultiStream EE side: byte per stream, 0 = not playing
 +    constexpr uint32_t kInfoReadyByte = 0x12u;
++    constexpr uint32_t kStopAllStreams = 0x379430u;          // 0x379250's timeout path
 +
 +    PS2Runtime::RecompiledFunction g_originalGetStreamInfo = nullptr;
++    PS2Runtime::RecompiledFunction g_originalStopAllStreams = nullptr;
++    bool g_streamWaitFix = true;
 +
 +    void getStreamInfo(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
 +    {
@@ -23715,26 +23996,163 @@ index 0000000..48fcbde
 +        g_originalGetStreamInfo(rdram, ctx, runtime);
 +        if (ra != kStreamStopperCallReturn || stream >= 64u || info == 0u)
 +            return;
-+        if (rdram[(kStreamStates + stream) & 0x1FFFFFFu] != 0u || rdram[(info + kInfoReadyByte) & 0x1FFFFFFu] != 0u)
++        const uint32_t state = rdram[(kStreamStates + stream) & 0x1FFFFFFu];
++        const uint32_t ready = rdram[(info + kInfoReadyByte) & 0x1FFFFFFu];
++        // One line per execution start (the first ask), one when a wait ends.
++        static double s_lastAsk = -10.0;
++        static double s_waitStart = 0.0;
++        static uint32_t s_lines = 0u;
++        const double now = ps2xHostSeconds();
++        const bool first = now - s_lastAsk > 0.5;
++        s_lastAsk = now;
++        if (first)
++            s_waitStart = now;
++        const bool force = g_streamWaitFix && state == 0u && ready == 0u;
++        if (force)
++            rdram[(info + kInfoReadyByte) & 0x1FFFFFFu] = 1u;
++        if (s_lines < 200u && (first || ready != 0u || force))
++        {
++            ++s_lines;
++            if (first)
++                std::fprintf(stderr, "[manhunt] execution sound: stream %u %s, %s%s\n", stream, state ? "playing" : "not playing",
++                             ready ? "ready" : "not ready", force ? ": started at once" : ready ? "" : ": waiting");
++            else
++                std::fprintf(stderr, "[manhunt] execution sound: stream %u %s after %.2f s\n", stream,
++                             force ? "stopped playing, started" : "ready", now - s_waitStart);
++        }
++    }
++
++    void stopAllStreams(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        constexpr uint32_t kTimeoutCallReturn = 0x379300u; // 0x379250's own call (others: 0x1bf2ec, 0x377af0)
++        if (argument(ctx, 31) == kTimeoutCallReturn)
++            std::fprintf(stderr, "[manhunt] execution sound: not ready after 1.7 s; the game stops every stream\n");
++        g_originalStopAllStreams(rdram, ctx, runtime);
++    }
++
++    // The scrapyard cranes (SCRAP2: CJ_CRANEBODY and CJ_CRANEBODY01). Their
++    // script UseCrane starts with CutSceneStart (0x2c3cd0), which turns the
++    // game's input off (-0x71FC(gp) = 0; while it is 0 the input events of
++    // 0x1eb460 are dropped, so neither the sticks nor HasPadButtonBeenPressed
++    // see anything) and hides the HUD (0x10b770(0)). It then sets up the crane
++    // camera, locks the player's movement (LockPlayerMovement(TRUE), 0x1aa8a0)
++    // and hands the pad to the crane (SetPadControlEntityRotation). Input and
++    // HUD come back only from the player's own update (0x330390 and 0x330400:
++    // input on, 0x10b770(1)), on its normal path, which it leaves once the
++    // player is using the crane and is locked. So the crane works only if one
++    // more normal pass falls between CutSceneStart and the lock, which depends
++    // on the frames the three scripts that start the crane (its OnUseByPlayer,
++    // the fuel tank's ACTIVATE, UseCrane) land in relative to the player's use
++    // animation. On the PS2 it does; here it mostly did not: input stayed off,
++    // the crane could neither turn nor be left (triangle) and the HUD was gone.
++    // A locked player with input off can do nothing at all, and the cranes are
++    // the game's only users of LockPlayerMovement, so locking now does what
++    // that pass would have: input on, HUD on. PS2X_MANHUNT_CRANE=0 turns this off.
++    constexpr uint32_t kLockPlayerMovement = 0x1aa8a0u; // (player, lock)
++    constexpr uint32_t kInputOn = 0x54dc70u - 0x71FCu;  // -0x71FC(gp): input events accepted
++    // What 0x10b770(on) sets: the HUD parts shown (all 1 in normal play).
++    constexpr uint32_t kHudShown[] = {0x54dc70u - 0x4958u, 0x54dc70u - 0x6838u, 0x54b534u, 0x54b538u, 0x54b53cu};
++
++    PS2Runtime::RecompiledFunction g_originalLockPlayerMovement = nullptr;
++
++    void lockPlayerMovement(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        const uint32_t lock = argument(ctx, 5);
++        g_originalLockPlayerMovement(rdram, ctx, runtime);
++        if (lock == 0u || read32(rdram, kInputOn) != 0u)
 +            return;
-+        rdram[(info + kInfoReadyByte) & 0x1FFFFFFu] = 1u;
++        write32(rdram, kInputOn, 1u);
++        for (const uint32_t address : kHudShown)
++            write32(rdram, address, 1u);
 +        static uint32_t s_reported = 0u;
-+        if (s_reported++ < 5u)
-+            std::fprintf(stderr, "[manhunt] stream %u already ended: no wait before stopping it (execution start)\n", stream);
++        if (s_reported++ < 3u)
++            std::fprintf(stderr, "[manhunt] crane: input and HUD were off as the player got in; turned on\n");
++    }
++
++    // PS2X_MANHUNT_SCRIPTLOG=seconds: from then on log the first 400 time
++    // slices of the level scripts (owner, instructions run, the state it ended
++    // in: 1 out of time, 3 sleeping, 4 hogging the processor, 6 finished; the
++    // performance counter used of the budget; where it stopped). Each script
++    // gets 0.1 ms a frame (29491 cycles of performance counter 0, -0x4D4C(gp),
++    // read with MFPC by the yield check 0x1d7160); the counter follows the
++    // emulated EE clock, which straight-line code does not advance, so here
++    // scripts rarely run out of time where the PS2's would.
++    constexpr uint32_t kScriptSlice = 0x1d70c0u;   // runs the script in a0 for one slice (budget a1)
++    constexpr uint32_t kScriptOwner = 0x08u;       // its entity (name pointer at +0x54), or 0
++    constexpr uint32_t kScriptIp = 0x1Cu;          // byte offset of the next instruction
++    constexpr uint32_t kScriptRun = 0x46Cu;        // instructions run in this slice
++    constexpr uint32_t kScriptSliceStart = 0x474u; // performance counter at the slice start
++    constexpr uint32_t kScriptState = 0x478u;
++
++    PS2Runtime::RecompiledFunction g_originalScriptSlice = nullptr;
++
++    bool scriptLogActive()
++    {
++        static const double s_after = []()
++        {
++            const char *text = std::getenv("PS2X_MANHUNT_SCRIPTLOG");
++            return text ? std::strtod(text, nullptr) : -1.0;
++        }();
++        static uint32_t s_count = 0u;
++        if (s_after < 0.0 || s_count >= 400u || ps2xHostSeconds() < s_after)
++            return false;
++        ++s_count;
++        return true;
++    }
++
++    void scriptSlice(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        const uint32_t script = argument(ctx, 4);
++        const uint32_t budget = argument(ctx, 5);
++        g_originalScriptSlice(rdram, ctx, runtime);
++        if (!scriptLogActive())
++            return;
++        const uint32_t owner = read32(rdram, script + kScriptOwner);
++        const uint32_t namePtr = owner ? read32(rdram, owner + 0x54u) : 0u;
++        char name[32] = "(level)";
++        if (namePtr != 0u && namePtr < PS2_RAM_SIZE - sizeof(name))
++        {
++            std::memcpy(name, rdram + namePtr, sizeof(name) - 1u);
++            name[sizeof(name) - 1u] = '\0';
++        }
++        const uint32_t used = ctx->cop0_perf - read32(rdram, script + kScriptSliceStart);
++        std::fprintf(stderr, "[script] t=%.3f %s 0x%x: %u instructions, state %u, %u cycles of %d, at 0x%x\n",
++                     ps2xHostSeconds(), name, script, read32(rdram, script + kScriptRun), read32(rdram, script + kScriptState),
++                     used, static_cast<int32_t>(budget), read32(rdram, script + kScriptIp));
 +    }
 +
 +    void applyManhunt(PS2Runtime &runtime)
 +    {
 +        {
-+            const char *wait = std::getenv("PS2X_MANHUNT_STREAMWAIT");
-+            if (!(wait && wait[0] == '0'))
++            const char *crane = std::getenv("PS2X_MANHUNT_CRANE");
++            if (!(crane && crane[0] == '0'))
 +            {
-+                g_originalGetStreamInfo = runtime.lookupFunction(kSoundGetStreamInfo);
-+                if (g_originalGetStreamInfo)
++                g_originalLockPlayerMovement = runtime.lookupFunction(kLockPlayerMovement);
++                if (g_originalLockPlayerMovement)
 +                {
-+                    runtime.registerFunction(kSoundGetStreamInfo, &getStreamInfo);
-+                    std::fprintf(stderr, "[manhunt] voice streams that already ended are stopped without the 1.7 s wait\n");
++                    runtime.registerFunction(kLockPlayerMovement, &lockPlayerMovement);
++                    std::fprintf(stderr, "[manhunt] cranes get the controller even when their script locks the player first\n");
 +                }
++            }
++            if (std::getenv("PS2X_MANHUNT_SCRIPTLOG"))
++            {
++                g_originalScriptSlice = runtime.lookupFunction(kScriptSlice);
++                if (g_originalScriptSlice)
++                    runtime.registerFunction(kScriptSlice, &scriptSlice);
++            }
++        }
++        {
++            const char *wait = std::getenv("PS2X_MANHUNT_STREAMWAIT");
++            g_streamWaitFix = !(wait && wait[0] == '0');
++            g_originalGetStreamInfo = runtime.lookupFunction(kSoundGetStreamInfo);
++            g_originalStopAllStreams = runtime.lookupFunction(kStopAllStreams);
++            if (g_originalGetStreamInfo && g_originalStopAllStreams)
++            {
++                runtime.registerFunction(kSoundGetStreamInfo, &getStreamInfo);
++                runtime.registerFunction(kStopAllStreams, &stopAllStreams);
++                std::fprintf(stderr, "[manhunt] execution sound: %s\n",
++                             g_streamWaitFix ? "a stream not playing and not ready starts without the 1.7 s wait"
++                                             : "the game waits for its stream (PS2X_MANHUNT_STREAMWAIT=0)");
 +            }
 +        }
 +        {
