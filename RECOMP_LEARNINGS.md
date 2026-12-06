@@ -287,6 +287,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Movie sound is loud noise | samples a byte out of step: lost or misordered sound packets (libmpeg callback semantics, section 3). Check level and smoothness (RMS, lag-1 correlation: speech ~0.7, music ~0.99, misaligned PCM ~0.1 with RMS ~18000) and compare an IOP buffer dump (`PS2X_PCM_DUMP`) with the stream in the disc image |
 | Movie silent, `[iop:heap] no room` | the IOP heap allocator (section 3) |
 | A sound that worked once is silent the next time (or comes after a 1-2 s freeze) | a preloaded stream died while the game still counts it loaded: compare the game's slot bookkeeping with the stream status bytes (`PS2X_WATCHV`, MultiStream status via `PS2X_RPC_TRACE`); Manhunt: section 8, execution sound |
+| Lamp glows or a lens flare appear over walls only after a 2D-draw change (widescreen, scaling) | the game measures lamp visibility from frame-buffer pixels (copies, halvings, a one-pixel read stretched over the glow): leave draws that read a frame buffer alone (section 8, lamp glows) |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -357,7 +358,15 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_WRITEWATCH=addr,secs` (reports the guest PC of writes, the first 80 after
   `secs`: start it just before the moment, a value written every frame uses them up),
   `PS2X_WATCHV="vsync:count:addr,…"` (those words on one line every vsync: run a good
-  and a bad case and compare frame by frame), `PS2X_RAMDUMP`.
+  and a bad case and compare frame by frame), `PS2X_POKEV="vsync:addr=value,…;vsync:…"`
+  (write words at those vsyncs, hex; e.g. try camera offsets live), `PS2X_RAMDUMP`.
+- **Widescreen:** on by default in Manhunt (the game's RATIO option);
+  `PS2X_MANHUNT_WIDESCREEN=0` leaves the option and camera to the game (4:3 unless
+  chosen). The regression references are 4:3: compare pictures with
+  `PS2X_MANHUNT_WIDESCREEN=0`.
+- **Debug panel** (ImGui "Runtime Debugger"): hidden by default since 2026-12-06 (its
+  collapsed title bar sat over the picture's corner, more visible in a 16:9 window);
+  F1 shows it.
 - **Manhunt scripts:** `PS2X_MANHUNT_SCRIPTLOG=secs` (from then on the first 400 time
   slices of the level scripts: owner, instructions run, end state, counter used, where
   it stopped). A save state holds IOP RAM too: section `IOPE` begins with `IMEM` (tag,
@@ -634,6 +643,39 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   its slot; `0x380b40` prints it ("%02d %s %04d %02d:%02d:%02d", month 1-12 through
   table `0x539010`). After writing a save `0x380de0` stamps it: sceCdReadClock,
   sceScfGetLocalTimefromRTC (`0x3a8038`), sceMcSetFileInfo(flag 1) (section 3).
+- **Widescreen (2026-12-06):** the game's own option (Settings > Video > RATIO: 4:3 /
+  WIDESCREEN) is the word `0x5e0664` in the options block `0x5e0630` (copied into each
+  save). Only `0x372d90` (apply video settings) and the menu read it: for widescreen
+  `0x1c9850` sets two offsets, +0.04 across and -0.06 down (`-0x7388(gp)`, `-0x7384(gp)`;
+  `0x1c9840` zeroes them), which the camera function `0x1c88f0` (each frame from
+  `0x1c8b70`) adds to the base view window (camera +0x68/+0x6C, 0.7 x 0.546875; a base over
+  1.9 resets to 0.7) before dividing by the zoom and calling RwCameraSetViewWindow
+  (`0x422b78`); `0x1c9074` puts the base back after the frame. That is no 16:9: 19% wider
+  and 11% shorter for a TV that stretches 33%, so everything came out ~12% too wide, with
+  the HUD untouched. Callers of `0x372d90`: boot (`0x366404`), options reset (`0x370c28`),
+  a save loaded (`0x381660`, after copying the save's options) and the video menu
+  (`0x36b838`, return address `0x36b840`; the menu applies on every frame its cursor is on
+  rows 1-3, so a choice applies at once). Override (`PS2X_MANHUNT_WIDESCREEN=0` off): the
+  ratio is set to widescreen whenever settings are applied or a level camera runs (save
+  states from before), unless the player picked one in the menu this session; while on,
+  the camera's offsets are a third of the base width across and 0 down (Hor+: true
+  proportions, more at the sides, the same height); the window shows 16:9 (movies 4:3
+  inside it) and the GPU redraw narrows the 2D draws (section 11c).
+- **Lamp glows measure their own visibility in the frame buffer** (light flare FX: init
+  `0x341780`, table `0x5b3c60` of 80 x 0x58 bytes: entity, position at +0xC, flags; draw
+  `0x342040` projects with the camera's view matrix, x/z*512 and y/z*448, and skips a lamp
+  whose entity byte +0xDC is 0). In the scene's buffer, per lamp: a 16x16 untextured
+  square over the lamp, a copy of those pixels to a spare corner (x 486-502 or 10-26,
+  y 120-136), halvings down to one pixel, that pixel stretched over the glow's box (its
+  alpha) and the glow texture drawn times the destination alpha. A lamp behind the
+  crane gives a dark pixel and no glow. Moving any of those draws (here: the first
+  widescreen redraw shifted where the copies read) makes hidden lamps glow.
+- **Widescreen costs VU1 time:** the wider view holds more of the level. In the
+  execution state's warehouse a frame's VU1 work went from 13.0 to 14.6 ms of PS2 time
+  (under the ~15.5 ms that keeps 2 vblanks a frame) but from 27 to 30 ms on the host
+  (one core, of a 33 ms frame): the host's spikes over 33 ms then cost a vblank, so some
+  stretches ran at 47-55 game frames per 2 s where 4:3 held 60 (`PS2X_FRAMELOG`: the slow
+  frames had big jobs of 35-47 ms host time and 14-15 ms PS2 time). See section 14.
 
 ---
 
@@ -880,6 +922,32 @@ self-reading runs a frame of 2-3 primitives (at most 8) still cost a copy each (
 of redraw in the heaviest scrapyard frames); ordering a run's primitives by dependency
 saves nothing, only reordering across runs (the whole frame) would.
 
+**Widescreen in the redraw** (`ps2xWidescreen()`, set by the game override: the game
+renders a 16:9 view into its 4:3-sized buffer and the window shows it at 16:9, each PS2
+pixel a third wider). 2D draws laid out for 4:3 would come out a third too wide, so
+before a batch is drawn the flat ones (depth test off or ALWAYS) are narrowed by 3/4:
+- **HUD** (flat draws into a displayed buffer): grouped into elements (boxes that touch:
+  2 px across, 10 px up and down, so a slider's - and + join its bar and a list's lines
+  join); an element left of 40% keeps to the left edge, right of 60% to the right edge, a
+  wide one (>= 15% of the width: text, subtitles) narrows toward the middle, a small one in
+  the middle (a marker over someone) about its own centre. A draw that reads its own
+  buffer is narrowed only if it reads the pixels under itself (then its source is
+  narrowed too).
+- **Scene buffer** (where depth-tested triangles go): only textured draws with a picture
+  of their own (light glows), each element about its own centre. Untextured draws and
+  draws that read a frame buffer are left alone: Manhunt measures lamp visibility with
+  copies inside that buffer (section 8). Left alone everywhere: full-screen layers
+  (>= 90% of the width: copies, fades, the vignette, a clear drawn in strips) and other
+  buffers (shadows, effect targets).
+- The presenter shows 16:9 (4:3 while a movie plays, pillarboxed) and resizes a normal
+  window once when the mode changes (not borderless or fullscreen).
+Checked on gameplay, the camcorder cutscenes, subtitles, tutorial boxes, the main and
+pause menus and the video settings page: the radar stays round, text keeps its shape.
+Full-screen menu art (the main menu's background) is stretched.
+Lesson: when changing how 2D draws land, compare *both* modes at the same vsyncs over
+several runs. The glow regression showed only at some moments (lamps behind the crane,
+flicker) and looked like a plausible lens flare.
+
 **Smooth textures** (controls.txt `texture_filter`, T): mip levels made on a texture's
 first smooth use and 16x anisotropic filtering, for bilinear 3D draws (not sprites).
 Sample with `textureGrad` and the derivatives of the *unwrapped* coordinate: the
@@ -1036,6 +1104,16 @@ offset.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-12-06 evening: **widescreen on by default** (player: "proper widescreen, not just
+  stretched"; the game's own option rather than a separate toggle). Hor+ camera, the
+  HUD and menus unstretched, movies pillarboxed, the RATIO option switches it live
+  (section 8; redraw rules in 11c). Open: (1) **VU1 host time** is now the limit in busy
+  views: ~2x the PS2's VU1 time on one core (30 of 33 ms in the warehouse), spikes cost
+  a vblank. Options: let big VIF1 transfers run two frames behind instead of one
+  (absorbs spikes, +1 frame of latency while behind), or run VU1 batches on more cores.
+  (2) A 4:3 choice lasts the session only (the game's saves all say 4:3, so the saved
+  value can't tell a choice from the old default).
 
 - 2026-12-06 afternoon: the player's report after two more sessions. (1) The crane could
   not be moved or left: input gate left off, fixed in the game logic (section 8, the

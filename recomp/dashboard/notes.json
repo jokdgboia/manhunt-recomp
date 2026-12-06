@@ -1,34 +1,49 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Silent executions, the new scene, more textures",
-  "why": "Your next session: a save state just before a silent execution (\"load and press X\"), \"some drops\" when you started a new scene, and more dumped textures to upscale.",
-  "updated": "2026-12-06T14:43:32+01:00",
+  "task": "Proper widescreen, on by default",
+  "why": "Your requests: \"make it a toggle like the hd\", then \"since there is a own widescreen options, dont need to make a togggle, just make enabled by default\" and \"i want proper widescreen, not just stretched\".",
+  "updated": "2026-12-06T19:57:19+01:00",
   "steps": [
    {
-    "step": "Silent executions: find the cause",
+    "step": "The game's own widescreen option",
     "status": "done",
-    "detail": "From your save state: the game keeps each weapon's execution sounds loaded in two sound streams and reloads them after every kill. The stream whose sound had just played was stopped as it ended; the emulated sound system kept that stop pending and the reload on that stream died at once, while the game still counted it as loaded. The next kill with the same weapon then waited for a dead stream: my earlier fix for the 1.7 s pause started it anyway, silent."
+    "detail": "Settings > Video > RATIO. On a PS2 it widens the camera's view by only 19% and makes it 11% shorter, for a TV that stretches the picture by 33%: everything looks about 12% too wide, and the HUD stays stretched."
    },
    {
-    "step": "Silent executions: fix and test",
+    "step": "A true 16:9 view",
     "status": "done",
-    "detail": "Before the game uses its execution sounds, a sound whose stream died is loaded again (ready in two frames). Your save state: the kill now has its sound (loud, -7 dB, where it stayed at the background level before), no pause, and the reload after the kill is caught again for the next one."
+    "detail": "RATIO is now WIDESCREEN by default (also after loading a save or an older save state), and the camera then sees a third more at the sides with the same height: people and objects keep their real proportions."
    },
    {
-    "step": "Drops in the new scene (the zoo)",
+    "step": "HUD, text and menus in shape",
     "status": "done",
-    "detail": "Your log: after the intro movie the zoo ran at 30 frames a second (60 game frames every 2 s), with one short dip to 55 when the 3D work peaked, and the first seconds after the movie lower while the level started. Its textures were new to the texture dump. Tell me if drops come back in the same places."
+    "detail": "The radar stays round, the weapon and health display and the button icons keep their shape at the screen edges, subtitles, tutorial boxes and menus keep their letters' shape. Only full-screen menu art (the main menu's background picture) is stretched."
    },
    {
-    "step": "Upscale the new textures",
+    "step": "Window and movies",
     "status": "done",
-    "detail": "1995 textures dumped since the last pack (mostly the scrapyard and the zoo) upscaled 4x with Upscayl (ultramix-balanced) in 17 minutes and added to the pack: 2424 of the 2425 dumped textures now have a sharper picture (786 MB; the TV static stays original on purpose). Checked first for random-noise textures like the TV static, which upscalers spoil: none among the new ones."
+    "detail": "The window opens at 16:9 (full screen fills a 16:9 screen); movies stay 4:3 with side bars. The debug panel that sat in a corner of the picture is hidden (F1 shows it)."
    },
    {
-    "step": "Your next session",
-    "status": "to do",
-    "detail": "Executions with sound, the new textures in the scrapyard and the zoo (Y switches the pack on and off to compare)."
+    "step": "Lamps glowing through the crane",
+    "status": "done",
+    "detail": "Found in testing: the game measures how visible each lamp is by reading the picture around it, and my first version moved those reads, so lamps hidden behind the crane glowed. Those draws are now left alone: no glows there, the same as 4:3, in 4 runs."
+   },
+   {
+    "step": "Choosing 4:3",
+    "status": "done",
+    "detail": "RATIO 4:3 in the game's Video settings switches back at once (view, HUD, window shape) and WIDESCREEN switches on again. The choice lasts until you quit."
+   },
+   {
+    "step": "Busy views",
+    "status": "done",
+    "detail": "Measured: the wider view shows more of the level, which costs the Mac more 3D geometry work per frame (one core, about twice the PS2's time). In the warehouse after an execution some stretches ran at 24-27 frames a second where 4:3 holds 30. Added to the backlog."
+   },
+   {
+    "step": "Regression routes",
+    "status": "done",
+    "detail": "Widescreen off: the same pictures as the 4:3 references (one late intro shot came out darker once, a flickering light; the rerun matched). Widescreen on: intro, continue and scene 2 at 99.4-99.7% speed, no freezes, at most one sound gap, the controller read throughout. The window opens at 16:9 with the logo movie at 4:3 inside it."
    }
   ]
  },
@@ -398,14 +413,32 @@
    "area": "Textures",
    "change": "Texture pack: the 1995 textures you dumped in the scrapyard and the zoo upscaled 4x and added",
    "effect": "2424 of 2425 dumped textures now drawn sharper (Y switches the pack on and off)"
+  },
+  {
+   "when": "2026-12-06T19:41:16+01:00",
+   "area": "Video",
+   "change": "Widescreen on by default through the game's own RATIO option: a true 16:9 view (a third more at the sides), the HUD, text and menus kept in shape, movies 4:3 with side bars",
+   "effect": "Nothing stretched; RATIO 4:3 in the Video settings switches back"
+  },
+  {
+   "when": "2026-12-06T19:41:16+01:00",
+   "area": "Window",
+   "change": "The engine's debug panel is hidden by default (F1 shows it)",
+   "effect": "No label in a corner of the picture"
   }
  ],
  "backlog": [
   {
-   "item": "Native widescreen (16:9)",
+   "item": "Steadier frame rate in busy widescreen views",
    "status": "to do",
    "added": "2026-12-06",
-   "detail": "Your request: the game drawn natively in widescreen (a wider view of the scene, not a stretched 4:3 picture), with the HUD placed for 16:9, switchable like the sharp picture: a key to toggle it while playing and a setting in controls.txt. Movies stay 4:3 with side bars."
+   "detail": "The wider view shows more of the level. The Mac's 3D geometry work for a frame (one core, about twice the PS2's time) then sometimes passes the 33 ms a frame has, and that frame takes 50 ms. Options: let that work run one more frame behind the game (smooth, slightly more delay while behind), or spread it over several cores (more work)."
+  },
+  {
+   "item": "Native widescreen (16:9)",
+   "status": "done",
+   "added": "2026-12-06",
+   "detail": "Done 2026-12-06: on by default through the game's own RATIO option (Settings > Video), a true 16:9 view with the HUD and menus in shape, movies 4:3 with side bars; RATIO 4:3 switches back."
   },
   {
    "item": "Execution cutscenes often silent",

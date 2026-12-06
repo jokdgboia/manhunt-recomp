@@ -1,6 +1,18 @@
 {
  "rows": [
   {
+   "when": "2026-12-06T19:41:16+01:00",
+   "area": "Video",
+   "change": "Widescreen on by default through the game's own RATIO option: a true 16:9 view (a third more at the sides), the HUD, text and menus kept in shape, movies 4:3 with side bars",
+   "effect": "Nothing stretched; RATIO 4:3 in the Video settings switches back"
+  },
+  {
+   "when": "2026-12-06T19:41:16+01:00",
+   "area": "Window",
+   "change": "The engine's debug panel is hidden by default (F1 shows it)",
+   "effect": "No label in a corner of the picture"
+  },
+  {
    "when": "2026-12-06T14:43:32+01:00",
    "area": "Sound",
    "change": "Execution sounds: a preloaded sound whose stream died after the previous kill is loaded again before the next one",
@@ -380,7 +392,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T14:10:55Z"
+   "value": "2026-12-06T18:57:20Z"
   }
  ]
 }
