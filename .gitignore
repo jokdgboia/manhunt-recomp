@@ -26,5 +26,6 @@ recomp/sessions/
 recomp/savestates/
 recomp/textures/
 recomp/regress/
+recomp/runs/
 Manhunt.app/
 controls.txt

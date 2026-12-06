@@ -5017,10 +5017,10 @@ index 4c3f641..83d17f2 100644
      uint32_t m_hostPresentationHeight = 0;
 diff --git a/ps2xRuntime/include/runtime/gs/gs_hires.h b/ps2xRuntime/include/runtime/gs/gs_hires.h
 new file mode 100644
-index 0000000..876d6cc
+index 0000000..65ba592
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_hires.h
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,189 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_types.h"
@@ -5124,7 +5124,9 @@ index 0000000..876d6cc
 +        void touchPages(const std::array<uint64_t, 8> &pages);
 +        uint64_t pagesVersion(const std::array<uint64_t, 8> &pages) const;
 +
-+        std::shared_ptr<const Texture> findTexture(uint64_t key) const;
++        // Decoded textures by key (place, format and content in GS memory);
++        // entries unused for a while are dropped when there are too many.
++        std::shared_ptr<const Texture> findTexture(uint64_t key);
 +        std::shared_ptr<const Texture> addTexture(uint64_t key, uint32_t width, uint32_t height, std::vector<uint32_t> rgba);
 +
 +        // Appends the primitive, and its state unless equal to the last one,
@@ -5146,7 +5148,12 @@ index 0000000..876d6cc
 +        uint32_t m_lastIndex = 0;
 +        std::unordered_map<uint32_t, uint32_t> m_frameBuffers;
 +        std::array<uint32_t, 512> m_pageGen{};
-+        std::unordered_map<uint64_t, std::shared_ptr<const Texture>> m_textures;
++        struct CachedTexture
++        {
++            std::shared_ptr<const Texture> texture;
++            uint64_t lastUse = 0; // displayCount()
++        };
++        std::unordered_map<uint64_t, CachedTexture> m_textures;
 +        uint64_t m_nextTextureId = 1;
 +        std::atomic<uint64_t> m_displays{0};
 +    };
@@ -5186,6 +5193,22 @@ index 0000000..876d6cc
 +    // The scaled copy of the frame buffer at FBP (debugging).
 +    bool frameTexture(uint32_t fbp, uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale);
 +    void shutdown();
++
++    // What the last update() did (the window loop logs slow passes with it).
++    struct UpdateStats
++    {
++        double ms = 0.0;
++        uint32_t prims = 0;
++        uint32_t newTextures = 0;  // decoded textures uploaded to the GPU
++        uint32_t mipmaps = 0;      // mip levels made
++        uint32_t packPictures = 0; // texture pack pictures uploaded
++        uint32_t frameUploads = 0; // pictures the game wrote into frame buffers, copied in
++        uint32_t regionCopies = 0; // copies for draws that read their own target
++        uint64_t newTextureBytes = 0;
++        uint64_t packBytes = 0;
++        uint64_t frameUploadBytes = 0;
++    };
++    const UpdateStats &lastUpdate();
 +}
 diff --git a/ps2xRuntime/include/runtime/gs/gs_texture_pack.h b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
 new file mode 100644
@@ -13363,10 +13386,10 @@ index 9281d5f..766df87 100644
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires.cpp b/ps2xRuntime/src/lib/gs/gs_hires.cpp
 new file mode 100644
-index 0000000..6a1a951
+index 0000000..fe1d177
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires.cpp
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,265 @@
 +#include "runtime/gs/gs_hires.h"
 +
 +#include <algorithm>
@@ -13374,6 +13397,7 @@ index 0000000..6a1a951
 +#include <cstdio>
 +#include <cstdlib>
 +#include <cstring>
++#include <iterator>
 +
 +int ps2xResolutionSetting(); // ps2_pad.cpp: controls.txt "resolution"
 +bool ps2xSmoothTexturesSetting(); // ps2_pad.cpp: controls.txt "texture_filter"
@@ -13464,16 +13488,28 @@ index 0000000..6a1a951
 +        return hash;
 +    }
 +
-+    std::shared_ptr<const Texture> Recorder::findTexture(uint64_t key) const
++    std::shared_ptr<const Texture> Recorder::findTexture(uint64_t key)
 +    {
 +        const auto it = m_textures.find(key);
-+        return it == m_textures.end() ? nullptr : it->second;
++        if (it == m_textures.end())
++            return nullptr;
++        it->second.lastUse = displayCount();
++        return it->second.texture;
 +    }
 +
 +    std::shared_ptr<const Texture> Recorder::addTexture(uint64_t key, uint32_t width, uint32_t height, std::vector<uint32_t> rgba)
 +    {
 +        if (m_textures.size() > 2048u)
-+            m_textures.clear(); // the GPU side keeps its own copies by id
++        {
++            // Drop the textures not drawn with in the last ~4 s (clearing them
++            // all made the next frames decode hundreds again at once); all of
++            // them only if that is not enough.
++            const uint64_t now = displayCount();
++            for (auto it = m_textures.begin(); it != m_textures.end();)
++                it = (it->second.lastUse + 240u < now) ? m_textures.erase(it) : std::next(it);
++            if (m_textures.size() > 3072u)
++                m_textures.clear();
++        }
 +        auto texture = std::make_shared<Texture>();
 +        texture->id = m_nextTextureId++;
 +        texture->width = width;
@@ -13484,7 +13520,7 @@ index 0000000..6a1a951
 +            minAlpha = std::min(minAlpha, texel >> 24);
 +        texture->minAlpha = static_cast<uint8_t>(minAlpha);
 +        texture->hash = contentHash(width, height, texture->rgba.data(), texture->rgba.size());
-+        m_textures[key] = texture;
++        m_textures[key] = CachedTexture{texture, displayCount()};
 +        return texture;
 +    }
 +
@@ -13621,10 +13657,10 @@ index 0000000..6a1a951
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
 new file mode 100644
-index 0000000..d972f00
+index 0000000..690e18d
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
-@@ -0,0 +1,1295 @@
+@@ -0,0 +1,1334 @@
 +// Higher-resolution redraw of the recorded GS stream (runtime/gs/gs_hires.h)
 +// with OpenGL, on the thread that owns the window's GL context.
 +//
@@ -13836,7 +13872,8 @@ index 0000000..d972f00
 +            uint64_t lastUse = 0;
 +            bool mips = false; // mip levels made (first smooth use)
 +        };
-+        std::unordered_map<uint64_t, CachedTexture> textures;
++        std::unordered_map<uint64_t, CachedTexture> textures; // by content hash
++        uint64_t lastTextureSweep = 0;
 +        // Replacement pictures (gs_texture_pack), by content hash; id 0: none.
 +        struct HdTexture
 +        {
@@ -13848,11 +13885,14 @@ index 0000000..d972f00
 +        std::unordered_map<uint64_t, HdTexture> hd;
 +        uint64_t hdGeneration = 0;
 +        uint64_t hdUploaded = 0;
-+        int hdBudget = 0; // pictures still to upload this window frame (a new place brings hundreds)
++        // Bytes of pack pictures still to upload this window update (a new
++        // place brings hundreds; a 2048x2048 picture is 16 MB): at least one.
++        int64_t hdBudget = 0;
 +        // Feedback runs (drawRun): write rectangles of the current group, and
 +        // counts for PS2X_HIRES_STATS=1.
 +        std::vector<FeedbackRect> feedbackWrites;
 +        uint64_t statFeedbackGroups = 0, statFeedbackPrims = 0;
++        uint64_t statFeedbackRuns = 0, statFeedbackMaxRun = 0;
 +        uint64_t updates = 0;
 +        std::vector<GlVertex> vertices;
 +        GLuint uploadTexture = 0, uploadFbo = 0;
@@ -13862,6 +13902,8 @@ index 0000000..d972f00
 +        bool haveDisplay = false;
 +        uint32_t displayFbp = 0, displayX = 0, displayY = 0;
 +    };
++
++    gs_hires_gl::UpdateStats g_updateStats; // the current / last update()
 +
 +    Renderer &renderer()
 +    {
@@ -13908,6 +13950,7 @@ index 0000000..d972f00
 +        glDisable(GL_SCISSOR_TEST);
 +        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 +        glBlitFramebuffer(x0 * sc, y0 * sc, x1 * sc, y1 * sc, x0 * sc, y0 * sc, x1 * sc, y1 * sc, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++        ++g_updateStats.regionCopies;
 +    }
 +
 +    GLuint compile(GLenum kind, const char *source)
@@ -14042,16 +14085,21 @@ index 0000000..d972f00
 +        return s;
 +    }
 +
++    // One GPU copy per picture: keyed by the content hash, so a texture the
++    // game moved to another place in GS memory, or decoded again, is not
++    // uploaded and mip-mapped again (in the scrapyard that was hundreds per
++    // frame: 50-250 ms window stalls).
 +    Renderer::CachedTexture &textureFor(Renderer &r, const gs_hires::Texture &texture)
 +    {
-+        auto it = r.textures.find(texture.id);
++        auto it = r.textures.find(texture.hash);
 +        if (it != r.textures.end())
 +        {
 +            it->second.lastUse = r.updates;
 +            return it->second;
 +        }
-+        if (r.textures.size() > 2000u)
++        if (r.textures.size() > 2000u && r.lastTextureSweep != r.updates)
 +        {
++            r.lastTextureSweep = r.updates; // at most once per update
 +            // Textures not drawn with for a while (about 10 s of window updates).
 +            for (auto e = r.textures.begin(); e != r.textures.end();)
 +            {
@@ -14069,8 +14117,10 @@ index 0000000..d972f00
 +        glBindTexture(GL_TEXTURE_2D, id);
 +        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(texture.width), static_cast<GLsizei>(texture.height), 0,
 +                     GL_RGBA, GL_UNSIGNED_BYTE, texture.rgba.data());
-+        Renderer::CachedTexture &entry = r.textures[texture.id];
++        Renderer::CachedTexture &entry = r.textures[texture.hash];
 +        entry = Renderer::CachedTexture{id, r.updates, false};
++        ++g_updateStats.newTextures;
++        g_updateStats.newTextureBytes += static_cast<uint64_t>(texture.width) * texture.height * 4u;
 +        return entry;
 +    }
 +
@@ -14119,13 +14169,15 @@ index 0000000..d972f00
 +                else
 +                    ++e;
 +            }
-+        --r.hdBudget;
++        r.hdBudget -= static_cast<int64_t>(width) * height * 4;
 +        GLuint id = 0;
 +        glGenTextures(1, &id);
 +        glBindTexture(GL_TEXTURE_2D, id);
 +        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA,
 +                     GL_UNSIGNED_BYTE, rgba.data());
 +        glGenerateMipmap(GL_TEXTURE_2D);
++        ++g_updateStats.packPictures;
++        g_updateStats.packBytes += static_cast<uint64_t>(width) * height * 4u;
 +        uint32_t minAlpha = 255u;
 +        for (const uint32_t texel : rgba)
 +            minAlpha = std::min(minAlpha, texel >> 24);
@@ -14447,6 +14499,7 @@ index 0000000..d972f00
 +                {
 +                    glGenerateMipmap(GL_TEXTURE_2D);
 +                    cached->mips = true;
++                    ++g_updateStats.mipmaps;
 +                }
 +                const GLint filter = d.linearFilter ? GL_LINEAR : GL_NEAREST;
 +                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mip ? GL_LINEAR_MIPMAP_LINEAR : filter);
@@ -14618,11 +14671,17 @@ index 0000000..d972f00
 +            return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
 +        };
 +        std::vector<FeedbackRect> &written = r.feedbackWrites;
++        static const bool s_feedbackStats = std::getenv("PS2X_HIRES_STATS") != nullptr;
 +        static const bool s_onePerPrim = []()
 +        {
 +            const char *text = std::getenv("PS2X_HIRES_FEEDBACK_GROUPS"); // 0: a copy per primitive (as before)
 +            return text && text[0] == '0';
 +        }();
++        if (s_feedbackStats)
++        {
++            ++r.statFeedbackRuns;
++            r.statFeedbackMaxRun = std::max<uint64_t>(r.statFeedbackMaxRun, last - first);
++        }
 +        size_t i = first;
 +        while (i < last)
 +        {
@@ -14673,6 +14732,8 @@ index 0000000..d972f00
 +        glBindTexture(GL_TEXTURE_2D, r.uploadTexture);
 +        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(u.w), static_cast<GLsizei>(u.h), 0, GL_RGBA,
 +                     GL_UNSIGNED_BYTE, pixels.data());
++        ++g_updateStats.frameUploads;
++        g_updateStats.frameUploadBytes += static_cast<uint64_t>(u.w) * u.h * 4u;
 +        glBindFramebuffer(GL_READ_FRAMEBUFFER, r.uploadFbo);
 +        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r.uploadTexture, 0);
 +        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.fbo);
@@ -14764,7 +14825,9 @@ index 0000000..d972f00
 +        if (gs_hires::scale() == 0)
 +            return false;
 +        Renderer &r = renderer();
-+        r.hdBudget = 8;
++        r.hdBudget = 8 << 20;
++        const double start = ps2xHostSeconds();
++        g_updateStats = gs_hires_gl::UpdateStats{};
 +        if (!r.tried)
 +        {
 +            r.tried = true;
@@ -14784,10 +14847,15 @@ index 0000000..d972f00
 +                if (const double now = ps2xHostSeconds(); now - s_last >= 2.0)
 +                {
 +                    s_last = now;
-+                    std::fprintf(stderr, "[hires] self-reading primitives %llu, region copies %llu\n",
++                    // (Scrapyard: ~20-60 runs a frame of 2-3 primitives, at most 8;
++                    // ordering a run's primitives by dependency saves no copy.)
++                    std::fprintf(stderr, "[hires] self-reading primitives %llu, region copies %llu (%llu runs, longest %llu)\n",
 +                                 static_cast<unsigned long long>(r.statFeedbackPrims),
-+                                 static_cast<unsigned long long>(r.statFeedbackGroups));
++                                 static_cast<unsigned long long>(r.statFeedbackGroups),
++                                 static_cast<unsigned long long>(r.statFeedbackRuns),
++                                 static_cast<unsigned long long>(r.statFeedbackMaxRun));
 +                    r.statFeedbackPrims = r.statFeedbackGroups = 0;
++                    r.statFeedbackRuns = r.statFeedbackMaxRun = 0;
 +                }
 +        }
 +        std::unique_ptr<gs_hires::Stream> stream = gs_hires::recorder().take();
@@ -14851,6 +14919,7 @@ index 0000000..d972f00
 +            const uint8_t type = st.draw.prim.type;
 +            if (type != GS_PRIM_POINT)
 +                drawRun(r, *stream, st, i, j);
++            g_updateStats.prims += static_cast<uint32_t>(j - i);
 +            i = j;
 +        }
 +
@@ -14872,7 +14941,13 @@ index 0000000..d972f00
 +        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 +        glDepthMask(GL_TRUE);
 +        glProvokingVertex(GL_LAST_VERTEX_CONVENTION);
++        g_updateStats.ms = (ps2xHostSeconds() - start) * 1000.0;
 +        return true;
++    }
++
++    const UpdateStats &lastUpdate()
++    {
++        return g_updateStats;
 +    }
 +
 +    bool shownTexture(uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale, uint32_t &originX, uint32_t &originY)
@@ -17326,7 +17401,7 @@ index 0000000..e0a42fa
 +void ps2xRumbleUpdate(bool) {}
 +void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..fca9781 100644
+index 45cb9d2..58aef82 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -18517,14 +18592,10 @@ index 45cb9d2..fca9781 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -663,47 +1667,80 @@ bool PS2Runtime::syncCoreSubsystems()
-     {
-         return true;
+@@ -665,45 +1669,78 @@ bool PS2Runtime::syncCoreSubsystems()
      }
--
--    m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
-+
-+    m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
+ 
+     m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
 +    {
 +        const char *asyncGs = std::getenv("PS2X_GS_ASYNC");
 +        if (!(asyncGs && asyncGs[0] == '0'))
@@ -18625,6 +18696,11 @@ index 45cb9d2..fca9781 100644
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
+-#if defined(PLATFORM_VITA)
+-        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title); // raylib vita does not support audio
+-#else
+-        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+-        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
 +        // Present in step with the display: the loop then runs at the display's
 +        // refresh rate and shows each new game frame at the next refresh. A free
 +        // 60 Hz timer drifted against both the game's vsyncs and a 120/144 Hz
@@ -18635,12 +18711,11 @@ index 45cb9d2..fca9781 100644
 +            const char *text = std::getenv("PS2X_VSYNC");
 +            return !(text && text[0] == '0');
 +        }();
- #if defined(PLATFORM_VITA)
-         InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title); // raylib vita does not support audio
- #else
--        SetConfigFlags(FLAG_WINDOW_RESIZABLE);
++#if defined(PLATFORM_VITA)
++        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title); // raylib vita does not support audio
++#else
 +        SetConfigFlags(FLAG_WINDOW_RESIZABLE | (s_hostVsync ? FLAG_VSYNC_HINT : 0u));
-         InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
++        InitWindow(HOST_WINDOW_WIDTH, HOST_WINDOW_HEIGHT, title);
 +        // Controllers: GLFW's id for a controller carries its firmware version,
 +        // and the built-in database knows the Xbox Series controller (045e:0b13)
 +        // only as firmware 5.01/5.05; with newer firmware (5.23 here) it was seen
@@ -19818,10 +19893,15 @@ index 45cb9d2..fca9781 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2423,27 +4472,409 @@ void PS2Runtime::run()
+@@ -2422,29 +4471,443 @@ void PS2Runtime::run()
+         });
          uint32_t presentWidth = FB_WIDTH;
          uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
++        // Window loop phases, for [slowloop] (a pass over 50 ms: a visible stall).
++        static double s_uploadMs = 0.0, s_rumbleMs = 0.0, s_presentMs = 0.0;
++        const double uploadStart = ps2xHostSeconds();
          UploadFrame(frameTex, this, presentWidth, presentHeight);
++        s_uploadMs = (ps2xHostSeconds() - uploadStart) * 1000.0;
 +        // Higher resolution (PS2X_HIRES): redraw on the GPU what the GS drew
 +        // since the last pass, and show the scaled copy of the shown buffer.
 +        bool hiresShown = false;
@@ -19893,7 +19973,31 @@ index 45cb9d2..fca9781 100644
 +            PresentStats &stats = g_presentStats;
 +            const double now = ps2xHostSeconds();
 +            if (stats.lastLoopTime > 0.0)
-+                stats.maxLoopGapMs = std::max(stats.maxLoopGapMs, (now - stats.lastLoopTime) * 1000.0);
++            {
++                const double gapMs = (now - stats.lastLoopTime) * 1000.0;
++                stats.maxLoopGapMs = std::max(stats.maxLoopGapMs, gapMs);
++                // [slowloop]: where a slow window pass went (at most 300 lines a session).
++                static int s_slowLines = 0;
++                static const double s_slowMs = []()
++                {
++                    const char *text = std::getenv("PS2X_SLOWLOOP_MS"); // default 50
++                    return text ? std::atof(text) : 50.0;
++                }();
++                if (gapMs > s_slowMs && s_slowLines < 300)
++                {
++                    ++s_slowLines;
++                    const gs_hires_gl::UpdateStats &u = gs_hires_gl::lastUpdate();
++                    std::fprintf(stderr,
++                                 "[slowloop] t=%.1f %.0fms: present %.0f, frame %.0f, redraw %.0f, rumble %.0f, rest %.0f; "
++                                 "redraw: %u prims, %u new textures (%llu KB), %u mipmaps, %u pack pictures (%llu KB), "
++                                 "%u frame uploads (%llu KB), %u region copies\n",
++                                 now, gapMs, s_presentMs, s_uploadMs, u.ms, s_rumbleMs,
++                                 gapMs - s_presentMs - s_uploadMs - u.ms - s_rumbleMs, u.prims, u.newTextures,
++                                 static_cast<unsigned long long>(u.newTextureBytes / 1024u), u.mipmaps, u.packPictures,
++                                 static_cast<unsigned long long>(u.packBytes / 1024u), u.frameUploads,
++                                 static_cast<unsigned long long>(u.frameUploadBytes / 1024u), u.regionCopies);
++                }
++            }
 +            stats.lastLoopTime = now;
 +            ++stats.loops;
 +            static double s_perfStart = now;
@@ -20025,7 +20129,9 @@ index 45cb9d2..fca9781 100644
 +                }
 +            }
 +        }
++        const double rumbleStart = ps2xHostSeconds();
 +        ps2xRumbleUpdate(IsWindowFocused());
++        s_rumbleMs = (ps2xHostSeconds() - rumbleStart) * 1000.0;
 +        if (ps2xHotkeyPressed("save_state"))
 +            g_saveStateRequest.store(1, std::memory_order_release);
 +        if (ps2xHotkeyPressed("load_state"))
@@ -20115,6 +20221,7 @@ index 45cb9d2..fca9781 100644
 +            EndTextureMode();
 +        }
 +
++        const double presentStart = ps2xHostSeconds();
 +        BeginDrawing();
 +        ClearBackground(BLACK);
          const float screenWidth = static_cast<float>(GetScreenWidth());
@@ -20232,9 +20339,11 @@ index 45cb9d2..fca9781 100644
 +            g_windowShotPending.clear();
 +        }
          EndDrawing();
++        s_presentMs = (ps2xHostSeconds() - presentStart) * 1000.0;
  
          if (WindowShouldClose())
-@@ -2455,10 +4886,21 @@ void PS2Runtime::run()
+         {
+@@ -2455,10 +4918,21 @@ void PS2Runtime::run()
      }
  
      requestStop();

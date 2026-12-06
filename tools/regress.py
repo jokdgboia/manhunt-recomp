@@ -50,8 +50,11 @@ ROUTES = {
                    presses='v880:X,v1150:D,v1180:D,v1220:X,v1350:X,v1450:D,v1480:D,v1540:X'
                            ',v2400:LU:400,v2850:RR:40,v2900:LU:400,v3350:RL:40,v3400:LU:500',
                    shots=[1500, 1800, 2000, 2300, 2600, 3000, 3300, 3700, 4000],
-                   # The walk drifts a little with frame timing from ~3500 on.
-                   loose={2000: 0.35, 3700: 1.0, 4000: 1.0}),
+                   # The walk steers relative to the camera, so it drifts with frame
+                   # timing after the first turn (v2850): on 2026-12-06 a GS-worker
+                   # change sent it to another wall from ~3000 on, with the GPU
+                   # picture of a loaded save state unchanged. Look at those only.
+                   loose={2000: 0.35, 3000: 1.0, 3300: 1.0, 3700: 1.0, 4000: 1.0}),
 }
 
 # Shots are compared as 64x48 thumbnails (grain, scan lines and one-pixel

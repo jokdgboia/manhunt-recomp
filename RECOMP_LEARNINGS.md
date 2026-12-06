@@ -293,6 +293,18 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   profile and the transfer history; also the motor alignment (`[pad] act align`) and
   each change of the vibration motors (`[pad] motors small=.. large=..`).
   `PS2X_RUMBLE_TEST=1`: 0.6 s of each vibration motor once the controller is ready.
+- **Window smoothness:** `[perf]` `shown` (new frames reaching the window per 2 s; 60 at
+  30 frames/s) and `loopmax` (longest window pass) next to `gameframes`: when the game
+  holds 60 but `shown` drops, the window side stalls. `[slowloop]` (always on, at most
+  300 a session; threshold `PS2X_SLOWLOOP_MS`, default 50): for each slow pass the time
+  in present (swap; ~16 ms of it is waiting for the display), frame upload, GPU redraw
+  and rumble, and what the redraw did (primitives, new textures, mipmaps, pack
+  pictures, frame uploads, region copies). Window shots (`PS2X_SHOT_WINDOW=1`) stall the
+  window 0.3-0.5 s each: leave them out when measuring.
+- **`tools/route.sh NAME SECONDS PRESSES SHOT_VSYNCS [ENV=..]`**: one scripted run into
+  `recomp/runs/NAME/` with a summary (frozen windows, lowest speed, fewest frames shown,
+  slow passes, sound gaps). The session scratchpad was cleared between sessions (scripts
+  and save-state copies gone): keep reusable test scripts in `tools/`.
 - **GPU redraw:** `PS2X_HIRES=N` (scale; 1 = off), `PS2X_HIRES_DUMP=seconds` (every scaled
   buffer and some decoded textures as PPM), `PS2X_HIRES_TRACE=n` (draws reading frame
   buffers), `PS2X_HIRES_SHOW=fbp` (present that buffer instead), `PS2X_GPU_ONLY=0` (the
@@ -755,6 +767,22 @@ Group the primitives: one copy of the union of the regions they sample, until a
 primitive samples where the group has drawn. Same picture, 60 of 60 frames shown.
 Found from the player's save state in that street (`PS2X_HIRES_STATS=1` counts).
 
+**Key the GPU's texture copies by content, not by decode (2026-12-06).** In the
+scrapyard the game held 30 frames/s but the window showed as few as 39 of 60 per 2 s,
+with single window passes of 100-190 ms (and each slow pass made the next one replay
+more frames: a cascade). `[slowloop]` lines showed the redraw uploading and
+mip-mapping hundreds of "new" textures per pass (up to 900, 77 MB). They were the same
+pictures again: RenderWare moves textures around in GS memory, the decoded-texture key
+includes the place, and the decode cache was cleared whole at 2048 entries, so each
+move or clear gave a new texture id and the GL cache (keyed by id) a new upload. Keyed
+by the content hash (already computed for texture packs): each picture is uploaded and
+mip-mapped once. Also: drop decoded textures by age instead of clearing them all, and
+budget texture-pack uploads by bytes (a 2048x2048 picture is 16 MB), not count. Result
+on the same route: no pass over 50 ms during play, 59-62 of 60 frames shown. Left: ~20-60
+self-reading runs a frame of 2-3 primitives (at most 8) still cost a copy each (10-19 ms
+of redraw in the heaviest scrapyard frames); ordering a run's primitives by dependency
+saves nothing, only reordering across runs (the whole frame) would.
+
 **Smooth textures** (controls.txt `texture_filter`, T): mip levels made on a texture's
 first smooth use and 16x anisotropic filtering, for bilinear 3D draws (not sprites).
 Sample with `textureGrad` and the derivatives of the *unwrapped* coordinate: the
@@ -907,6 +935,13 @@ offset.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-12-06: the player's scrapyard sessions (29 Nov, 5 Dec): "still some large fps
+  drops". Window stalls from re-uploaded textures, fixed (section 11c; PS2Recomp
+  413b3ee). Tested from a copy of the player's card ("Play" continues in the
+  scrapyard). The scene 2 route's walk now takes another path after its first turn
+  (frame timing; the GPU picture of the scene 2 save state is pixel-identical to the
+  previous build): those shots are look-only. The player confirms in play.
 
 - 2026-11-28: controller vibration and a hidden mouse pointer over the game (section
   12, "Vibration"; `vibration = no` / `hide_mouse = no` in controls.txt). The player's
