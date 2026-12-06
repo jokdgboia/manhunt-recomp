@@ -286,6 +286,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Picture frozen but frames still flip, sound plays, input dead (`PS2X_PAD_TRACE=1` prints `[pad] no pad read`) | a function returning into its own start after a call took a suspension for a return (section 3, recursion); `PS2X_XFER_TRIGGER=<that function>` prints the 400 transfers before it |
 | Movie sound is loud noise | samples a byte out of step: lost or misordered sound packets (libmpeg callback semantics, section 3). Check level and smoothness (RMS, lag-1 correlation: speech ~0.7, music ~0.99, misaligned PCM ~0.1 with RMS ~18000) and compare an IOP buffer dump (`PS2X_PCM_DUMP`) with the stream in the disc image |
 | Movie silent, `[iop:heap] no room` | the IOP heap allocator (section 3) |
+| A sound that worked once is silent the next time (or comes after a 1-2 s freeze) | a preloaded stream died while the game still counts it loaded: compare the game's slot bookkeeping with the stream status bytes (`PS2X_WATCHV`, MultiStream status via `PS2X_RPC_TRACE`); Manhunt: section 8, execution sound |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -577,18 +578,31 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   check the game's Vibration option, the word at `0x5e0678` (1 = on). Executions do not
   vibrate (the scripted execution sent no motor command); the player's scene 2 state
   had the large motor last at level 185. To test: watch those words in a save state.
-- **Execution sound (open, 2026-12-06):** the player hears "often" no sound in execution
-  cutscenes. The 1.7 s fix above reports a stream that is not playing and not ready as
-  ready; if that stream is the execution's own sound still loading, it is started too
-  early. Every execution start now logs the stream's state (`[manhunt] execution sound:
-  stream 12 not playing, not ready: started at once`, `... ready after 0.4 s`, a timeout
-  line); with `[perf]` `level`/`quiet` a silent execution shows in the player's log.
-  `PS2X_MANHUNT_STREAMWAIT=0` waits like the game (the 1.7 s delay may come back). The
-  `[IOP] unhandled import lgaud:22` lines before executions are harmless: the sound
-  driver (IOP module 11) offers each loaded speech sample (ids 0x13d-0x2d3, "Ped
-  Comment" loader) to the USB headset, handle -1 (none); with a headset (driver words
-  +0x4604 handle, +0x4948 "speech to headset") it would also mute the TV voice
-  (`libsd#5` volume 0).
+- **Execution sound (fixed 2026-12-06; player report "often no sound on execution
+  cutscenes", found from their save state just before a silent one).** The game keeps
+  the current weapon's execution sounds loaded (paused) in streams 12 and 13, voice
+  slots 0/1 of its sound manager `0x5bcef0` (stream id +0x8D8/+0x8DC, 0xA0 = none;
+  active +0x2474/8; loaded, not started +0x2480/4). `0x378b60` loads both for the
+  weapon, `0x378f80` slot 0 again at the kill (both skip a slot already holding the
+  right sound); the kill starts it through `0x379250`. When a kill ends the game stops
+  both streams (command 5) and loads them again for the next kill. The stream whose
+  sound just played was stopped as it ended; here MultiStream kept that stop pending
+  (status word 0 low bits 0xc and the old play position, `PS2X_RPC_TRACE=12345
+  PS2X_RPC_TRACE_WORDS=200`), and the new load on that stream died two vblanks later:
+  not playing, never ready, while the bookkeeping said loaded. The next kill with the
+  same weapon waited 1.7 s (the delay of the earlier fix, which then started it
+  silent). Proof: clearing slot 0's id (`PS2X_FILL_AT`) made the game reload it, ready
+  in 2 vblanks, and the kill had its sound. Fix (`PS2X_MANHUNT_EXECSOUND=0` off): before
+  either loader runs, a slot whose sound is loaded but whose stream is dead is marked
+  empty, so the game loads it again (at most once a second a slot). Root cause in the
+  IOP emulation (why the stop stays pending) not found. MultiStream status records: 9
+  words, stream = bits 4-9 of word 0, ready = bit 31 of word 3 (word 4 in 1-based
+  counting); the command buffer is halfwords: (code, count, args...), e.g. 5 stop, 1
+  load, 0x1e file, 0x2b, 0x2e. The `[IOP] unhandled import lgaud:22` lines before
+  executions are harmless: the sound driver (IOP module 11) offers each loaded speech
+  sample (ids 0x13d-0x2d3, "Ped Comment" loader) to the USB headset, handle -1 (none);
+  with a headset (driver words +0x4604 handle, +0x4948 "speech to headset") it would
+  also mute the TV voice (`libsd#5` volume 0).
 - **Input gate** `-0x71FC(gp)` (`0x546a74`): while 0 the input events (`0x1eb460`: sticks
   and presses into `0x59bc60`, the frame's word in `0x59bc64`) are dropped, so neither
   pad-driven objects nor the scripts' `HasPadButtonBeenPressed` see anything (walking
@@ -902,6 +916,10 @@ offset.
   random pixels (`ff96343ec844c031`); the upscaler painted a leafy pattern into it.
   Find such textures by near-zero correlation between neighbouring pixels and list
   them in `recomp/textures/keep_original.txt` (`tools/textures.py keep`).
+  2026-12-06: the player's dumps (scrapyard, zoo) added 1995 textures; `upscale
+  --only-new` did them in 17 min (pack: 2424 pictures, 786 MB). Screen new dumps for
+  noise first (lag-1 correlation of neighbouring pixels < 0.25): 9 candidates, all real
+  textures (grates, gravel, bark, a sign), none like the TV static.
 
 ## 12. Working alongside a player
 
@@ -1024,9 +1042,10 @@ offset.
   cranes; tested from the player's save state in front of the crane: turns, magnet,
   △ out, HUD shown). (2) Save dates "showing November": `sceMcSetFileInfo` was a no-op
   and the clock local time (section 3); existing saves show their last-saved date. (3)
-  Execution cutscenes often silent: not reproduced (no save state before an
-  execution); logging added (section 8, execution sound). Next: the player's next log,
-  or a save state taken just before an execution.
+  Execution cutscenes often silent: the player then saved a state just before a silent
+  one; fixed (section 8, execution sound). The player's first minute in the zoo
+  (next scene): 60 game frames every 2 s after the intro movie, dips to 55 once;
+  its 1995 new textures upscaled (section 11c).
 
 - 2026-12-06: the player's scrapyard sessions (29 Nov, 5 Dec): "still some large fps
   drops". Window stalls from re-uploaded textures, fixed (section 11c; PS2Recomp

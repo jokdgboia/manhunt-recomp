@@ -1,6 +1,18 @@
 {
  "rows": [
   {
+   "when": "2026-12-06T14:43:32+01:00",
+   "area": "Sound",
+   "change": "Execution sounds: a preloaded sound whose stream died after the previous kill is loaded again before the next one",
+   "effect": "Your save state before a silent execution: the kill now has its sound, with no pause"
+  },
+  {
+   "when": "2026-12-06T14:43:32+01:00",
+   "area": "Textures",
+   "change": "Texture pack: the 1995 textures you dumped in the scrapyard and the zoo upscaled 4x and added",
+   "effect": "2424 of 2425 dumped textures now drawn sharper (Y switches the pack on and off)"
+  },
+  {
    "when": "2026-12-06T13:51:28+01:00",
    "area": "Gameplay",
    "change": "Scrapyard cranes: input and the HUD are switched back on when the crane takes the controller",
@@ -368,7 +380,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T12:51:30Z"
+   "value": "2026-12-06T14:10:55Z"
   }
  ]
 }

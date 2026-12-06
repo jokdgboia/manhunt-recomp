@@ -2,48 +2,48 @@
  "rows": [
   {
    "order": 1,
-   "step": "The crane: find why it ignores the controller",
+   "step": "Silent executions: find the cause",
    "status": "done",
-   "detail": "From your save state in front of it: getting in starts a short cutscene that switches the game's input off. On the PS2 the player's own update switches it back on in the next frame, before the crane script locks Cash's movement. Here the script got to the lock first (its timing depends on three scripts and the use animation), so input stayed off: no turning, no way out, and no HUD.",
-   "task": "The crane, save dates and silent executions",
-   "why": "Your report after two more sessions: \"I can't move the crane or get out of it\", \"wrong dates on save, showing November\", \"sometimes (often) no sound on execution cutscenes\".",
-   "updated": "2026-12-06T13:51:28+01:00"
+   "detail": "From your save state: the game keeps each weapon's execution sounds loaded in two sound streams and reloads them after every kill. The stream whose sound had just played was stopped as it ended; the emulated sound system kept that stop pending and the reload on that stream died at once, while the game still counted it as loaded. The next kill with the same weapon then waited for a dead stream: my earlier fix for the 1.7 s pause started it anyway, silent.",
+   "task": "Silent executions, the new scene, more textures",
+   "why": "Your next session: a save state just before a silent execution (\"load and press X\"), \"some drops\" when you started a new scene, and more dumped textures to upscale.",
+   "updated": "2026-12-06T14:43:32+01:00"
   },
   {
    "order": 2,
-   "step": "The crane: fix and test",
+   "step": "Silent executions: fix and test",
    "status": "done",
-   "detail": "When the crane locks Cash in, input and the HUD are switched back on (the cranes are the only things in the game that use that lock). From your save state: the crane turns left and right, the magnet works, triangle gets you out, the HUD shows, and the game holds 30 frames a second after.",
-   "task": "The crane, save dates and silent executions",
-   "why": "Your report after two more sessions: \"I can't move the crane or get out of it\", \"wrong dates on save, showing November\", \"sometimes (often) no sound on execution cutscenes\".",
-   "updated": "2026-12-06T13:51:28+01:00"
+   "detail": "Before the game uses its execution sounds, a sound whose stream died is loaded again (ready in two frames). Your save state: the kill now has its sound (loud, -7 dB, where it stayed at the background level before), no pause, and the reload after the kill is caught again for the next one.",
+   "task": "Silent executions, the new scene, more textures",
+   "why": "Your next session: a save state just before a silent execution (\"load and press X\"), \"some drops\" when you started a new scene, and more dumped textures to upscale.",
+   "updated": "2026-12-06T14:43:32+01:00"
   },
   {
    "order": 3,
-   "step": "Save dates showing November",
+   "step": "Drops in the new scene (the zoo)",
    "status": "done",
-   "detail": "Manhunt shows a save's creation date and stamps it with the clock after every save; the emulator ignored the stamp, so each slot kept the day it was first used (23-28 Nov). The stamp is now kept (in a hidden file on the card, so copies keep it), the clock now runs in Japan time as a real PS2's does (the game converts it to your time zone), and your existing saves show their last-saved date: the load screen now shows 06 DEC 2026 12:04:35 for slot 1.",
-   "task": "The crane, save dates and silent executions",
-   "why": "Your report after two more sessions: \"I can't move the crane or get out of it\", \"wrong dates on save, showing November\", \"sometimes (often) no sound on execution cutscenes\".",
-   "updated": "2026-12-06T13:51:28+01:00"
+   "detail": "Your log: after the intro movie the zoo ran at 30 frames a second (60 game frames every 2 s), with one short dip to 55 when the 3D work peaked, and the first seconds after the movie lower while the level started. Its textures were new to the texture dump. Tell me if drops come back in the same places.",
+   "task": "Silent executions, the new scene, more textures",
+   "why": "Your next session: a save state just before a silent execution (\"load and press X\"), \"some drops\" when you started a new scene, and more dumped textures to upscale.",
+   "updated": "2026-12-06T14:43:32+01:00"
   },
   {
    "order": 4,
-   "step": "Silent execution cutscenes",
-   "status": "in progress",
-   "detail": "Not reproduced yet: there is no save state from just before an execution. Suspect: an earlier speed fix (no 1.7 s pause at execution start) may start the execution's sound before it has loaded. Every execution start is now logged with its sound stream's state, and the log shows the sound level every 2 s, so a silent execution will show in your next session's log.",
-   "task": "The crane, save dates and silent executions",
-   "why": "Your report after two more sessions: \"I can't move the crane or get out of it\", \"wrong dates on save, showing November\", \"sometimes (often) no sound on execution cutscenes\".",
-   "updated": "2026-12-06T13:51:28+01:00"
+   "step": "Upscale the new textures",
+   "status": "done",
+   "detail": "1995 textures dumped since the last pack (mostly the scrapyard and the zoo) upscaled 4x with Upscayl (ultramix-balanced) in 17 minutes and added to the pack: 2424 of the 2425 dumped textures now have a sharper picture (786 MB; the TV static stays original on purpose). Checked first for random-noise textures like the TV static, which upscalers spoil: none among the new ones.",
+   "task": "Silent executions, the new scene, more textures",
+   "why": "Your next session: a save state just before a silent execution (\"load and press X\"), \"some drops\" when you started a new scene, and more dumped textures to upscale.",
+   "updated": "2026-12-06T14:43:32+01:00"
   },
   {
    "order": 5,
    "step": "Your next session",
    "status": "to do",
-   "detail": "Try a crane and a save. If an execution is silent, note roughly when; best: press F5 just before an execution (when the prompt shows behind a hunter) so it can be replayed here.",
-   "task": "The crane, save dates and silent executions",
-   "why": "Your report after two more sessions: \"I can't move the crane or get out of it\", \"wrong dates on save, showing November\", \"sometimes (often) no sound on execution cutscenes\".",
-   "updated": "2026-12-06T13:51:28+01:00"
+   "detail": "Executions with sound, the new textures in the scrapyard and the zoo (Y switches the pack on and off to compare).",
+   "task": "Silent executions, the new scene, more textures",
+   "why": "Your next session: a save state just before a silent execution (\"load and press X\"), \"some drops\" when you started a new scene, and more dumped textures to upscale.",
+   "updated": "2026-12-06T14:43:32+01:00"
   }
  ],
  "meta": [
@@ -59,7 +59,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T12:51:30Z"
+   "value": "2026-12-06T14:10:55Z"
   }
  ]
 }
