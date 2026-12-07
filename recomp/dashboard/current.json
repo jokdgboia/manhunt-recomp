@@ -2,66 +2,48 @@
  "rows": [
   {
    "order": 1,
-   "step": "Menu switching between 4:3 and 16:9",
+   "step": "Picture frozen while the game ran on",
    "status": "done",
-   "detail": "Every frame starts with a full-screen clear drawn as 16 tall strips. Touching everything, it made the whole menu one full-width piece, which is left alone, so the text was narrowed in some frames and stretched in others. Strips like that are now left out; the menu splits the same way every frame (checked over consecutive frames).",
-   "task": "Widescreen fixes, then the frame drops spread over cores",
-   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
-   "updated": "2026-12-06T23:57:18+01:00"
+   "detail": "The game kept running at full speed with sound; only the HD picture stopped. At a spot with many lamps the picture needed ~70 ms per frame (the game makes one every 33 ms), so it fell behind, and each catch-up pass had more frames to redraw. My widescreen code then compared every 2D piece of all those frames with every other, so each pass got slower still until one took 38 s. Now the grouping works frame by frame, and if the picture falls a frame behind the game waits for it, like a PS2 waits for its graphics chip. Tested with an artificially slow picture: before, frozen within seconds; now a steady 14 frames a second with every frame shown.",
+   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
+   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
+   "updated": "2026-12-07T13:05:44+01:00"
   },
   {
    "order": 2,
-   "step": "Subtitles shrunk",
+   "step": "Frame drops at lamp-heavy spots",
    "status": "done",
-   "detail": "During movies the picture is shown 4:3, but the subtitles drawn over them were still narrowed for 16:9. Nothing is narrowed while a movie plays now.",
-   "task": "Widescreen fixes, then the frame drops spread over cores",
-   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
-   "updated": "2026-12-06T23:57:18+01:00"
+   "detail": "The copies made for every lamp are now ~30% cheaper, the grouping no longer grows with the number of lamps, and slow moments in your log now say what took the time. The exact spot of the freeze is not near your save state, so its new cost is not measured yet.",
+   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
+   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
+   "updated": "2026-12-07T13:05:44+01:00"
   },
   {
    "order": 3,
-   "step": "Lights showing up where they shouldn't",
+   "step": "Lamps flickering",
    "status": "done",
-   "detail": "From your save state: the glows of all the lamps in a frame overlap, and I narrowed them as one group, so each glow slid off its own visibility mask and showed through other lamps' masks as hard-edged rectangles. Each glow is now narrowed on its own: your state looks like 4:3 there, and a big wrong glow in the intro cutscene is gone too.",
-   "task": "Widescreen fixes, then the frame drops spread over cores",
-   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
-   "updated": "2026-12-06T23:57:18+01:00"
+   "detail": "From your save state: after a tiny move the lamp's glow and its light beam vanished in the HD picture only (the PS2's own picture kept them). The game checks a lamp's visibility with a small square drawn at the bulb's depth; the PS2 compares depths in whole steps, so square and bulb count as equal, while the HD picture compared them more finely and found the bulb a hair in front. It now rounds like the PS2: the glow stays in all 9 test moments, as on the PS2, at no measurable cost.",
+   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
+   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
+   "updated": "2026-12-07T13:05:44+01:00"
   },
   {
    "order": 4,
-   "step": "Lock-on aim off",
+   "step": "TV switching to the Mac when I test",
    "status": "done",
-   "detail": "The lock-on marker is drawn into the 3D picture just before the lamp glows, so it was pulled along with any glow or camcorder noise line it touched. It now stays where the game puts it. I could not show it on screen (no gun in the save states I have): tell me if it is still off.",
-   "task": "Widescreen fixes, then the frame drops spread over cores",
-   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
-   "updated": "2026-12-06T23:57:18+01:00"
+   "detail": "My test runs woke the Mac's display before starting the game (the window could not open on a sleeping screen), and your TV reacts to that. The test tools no longer wake it, and the game now opens its window with the screen asleep (a small patch to the window library). Checked: the screen stayed asleep for a whole test run.",
+   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
+   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
+   "updated": "2026-12-07T13:05:44+01:00"
   },
   {
    "order": 5,
-   "step": "Artifacts and cutscenes",
-   "status": "done",
-   "detail": "The camcorder noise lines (thousands of thin strips) were narrowed in some places and not others, and dragged glows and the REC and timecode text with them. They are left alone now; the camcorder cutscene looks the same frame after frame.",
-   "task": "Widescreen fixes, then the frame drops spread over cores",
-   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
-   "updated": "2026-12-06T23:57:18+01:00"
-  },
-  {
-   "order": 6,
-   "step": "Frame drops: spread over cores (tried)",
-   "status": "done",
-   "detail": "Built it: the PS2's vector unit work for each 3D object ran on helper cores from a guessed starting state, checked against the real state before use. It was exact, but Manhunt's vector programs read what the previous one or two objects left behind, so half or more of the objects failed the check and ran again, and it came out slower (40-48 frames per 2 s instead of 56-60). Kept aside as an experiment.",
-   "task": "Widescreen fixes, then the frame drops spread over cores",
-   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
-   "updated": "2026-12-06T23:57:18+01:00"
-  },
-  {
-   "order": 7,
-   "step": "Frame drops: two frames of slack",
-   "status": "done",
-   "detail": "What actually fixes the drops: a frame whose 3D work takes longer than a frame on the Mac may now finish one frame later instead of costing the game a vblank, as long as the next frame is quicker. In the warehouse after an execution, 30 frames a second throughout in three runs out of three (before: two of three dropped to 20-24). The pictures are unchanged; at most one frame more delay while it catches up.",
-   "task": "Widescreen fixes, then the frame drops spread over cores",
-   "why": "Your session in widescreen: the menu \"keeps switching between 4:3 and 16:9\", subtitles shrunk, cutscenes off, lights showing up when they shouldn't (save state), the lock-on aim \"way off sometimes\", artifacts on the screen; then \"fix the fps drops, spread it over cores\".",
-   "updated": "2026-12-06T23:57:18+01:00"
+   "step": "Two tapes on a loading screen",
+   "status": "waiting",
+   "detail": "Not reproduced: loading your latest save from the menu shows the \"Strapped for Cash\" title card with one tape in every frame. Your save says you had just finished \"Grounds for Assault\", so it probably shows on the way from one level to the next. If you see it again, press F5 there and tell me.",
+   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
+   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
+   "updated": "2026-12-07T13:05:44+01:00"
   }
  ],
  "meta": [
@@ -77,7 +59,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T22:59:11Z"
+   "value": "2026-12-07T12:13:15Z"
   }
  ]
 }

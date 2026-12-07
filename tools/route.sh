@@ -17,7 +17,6 @@ D="$ROOT/recomp/runs/$name"; mkdir -p "$D"
 find "$D" -maxdepth 1 -name '*.png' -delete
 find recomp/game -maxdepth 1 -name '*.png' -delete
 for attempt in 1 2 3; do
-  /usr/bin/caffeinate -u -t 3
   env "$@" PS2X_SHOTS=1 PS2X_SHOT_EVERY=999999 PS2X_SHOT_VSYNC=$shots PS2X_AUTOPRESS="$presses" python3 tools/run_boot.py $secs "$D/boot.log" > /dev/null 2>&1
   [ "$(grep -c '^\[perf\]' "$D/boot.log")" -gt 5 ] && break
   echo "attempt $attempt: no window, retrying"

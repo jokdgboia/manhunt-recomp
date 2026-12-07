@@ -1,6 +1,30 @@
 {
  "rows": [
   {
+   "when": "2026-12-07T13:05:44+01:00",
+   "area": "Picture",
+   "change": "The HD picture can no longer fall behind without limit: widescreen grouping frame by frame, and the game waits for the picture when it is a frame behind",
+   "effect": "No more frozen picture while the game runs on; a scene too heavy for the picture slows the game a little instead"
+  },
+  {
+   "when": "2026-12-07T13:05:44+01:00",
+   "area": "Picture",
+   "change": "Lamp visibility compared in whole depth steps, as on the PS2",
+   "effect": "Lamp glows and their light beams no longer vanish after a small move"
+  },
+  {
+   "when": "2026-12-07T13:05:44+01:00",
+   "area": "Speed",
+   "change": "Lamp copies made by drawing instead of copy commands (~30% cheaper each); slow-moment log lines name the expensive part",
+   "effect": "Less time per frame where many lamps shine"
+  },
+  {
+   "when": "2026-12-07T13:05:44+01:00",
+   "area": "Tools",
+   "change": "Test runs no longer wake the display; the game opens its window with the screen asleep",
+   "effect": "Your TV no longer switches to the Mac (or turns on) when I test"
+  },
+  {
    "when": "2026-12-06T23:57:18+01:00",
    "area": "Speed",
    "change": "A frame's 3D (vector unit) work may run one more frame behind the game: a slow frame no longer costs a vblank when the next one is quicker",
@@ -404,7 +428,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-06T22:59:11Z"
+   "value": "2026-12-07T12:13:15Z"
   }
  ]
 }

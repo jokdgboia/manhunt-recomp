@@ -59,16 +59,16 @@ def main():
                     os.makedirs(os.path.join(card, slot))
         env['PS2X_MC_ROOT'] = os.path.join(card, 'mc0')
 
-    # With the display asleep macOS reports no screen and the window cannot
-    # open, so wake it first (macOS's own caffeinate), then keep it awake
-    # for as long as the game runs.
-    subprocess.run(['/usr/bin/caffeinate', '-u', '-t', '2'], check=False)
+    # Never wake the display: waking it makes the player's TV switch to the
+    # Mac's input (or turn on). The runner opens its window without an awake
+    # screen (PS2X_HEADLESS_OK, raylib patched); macOS's caffeinate only keeps
+    # the system itself from sleeping while the game runs.
 
     master, slave = os.openpty()
     child = subprocess.Popen([RUNNER, ELF, ISO], cwd=GAME, stdin=subprocess.DEVNULL,
                              stdout=slave, stderr=slave, env=env)
     os.close(slave)
-    awake = subprocess.Popen(['/usr/bin/caffeinate', '-d', '-w', str(child.pid)])
+    awake = subprocess.Popen(['/usr/bin/caffeinate', '-i', '-w', str(child.pid)])
 
     written = 0
     ended = None

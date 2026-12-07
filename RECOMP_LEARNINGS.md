@@ -288,6 +288,8 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Movie silent, `[iop:heap] no room` | the IOP heap allocator (section 3) |
 | A sound that worked once is silent the next time (or comes after a 1-2 s freeze) | a preloaded stream died while the game still counts it loaded: compare the game's slot bookkeeping with the stream status bytes (`PS2X_WATCHV`, MultiStream status via `PS2X_RPC_TRACE`); Manhunt: section 8, execution sound |
 | Lamp glows or a lens flare appear over walls only after a 2D-draw change (widescreen, scaling) | the game measures lamp visibility from frame-buffer pixels (copies, halvings, a one-pixel read stretched over the glow): leave draws that read a frame buffer alone (section 8, lamp glows) |
+| Picture freezes for good while sound and game go on (`[perf]` `gameframes` 60, `shown` 0-1, `loopmax` and `[slowloop]` passes growing to seconds) | the window's GPU redraw fell behind: each pass replays every frame recorded meanwhile, so a redraw slower than the game grows without bound, and anything in it that is not linear in the frames (widescreen grouping) makes it explode (section 11c, "window backlog") |
+| Lamp glows (and their light beams) vanish after a small move in the scaled picture only; the PS2-sized picture keeps them | depth compared more finely than the GS does: the visibility square and the bulb are within one Z step (section 11c, "Depth in whole steps") |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -336,7 +338,14 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_GPUONLY_DEBUG=1` (pages, writers and the primitive at a GPU-only stop; `=2`
   logs would-be stops without stopping), `PS2X_TEXTURE_FILTER=0/1` (smooth textures),
   `PS2X_TEXTURE_STATS=1` (how textured draw runs were filtered, every 2 s),
-  `PS2X_TEXTURE_DUMP=1` / `PS2X_TEXTURE_PACK=0/1` / `PS2X_TEXTURE_DIR` (texture packs).
+  `PS2X_TEXTURE_DUMP=1` / `PS2X_TEXTURE_PACK=0/1` / `PS2X_TEXTURE_DIR` (texture packs),
+  `PS2X_HIRES_STATS=1` (copies, widescreen grouping, redraw and GPU times every 2 s),
+  `PS2X_HIRES_AHEAD=N` (frames the redraw may fall behind before the game waits;
+  default 1, 0 = never wait), `PS2X_HIRES_ZQUANT=0` (exact float depth instead of whole
+  Z steps), `PS2X_HIRES_COPY=blit` (region copies by blits), `PS2X_HIRES_TEST_DELAY_MS=N`
+  (tests: N ms more redraw per frame). Window shots (`PS2X_SHOT_WINDOW=1`) are read at
+  once and encoded on a thread (encoding stalled the window 0.3-0.5 s, and the game
+  now waits for the window).
 - **Frame composition:** `PS2X_FRAMEDUMP=seconds` lists every draw of ~3 frames from then
   on (runs of equal state on one line: target buffers, texture source, blend, tests).
 - **Frame timeline:** `PS2X_FRAMELOG=start:secs` writes `framelog.txt` (in the game
@@ -567,9 +576,17 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 
 ## 7. macOS / environment gotchas
 
-- The display going to sleep makes window creation fail → `caffeinate -u -t 2` before
-  launch, `caffeinate -d -w PID` during the run. The Mac can run with the screen off
-  only if it doesn't sleep.
+- **Never wake the display for test runs.** The player's Mac drives a TV over HDMI:
+  waking the display (`caffeinate -u`, and `-d` is not safe either) switched the TV from
+  another input to the Mac, or turned it on, at every test launch. The window used to
+  fail without an awake screen because GLFW lists no monitor while the display sleeps
+  (`cocoa_monitor.m` skips `CGDisplayIsAsleep` displays) and raylib 5.5 then gives up
+  ("Failed to determine Monitor to center Window"). Fixed with a two-hunk raylib patch
+  applied by FetchContent (`ps2xRuntime/cmake/raylib-no-awake-screen.patch` via
+  `cmake/apply_patch.cmake`, idempotent): keep the window uncentered. macOS still draws
+  windows on a sleeping (connected) display, so window shots work; the test tools only
+  run `caffeinate -i -w PID` (system awake, display untouched). Check the display state
+  read-only with `CGGetOnlineDisplayList` + `CGDisplayIsAsleep` (a 10-line C helper).
 - Keep shell globs quoted under zsh (`no matches found` aborts the command).
 - Never `rm -f $VAR/*` in scripts (blocked by the safety check, and dangerous when empty):
   use `"${VAR:?}"/*` or fresh directories.
@@ -1000,6 +1017,62 @@ Lesson: when changing how 2D draws land, compare *both* modes at the same vsyncs
 several runs. The glow regression showed only at some moments (lamps behind the crane,
 flicker) and looked like a plausible lens flare.
 
+**Window backlog: the picture froze while the game ran on (2026-12-07).** The player's
+session froze the picture for good (sound and game went on; three episodes, the last
+never recovered). Each window pass replays *everything* recorded since the previous
+one, so once a frame costs more to redraw than the game's frame time (~70 ms at a
+spot with ~38k primitives and 160-330 lamp copies a frame, against 33 ms) every pass
+has more frames to replay than the last: 1, 2, 3, 6, 11, 21, 41, 88, 202, 550 frames,
+a 38 s pass. A thread sample of the stuck process showed the widescreen grouping
+dominating: it compared every flat piece with every other across *all* frames of the
+pass (quadratic in the backlog). Fixes (PS2Recomp, `gs_hires*`, `ps2_runtime.cpp`):
+- **Group per frame** (pieces carry the number of display changes before them) and in
+  the scene only with the neighbour in drawing order (a glow's two triangles and the
+  camcorder's letters are drawn back to back): linear in what is on screen.
+- **The game waits for the window** (`Recorder::waitForWindow`, called by the GS worker
+  before a display change): when the window has not taken the previous frame (its display
+  change is still in the stream and primitives follow it, i.e. this change starts a new
+  frame), wait, as a PS2 waits for its GS. Several display registers written in one flip
+  count as one frame (Manhunt writes 4 display records per game frame, at the same
+  primitive). The wait stops after 2 s at once, and is skipped while the window takes no
+  streams (no take for a second and not mid-pass, e.g. while dragged). `[perf]` shows the
+  time as `hdwait`. In normal play it never triggers (the window takes every ~5-17 ms).
+  Cost when it does: the game itself slows (its other EE threads don't run during a host
+  wait), and with a sustained overload sound gaps appear (a simulated 60 ms/frame redraw:
+  14 frames/s, every frame shown, 78 gaps in 30 s). Still far better than a frozen
+  picture; `PS2X_HIRES_AHEAD=0` restores the old behaviour.
+- Test switch: `PS2X_HIRES_TEST_DELAY_MS=N` adds N ms per replayed frame. Without the
+  wait it reproduces the freeze in seconds (a 12 s pass by t=17 s).
+- Lesson: anything the window does per pass must be linear in the frames of the pass,
+  and the pass must not be allowed to grow: a stall anywhere (texture bursts, a shot)
+  otherwise feeds itself.
+
+**Region copies by drawing.** Each `glBlitFramebuffer` on macOS commits the command
+buffer and waits until it is submitted (`commitAndWaitUntilSubmitted` in the sample).
+Copying by drawing (a triangle over the target, scissored to the region, `texelFetch` of
+the same pixel) costs 39 µs instead of 56 µs per copy (CPU), not more: most of it is the
+render-pass switch itself. The picture is identical. `PS2X_HIRES_COPY=blit` for A/B.
+
+**Depth in whole steps: lamp glows vanished after a small move (2026-12-07).** The GS
+truncates the interpolated Z to the buffer's integer steps before the test and the write
+(the software renderer does `(uint32_t)z >= stored`). The redraw compared float depths
+exactly. A lamp's visibility square sits at the bulb's depth: on the PS2 square and bulb
+are within one step, equal, visible; in the redraw the bulb was a hair in front after a
+tiny camera move and the glow and its light beam vanished and stayed gone (4:3 as well:
+not a widescreen bug). The fragment shader now writes `gl_FragDepth = floor(z * 65535 +
+0.01) / 65535` for 16-bit Z formats (the 0.01 absorbs float error near 1.0, ~0.004
+steps). No measurable GPU cost (2.51 vs 2.52 ms a pass at the player's spot). Checked
+against the PS2-sized picture at 9 moments of the player's save state: glow and beam in
+all of them, as on the PS2 (before: gone from the moment after the move).
+`PS2X_HIRES_ZQUANT=0` compares exact depths (old behaviour).
+
+**Stats.** `PS2X_HIRES_STATS=1` prints every 2 s: self-reading primitives and region
+copies with their CPU time, the widescreen grouping (ms, pieces, pair checks), the
+redraw totals (passes, display changes, the ones at new primitives = frames, primitives,
+draw runs, ms, longest pass) and the GPU time of the replays (timer queries). `[slowloop]`
+lines now also give copy ms, frames, draws and the widescreen ms of the slow pass, so a
+player's log names the expensive part.
+
 **Smooth textures** (controls.txt `texture_filter`, T): mip levels made on a texture's
 first smooth use and 16x anisotropic filtering, for bilinear 3D draws (not sprites).
 Sample with `textureGrad` and the derivatives of the *unwrapped* coordinate: the
@@ -1156,6 +1229,21 @@ offset.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-12-07: the player's session report. (1) **The picture froze for good** while game
+  and sound went on, after two earlier slow-picture episodes: the window's redraw
+  backlog, made explosive by the widescreen grouping comparing pieces across all frames
+  of a pass; fixed (section 11c, "Window backlog"). The spot itself (~38k primitives and
+  160-330 lamp copies a frame) was not reached (the player's state is elsewhere): its new
+  cost is unknown, `[slowloop]` now names the parts. (2) **Lamps flickering**: glows and
+  their beams vanished after a small move in the scaled picture only; depth compared
+  finer than the GS (section 11c, "Depth in whole steps"); checked on the player's state.
+  (3) **The TV switched to the Mac at every test launch**: the test tools woke the
+  display; never again (section 7). (4) **"Two tapes, one with each ratio" on a loading
+  screen**: not reproduced on the Load Game path (scene 2 card and a copy of the player's
+  card, title cards "Doorway Into Hell" and "Strapped for Cash", one squeezed tape in every
+  frame, GPU-only on and off). The player's newest save is "Grounds for Assault
+  (COMPLETE)", so they saw it on the end-of-level path; asked for an F5 state there.
 
 - 2026-12-06 evening: **widescreen on by default** (player: "proper widescreen, not just
   stretched"; the game's own option rather than a separate toggle). Hor+ camera, the
