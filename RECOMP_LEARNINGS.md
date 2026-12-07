@@ -1293,6 +1293,15 @@ offset.
 
 ## 14. In progress / open
 
+- 2026-12-07 late: the player's first minutes in the Mall ("minor drops"): 50-56 game
+  frames per 2 s for a few seconds in the busiest views, the window never behind
+  (`loopmax` 17-24 ms, `hdwait` 0) and the dips exactly where `vif1` jumps (62-87%):
+  VU1 work on the host. `PS2X_VU1STATS=1` on the Mall (movie, intro, gameplay) printed no
+  `[vu1interp]` line: every program there is translated (the November capture still covers
+  it), so it is the host's VU1 speed itself (section 6, ~2x the PS2's time). 1027 new
+  textures from the player's dumps upscaled; 5 kept original (4 mostly transparent random
+  speckle textures and one of grey vertical streaks, all with lag-1 correlation < 0.1).
+
 - 2026-12-07 night: (1) the two reels on the title card: fixed by showing flat screens at
   4:3 (section 11c). (2) **"Another crash": stuck black screen at the start of the Mall**
   after finishing the zoo ("Strapped for Cash"): OUTRO_N.PSS (zoo2, ~10 s), the

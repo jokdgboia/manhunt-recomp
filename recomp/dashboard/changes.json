@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-07T20:42:54+01:00",
+   "area": "Textures",
+   "change": "1027 new textures from your play upscaled (zoo, Mall); 5 noise textures kept as the originals",
+   "effect": "Sharper textures in the newer levels"
+  },
+  {
    "when": "2026-12-07T20:02:29+01:00",
    "area": "Picture",
    "change": "Screens without a 3D world (title cards, loading screens, menus) are shown at 4:3 as the PS2 draws them",
@@ -440,7 +446,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-07T19:02:32Z"
+   "value": "2026-12-07T19:51:14Z"
   }
  ]
 }

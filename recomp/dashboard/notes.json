@@ -3,7 +3,7 @@
  "current": {
   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-  "updated": "2026-12-07T20:02:29+01:00",
+  "updated": "2026-12-07T20:42:54+01:00",
   "steps": [
    {
     "step": "Picture frozen while the game ran on",
@@ -39,6 +39,11 @@
     "step": "Crash at the start of the Mall (after the zoo)",
     "status": "in progress",
     "detail": "Not a crash of the program: after the zoo's outro movie, the save and the Mall's movie, the Mall's camcorder intro stopped at a camera cut and the game kept running with an empty screen (no world drawn, no controller reads). Your save state reproduces it. Workaround: quit and Load Game -> your newest save (made at the end of the zoo): the Mall's movie, intro and gameplay then run fine (checked). The same family as an older bug after skipping a movie; a save state from before the end of the zoo would let me find where it goes wrong."
+   },
+   {
+    "step": "Minor drops in the Mall",
+    "status": "done",
+    "detail": "Your log: 50-56 frames instead of 60 per 2 s for a few seconds in the busiest views, the picture never behind. It's the PS2's 3D geometry work (its vector unit) taking a little longer on the Mac than the frame there; all of the Mall's geometry programs already run as translated code (checked), so this is the known remaining speed limit, not something new in this level."
    }
   ]
  },
@@ -468,6 +473,12 @@
    "area": "Picture",
    "change": "Screens without a 3D world (title cards, loading screens, menus) are shown at 4:3 as the PS2 draws them",
    "effect": "No more double tape reels on the loading screen; the main menu's art is no longer stretched"
+  },
+  {
+   "when": "2026-12-07T20:42:54+01:00",
+   "area": "Textures",
+   "change": "1027 new textures from your play upscaled (zoo, Mall); 5 noise textures kept as the originals",
+   "effect": "Sharper textures in the newer levels"
   }
  ],
  "backlog": [
