@@ -3,7 +3,7 @@
  "current": {
   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-  "updated": "2026-12-07T17:51:05+01:00",
+  "updated": "2026-12-07T20:02:29+01:00",
   "steps": [
    {
     "step": "Picture frozen while the game ran on",
@@ -32,8 +32,13 @@
    },
    {
     "step": "Two tapes on a loading screen",
-    "status": "waiting",
-    "detail": "Not reproduced: loading your latest save from the menu shows the \"Strapped for Cash\" title card with one tape in every frame. Your save says you had just finished \"Grounds for Assault\", so it probably shows on the way from one level to the next. If you see it again, press F5 there and tell me."
+    "status": "done",
+    "detail": "From your screenshot: the tape's window showed two reel hubs. Loading screens and title cards draw the whole picture once and then only what moves (the turning reels); my widescreen code narrowed the reels with the cassette in the first frame and alone afterwards, so they landed in two places. Screens with no 3D world (title cards, loading screens, menus) are now left exactly as the PS2 draws them and shown at 4:3 with side bars, like movies: one reel, and the main menu's art is no longer stretched. Gameplay, cutscenes and the pause menu stay widescreen."
+   },
+   {
+    "step": "Crash at the start of the Mall (after the zoo)",
+    "status": "in progress",
+    "detail": "Not a crash of the program: after the zoo's outro movie, the save and the Mall's movie, the Mall's camcorder intro stopped at a camera cut and the game kept running with an empty screen (no world drawn, no controller reads). Your save state reproduces it. Workaround: quit and Load Game -> your newest save (made at the end of the zoo): the Mall's movie, intro and gameplay then run fine (checked). The same family as an older bug after skipping a movie; a save state from before the end of the zoo would let me find where it goes wrong."
    }
   ]
  },
@@ -457,14 +462,26 @@
    "area": "Picture",
    "change": "The averaging of a lamp's visibility works on the PS2's own pixel grid in HD; region copies the redraw already holds are skipped",
    "effect": "Lamp haze no longer flickers on and off while walking; 37% fewer copies at lamps"
+  },
+  {
+   "when": "2026-12-07T20:02:29+01:00",
+   "area": "Picture",
+   "change": "Screens without a 3D world (title cards, loading screens, menus) are shown at 4:3 as the PS2 draws them",
+   "effect": "No more double tape reels on the loading screen; the main menu's art is no longer stretched"
   }
  ],
  "backlog": [
   {
-   "item": "Two tapes on a loading screen, one stretched",
-   "status": "to do",
+   "item": "Stuck black screen at the start of the Mall after finishing the zoo",
+   "status": "in progress",
    "added": "2026-12-07",
-   "detail": "Seen after finishing a level (\"Grounds for Assault\" -> \"Strapped for Cash\"). Not reproduced from the menu's Load Game. Needs a save state (F5) at that screen."
+   "detail": "After the zoo's outro movie, the save and the Mall's movie, the camcorder intro stops and the screen stays empty. Loading the end-of-zoo save from the menu works. Needs a save state from before the zoo's end to find the cause."
+  },
+  {
+   "item": "Two tapes on a loading screen, one stretched",
+   "status": "done",
+   "added": "2026-12-07",
+   "detail": "Seen after finishing a level (\"Grounds for Assault\" -> \"Strapped for Cash\"). Not reproduced from the menu's Load Game. Needs a save state (F5) at that screen. Fixed 2026-12-07: flat screens shown at 4:3."
   },
   {
    "item": "Steadier frame rate in busy widescreen views",

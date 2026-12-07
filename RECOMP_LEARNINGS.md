@@ -291,6 +291,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Picture freezes for good while sound and game go on (`[perf]` `gameframes` 60, `shown` 0-1, `loopmax` and `[slowloop]` passes growing to seconds) | the window's GPU redraw fell behind: each pass replays every frame recorded meanwhile, so a redraw slower than the game grows without bound, and anything in it that is not linear in the frames (widescreen grouping) makes it explode (section 11c, "window backlog") |
 | Lamp glows (and their light beams) vanish after a small move in the scaled picture only; the PS2-sized picture keeps them | depth compared more finely than the GS does: the visibility square and the bulb are within one Z step (section 11c, "Depth in whole steps") |
 | Lamp haze or glows flicker on and off while walking in the scaled picture, too bright when on; the PS2-sized picture holds them steady and softer | a region averaged by repeated bilinear halvings degenerates into point samples at a scale (section 11c, "Halvings only average on the PS2's grid") |
+| A 2D element appears twice in widescreen (e.g. a tape's reels on a loading screen), one at each width | the screen draws its picture once and redraws only what moves; per-frame narrowing put the moving part elsewhere than in the first frame (section 11c, "Flat screens at 4:3") |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -342,7 +343,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_TEXTURE_DUMP=1` / `PS2X_TEXTURE_PACK=0/1` / `PS2X_TEXTURE_DIR` (texture packs),
   `PS2X_HIRES_STATS=1` (copies, copies skipped, widescreen grouping, redraw and GPU
   times every 2 s), `PS2X_HIRES_NATIVE_REDUCE=0` (shrinking frame-buffer reads sampled at
-  the scaled grid, the old way), `PS2X_HIRES_TRACE_AT=seconds` (with `PS2X_HIRES_TRACE=n`:
+  the scaled grid, the old way), `PS2X_FLAT_SCREEN_FRAMES=N` (frames without 3D before a screen is shown
+  at 4:3; default 30, 0 = never), `PS2X_CALLPROFILE` now also prints `[callprofile:pairs]`
+  (every callee:caller:count), `PS2X_HIRES_TRACE_AT=seconds` (with `PS2X_HIRES_TRACE=n`:
   start then and list every primitive of short runs),
   `PS2X_HIRES_AHEAD=N` (frames the redraw may fall behind before the game waits;
   default 1, 0 = never wait), `PS2X_HIRES_ZQUANT=0` (exact float depth instead of whole
@@ -1114,6 +1117,25 @@ draw runs, ms, longest pass) and the GPU time of the replays (timer queries). `[
 lines now also give copy ms, frames, draws and the widescreen ms of the slow pass, so a
 player's log names the expensive part.
 
+**Flat screens at 4:3 (2026-12-07 evening): a tape with two reels.** The player's
+screenshot of the "Strapped for Cash" title card showed two reel hubs in the tape's
+window (the PS2 shows one). Title cards, loading screens and menus draw the whole picture
+once and then, every frame, only what moves (here the reels: an orange ring of thin
+triangles, a black disc and the white hub, `PS2X_WIDE_TRACE`: 352 flat primitives, all
+one group). In the first frame the reels were narrowed with the cassette around them, in
+the later frames alone, so they landed elsewhere and the first frame's reels stayed under
+them. Grouping per frame cannot be made consistent with a picture that persists. Rule now:
+a primitive is narrowed only if its frame has drawn 3D (depth-tested triangles) by then
+(counted across window passes: Manhunt draws the world first, the HUD after), and after 30
+frames without 3D in a row the window shows the picture at 4:3 with side bars, as for
+movies (`gs_hires_gl::flatScreen()`, `PS2X_FLAT_SCREEN_FRAMES=N`, 0 = never). The second
+of delay keeps the TV static between camcorder shots from flashing side bars (checked on
+the Mall's camcorder intro: no bars from the movie's end on). The pause menu keeps
+drawing the 3D world (653 depth-tested draws in a paused frame), so it stays widescreen.
+The main menu's art is no longer stretched. Lesson: a 2D screen that only redraws what
+moves needs the same transform every frame; any per-frame heuristic eventually doubles
+something.
+
 **Smooth textures** (controls.txt `texture_filter`, T): mip levels made on a texture's
 first smooth use and 16x anisotropic filtering, for bilinear 3D draws (not sprites).
 Sample with `textureGrad` and the derivatives of the *unwrapped* coordinate: the
@@ -1270,6 +1292,24 @@ offset.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-12-07 night: (1) the two reels on the title card: fixed by showing flat screens at
+  4:3 (section 11c). (2) **"Another crash": stuck black screen at the start of the Mall**
+  after finishing the zoo ("Strapped for Cash"): OUTRO_N.PSS (zoo2, ~10 s), the
+  end-of-level save (MANHUNT2.SAV, fine), MALL_N.PSS (48 s), "18 Splines loaded", ~10 s
+  of the camcorder intro's first shots (DMA high), then for good: frames of only a clear,
+  the copy of an empty scene buffer, scan lines and grain (no 3D draws at all), no pad
+  reads, no RPC calls to any server, one EE thread running (the other dormant), no
+  semaphore or flag pending; the AI and entities still update every frame. The player's
+  save state (taken while stuck) reproduces it; loading MANHUNT2 from the menu instead
+  plays the same movie and intro fine (workaround for the player). Function sets (with
+  `PS2X_CALLPROFILE` and the new `[callprofile:pairs]`): the stuck state runs 63
+  functions the good intro never does (AI animation synchro "SetAnimSynchroNUM",
+  0x2a5a70 -> 0x28a150 every frame, 0x2a80e0 -> 0x334e70) and misses the intro's camera
+  work (0x19bf70, 0x2eb5f0 called only in the good run; the intro interpreter 0x19cb70
+  runs in both). Same family as the "black world after a late movie skip" below: the
+  camcorder intro stops at a camera cut and never ends. Next: a state from before the
+  zoo's end (ask the player), then bisect where the paths part.
 
 - 2026-12-07 evening: "lights are still off" (a save state near a ceiling tube): the
   halvings that average a lamp's visibility degenerated into point samples at 4x; fixed

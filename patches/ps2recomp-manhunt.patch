@@ -5098,10 +5098,10 @@ index 4c3f641..83d17f2 100644
      uint32_t m_hostPresentationHeight = 0;
 diff --git a/ps2xRuntime/include/runtime/gs/gs_hires.h b/ps2xRuntime/include/runtime/gs/gs_hires.h
 new file mode 100644
-index 0000000..3414f27
+index 0000000..8deb766
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_hires.h
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,221 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_types.h"
@@ -5294,6 +5294,10 @@ index 0000000..3414f27
 +    // display change): texture id, its size in PS2 pixels, the scale and the
 +    // display origin. False if there is none yet.
 +    bool shownTexture(uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale, uint32_t &originX, uint32_t &originY);
++    // Widescreen: the shown frames have had no 3D world for a while (title card,
++    // loading screen, menu): show them at 4:3 like movies (nothing in them is
++    // narrowed). PS2X_FLAT_SCREEN_FRAMES=N frames (default 30, 0: never).
++    bool flatScreen();
 +    // The scaled copy of the frame buffer at FBP (debugging).
 +    bool frameTexture(uint32_t fbp, uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale);
 +    void shutdown();
@@ -14047,10 +14051,10 @@ index 0000000..206b826
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
 new file mode 100644
-index 0000000..7ef2a8c
+index 0000000..c81e607
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
-@@ -0,0 +1,2055 @@
+@@ -0,0 +1,2097 @@
 +// Higher-resolution redraw of the recorded GS stream (runtime/gs/gs_hires.h)
 +// with OpenGL, on the thread that owns the window's GL context.
 +//
@@ -14388,6 +14392,13 @@ index 0000000..7ef2a8c
 +        // one its 3D scene (depth-tested triangles) was last drawn into.
 +        std::vector<uint32_t> displayedFbps;
 +        int64_t sceneFbp = -1;
++        // Frames without any 3D world (title cards, loading screens, menus):
++        // nothing in them is narrowed, and after a second of them in a row the
++        // window shows them at 4:3, like movies. (Such screens draw the picture
++        // once and then only what moves: a part narrowed with other pieces in
++        // the first frame and alone later landed twice, e.g. a tape's reels.)
++        bool frameHas3D = false;   // the frame being drawn, so far (across passes)
++        uint32_t framesWithout3D = 0;
 +    };
 +
 +    gs_hires_gl::UpdateStats g_updateStats; // the current / last update()
@@ -15606,12 +15617,34 @@ index 0000000..7ef2a8c
 +            if (std::find(r.displayedFbps.begin(), r.displayedFbps.end(), d.fbp) == r.displayedFbps.end())
 +                r.displayedFbps.push_back(d.fbp);
 +        const size_t n = stream.prims.size();
-+        for (size_t i = 0; i < n; ++i)
++        // Per primitive: has its frame drawn 3D (depth-tested triangles) by then?
++        // Manhunt draws the world first, the copy to the shown buffer and the HUD
++        // after it; a frame's start may lie in an earlier pass.
++        std::vector<uint8_t> in3DFrame(n, 0u);
 +        {
-+            const gs_hires::Prim &p = stream.prims[i];
-+            const gs_hires::State &st = stream.states[p.state];
-+            if (!isFlat2D(st) && p.count == 3u && p.type != GS_PRIM_SPRITE)
-+                r.sceneFbp = st.draw.context.frame.fbp; // depth-tested triangles: the 3D scene
++            size_t display = 0;
++            for (size_t i = 0; i <= n; ++i)
++            {
++                while (display < stream.displays.size() && stream.displays[display].beforePrim <= i)
++                {
++                    if (display == 0 || stream.displays[display].beforePrim != stream.displays[display - 1].beforePrim)
++                    {
++                        r.framesWithout3D = r.frameHas3D ? 0u : r.framesWithout3D + 1u;
++                        r.frameHas3D = false;
++                    }
++                    ++display;
++                }
++                if (i == n)
++                    break;
++                const gs_hires::Prim &p = stream.prims[i];
++                const gs_hires::State &st = stream.states[p.state];
++                if (!isFlat2D(st) && p.count == 3u && p.type != GS_PRIM_SPRITE)
++                {
++                    r.sceneFbp = st.draw.context.frame.fbp; // depth-tested triangles: the 3D scene
++                    r.frameHas3D = true;
++                }
++                in3DFrame[i] = r.frameHas3D ? 1u : 0u;
++            }
 +        }
 +
 +        // The flat draws into a displayed buffer (the HUD) or the scene's buffer.
@@ -15633,8 +15666,8 @@ index 0000000..7ef2a8c
 +            while (frame < stream.displays.size() && stream.displays[frame].beforePrim <= i)
 +                ++frame;
 +            const gs_hires::Prim &p = stream.prims[i];
-+            if (p.count < 2u || p.type == GS_PRIM_POINT)
-+                continue;
++            if (p.count < 2u || p.type == GS_PRIM_POINT || !in3DFrame[i])
++                continue; // (no 3D in its frame so far: a flat screen, left as the PS2 draws it)
 +            const gs_hires::State &st = stream.states[p.state];
 +            if (!isFlat2D(st))
 +                continue;
@@ -16059,6 +16092,19 @@ index 0000000..7ef2a8c
 +    const UpdateStats &lastUpdate()
 +    {
 +        return g_updateStats;
++    }
++
++    bool flatScreen()
++    {
++        // A second (30 game frames) of frames without 3D in a row: a title card,
++        // loading screen or menu; shorter runs are the static between camcorder
++        // shots, which must not flash side bars.
++        static const uint32_t s_frames = []()
++        {
++            const char *text = std::getenv("PS2X_FLAT_SCREEN_FRAMES"); // 0: never show flat screens at 4:3
++            return text ? static_cast<uint32_t>(std::max(0, std::atoi(text))) : 30u;
++        }();
++        return s_frames != 0u && renderer().framesWithout3D >= s_frames;
 +    }
 +
 +    bool shownTexture(uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale, uint32_t &originX, uint32_t &originY)
@@ -18553,7 +18599,7 @@ index 0000000..e0a42fa
 +void ps2xRumbleUpdate(bool) {}
 +void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..d132962 100644
+index 45cb9d2..b934577 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -20024,7 +20070,7 @@ index 45cb9d2..d132962 100644
  bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
                                       R5900Context *ctx,
                                       uint32_t targetPc,
-@@ -1353,6 +2518,95 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1353,6 +2518,103 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
      ctx->pc = targetPc;
      const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
  
@@ -20113,6 +20159,14 @@ index 45cb9d2..d132962 100644
 +                for (const uint32_t target : all)
 +                    list << " " << target;
 +                std::cerr << list.str() << std::endl;
++                // Every caller -> callee pair with its count (callee:caller:count).
++                std::vector<std::pair<uint64_t, uint64_t>> pairs(s_profile.pairs.begin(), s_profile.pairs.end());
++                std::sort(pairs.begin(), pairs.end());
++                std::ostringstream pairList;
++                pairList << "[callprofile:pairs]" << std::hex;
++                for (const auto &[key, count] : pairs)
++                    pairList << " " << static_cast<uint32_t>(key >> 32) << ":" << static_cast<uint32_t>(key) << ":" << std::dec << count << std::hex;
++                std::cerr << pairList.str() << std::endl;
 +            }
 +        }
 +    }
@@ -20120,7 +20174,7 @@ index 45cb9d2..d132962 100644
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
      // this charge bounds straight-line call chains that have no local loop.
-@@ -1369,6 +2623,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1369,6 +2631,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -20128,7 +20182,7 @@ index 45cb9d2..d132962 100644
          return false;
      }
  
-@@ -1387,15 +2642,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2650,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -20147,7 +20201,7 @@ index 45cb9d2..d132962 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2661,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2669,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -20167,7 +20221,7 @@ index 45cb9d2..d132962 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3216,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3224,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -20250,7 +20304,7 @@ index 45cb9d2..d132962 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3445,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3453,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -20282,7 +20336,7 @@ index 45cb9d2..d132962 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3581,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3589,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -20296,7 +20350,7 @@ index 45cb9d2..d132962 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3697,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3705,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -20554,7 +20608,7 @@ index 45cb9d2..d132962 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3966,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3974,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -20562,7 +20616,7 @@ index 45cb9d2..d132962 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +3974,11 @@ void PS2Runtime::run()
+@@ -2367,6 +3982,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -20574,7 +20628,7 @@ index 45cb9d2..d132962 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +3997,553 @@ void PS2Runtime::run()
+@@ -2385,13 +4005,553 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -21129,7 +21183,7 @@ index 45cb9d2..d132962 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4556,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4564,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -21150,7 +21204,7 @@ index 45cb9d2..d132962 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2422,29 +4580,483 @@ void PS2Runtime::run()
+@@ -2422,29 +4588,485 @@ void PS2Runtime::run()
          });
          uint32_t presentWidth = FB_WIDTH;
          uint32_t presentHeight = DEFAULT_DISPLAY_HEIGHT;
@@ -21515,7 +21569,9 @@ index 45cb9d2..d132962 100644
 +        // side bars. A window that is not full screen takes the 16:9 shape too
 +        // (and back), keeping its height.
 +        const bool widescreen = ps2xWidescreen();
-+        const bool wideNow = ps2xWidescreenShown();
++        // Flat screens (no 3D world for a second: title cards, loading screens,
++        // menus) are left as drawn and shown at 4:3, like movies.
++        const bool wideNow = ps2xWidescreenShown() && !(gs_hires::scale() != 0 && s_hiresView && gs_hires_gl::flatScreen());
 +        {
 +            static bool s_windowWide = false;
 +            if (widescreen != s_windowWide && !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) && !IsWindowFullscreen())
@@ -21640,7 +21696,7 @@ index 45cb9d2..d132962 100644
  
          if (WindowShouldClose())
          {
-@@ -2455,10 +5067,24 @@ void PS2Runtime::run()
+@@ -2455,10 +5077,24 @@ void PS2Runtime::run()
      }
  
      requestStop();

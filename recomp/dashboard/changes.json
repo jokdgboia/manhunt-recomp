@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-07T20:02:29+01:00",
+   "area": "Picture",
+   "change": "Screens without a 3D world (title cards, loading screens, menus) are shown at 4:3 as the PS2 draws them",
+   "effect": "No more double tape reels on the loading screen; the main menu's art is no longer stretched"
+  },
+  {
    "when": "2026-12-07T17:51:05+01:00",
    "area": "Picture",
    "change": "The averaging of a lamp's visibility works on the PS2's own pixel grid in HD; region copies the redraw already holds are skipped",
@@ -434,7 +440,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-07T16:51:07Z"
+   "value": "2026-12-07T19:02:32Z"
   }
  ]
 }

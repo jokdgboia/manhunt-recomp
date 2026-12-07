@@ -2,111 +2,118 @@
  "rows": [
   {
    "order": 1,
-   "item": "Two tapes on a loading screen, one stretched",
-   "status": "to do",
-   "detail": "Seen after finishing a level (\"Grounds for Assault\" -> \"Strapped for Cash\"). Not reproduced from the menu's Load Game. Needs a save state (F5) at that screen.",
+   "item": "Stuck black screen at the start of the Mall after finishing the zoo",
+   "status": "in progress",
+   "detail": "After the zoo's outro movie, the save and the Mall's movie, the camcorder intro stops and the screen stays empty. Loading the end-of-zoo save from the menu works. Needs a save state from before the zoo's end to find the cause.",
    "added": "2026-12-07"
   },
   {
    "order": 2,
+   "item": "Two tapes on a loading screen, one stretched",
+   "status": "done",
+   "detail": "Seen after finishing a level (\"Grounds for Assault\" -> \"Strapped for Cash\"). Not reproduced from the menu's Load Game. Needs a save state (F5) at that screen. Fixed 2026-12-07: flat screens shown at 4:3.",
+   "added": "2026-12-07"
+  },
+  {
+   "order": 3,
    "item": "Steadier frame rate in busy widescreen views",
    "status": "done",
    "detail": "Done 2026-12-06: frames may now finish one frame later instead of costing a vblank (30 frames a second in the warehouse test). Spreading the 3D work over cores was built and tested: exact but slower for Manhunt (its vector programs depend on the previous objects); kept as an experiment. Left: the speed of that work on one core.",
    "added": "2026-12-06"
   },
   {
-   "order": 3,
+   "order": 4,
    "item": "Native widescreen (16:9)",
    "status": "done",
    "detail": "Done 2026-12-06: on by default through the game's own RATIO option (Settings > Video), a true 16:9 view with the HUD and menus in shape, movies 4:3 with side bars; RATIO 4:3 switches back.",
    "added": "2026-12-06"
   },
   {
-   "order": 4,
+   "order": 5,
    "item": "Execution cutscenes often silent",
    "status": "done",
    "detail": "Fixed 2026-12-06 from your save state: the execution sound stream died after the previous kill and was not reloaded; it is now loaded again before the next kill.",
    "added": "2026-12-06"
   },
   {
-   "order": 5,
+   "order": 6,
    "item": "Sound in movies (the reporter scene, every level's intro and outro)",
    "status": "done",
    "detail": "Likely cause found: the game streams movie sound to the sound chip as raw PCM blocks, and the runtime's stand-in only advances a position counter instead of playing them. Plan: play those blocks through the audio thread, with the position moving in real time so the game refills on schedule",
    "added": "2026-11-25"
   },
   {
-   "order": 6,
+   "order": 7,
    "item": "Menu music jumps once when a new game loads",
    "status": "done",
    "detail": "During that load the I/O processor gets >200 ms ahead of real time and ~1.3 s of music is skipped. Plan: pay the lead back instead of forgiving it, or cap request bursts while ahead",
    "added": "2026-11-25"
   },
   {
-   "order": 7,
+   "order": 8,
    "item": "Save anywhere (save states)",
    "status": "prototype",
    "detail": "Save and resume at any moment, and attach the exact moment to a bug report. Plan: save at a vsync when all game threads are parked (main memory, CPU and thread contexts, vector units, graphics memory and renderer state, I/O processor memory, threads and timers, sound chip, disc position, card handles); refuse during movies and loading; load by restarting and restoring. Large: start with a gameplay-only prototype",
    "added": "2026-11-25"
   },
   {
-   "order": 8,
+   "order": 9,
    "item": "Test the later scenes",
    "status": "in progress",
    "detail": "Only scene 1 has been checked. Card snapshots from the player's progress (tools/card.sh save) let test runs start each later scene directly",
    "added": "2026-11-25"
   },
   {
-   "order": 9,
+   "order": 10,
    "item": "Regression screenshots and automatic card backups",
    "status": "done",
    "detail": "A fixed route whose inputs follow game time, with screenshots compared to approved ones after each engine change; a card copy kept at every launch (last 5)",
    "added": "2026-11-25"
   },
   {
-   "order": 10,
+   "order": 11,
    "item": "Mac app polish",
    "status": "done",
    "detail": "A double-clickable .app with an icon instead of the .command, key remapping, a fullscreen toggle",
    "added": "2026-11-25"
   },
   {
-   "order": 11,
+   "order": 12,
    "item": "Higher internal resolution (sharper 3D)",
    "status": "done",
    "detail": "GPU redraw at 4x by default (RECOMP_LEARNINGS.md 11c).",
    "added": ""
   },
   {
-   "order": 12,
+   "order": 13,
    "item": "Black world in the new-game intro after a late movie skip",
    "status": "to do",
    "detail": "Skip the reporter movie 4-6 s in and let the title card play: the 3D world is not drawn from the first camera cut on. Reproducible; earlier skips are fine. Causes ruled out so far: NaN floats, late movie sound, disc streaming.",
    "added": ""
   },
   {
-   "order": 13,
+   "order": 14,
    "item": "Higher-resolution textures (texture pack)",
    "status": "done",
    "detail": "Pack made with Upscayl (ultramix-balanced 4x) for scenes 1-2; new textures from play are added with tools/textures.py upscale --only-new.",
    "added": "2026-11-27"
   },
   {
-   "order": 14,
+   "order": 15,
    "item": "Controller vibration (rumble)",
    "status": "done",
    "detail": "The game's two motors play on your controller (big motor left grip, small motor right). Not every event vibrates: the quick execution in the test sent none.",
    "added": "2026-11-28"
   },
   {
-   "order": 15,
+   "order": 16,
    "item": "Hide the mouse pointer over the game window",
    "status": "done",
    "detail": "While playing, hide the pointer when it rests over the game window (show it again when it moves away).",
    "added": "2026-11-28"
   },
   {
-   "order": 16,
+   "order": 17,
    "item": "20 frames a second in very busy spots",
    "status": "done",
    "detail": "Fixed for the heaviest intro cutscene (now 30) and the busy spots of scene 2: confirmed in your evening session (\"much better\").",
@@ -126,7 +133,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-07T16:51:07Z"
+   "value": "2026-12-07T19:02:32Z"
   }
  ]
 }
