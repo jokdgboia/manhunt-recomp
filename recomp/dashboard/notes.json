@@ -3,7 +3,7 @@
  "current": {
   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-  "updated": "2026-12-07T13:05:44+01:00",
+  "updated": "2026-12-07T17:51:05+01:00",
   "steps": [
    {
     "step": "Picture frozen while the game ran on",
@@ -12,13 +12,18 @@
    },
    {
     "step": "Frame drops at lamp-heavy spots",
-    "status": "done",
-    "detail": "The copies made for every lamp are now ~30% cheaper, the grouping no longer grows with the number of lamps, and slow moments in your log now say what took the time. The exact spot of the freeze is not near your save state, so its new cost is not measured yet."
+    "status": "in progress",
+    "detail": "The copies made for every lamp are now ~30% cheaper, the grouping no longer grows with the number of lamps, and slow moments in your log now say what took the time. The exact spot of the freeze is not near your save state, so its new cost is not measured yet. Your evening log shows those spots: every slow frame there is lamp copies (41-76 ms of 113-280 copies). Copies the picture already holds are now skipped (37% fewer at lamps); more to do if they're still slow."
    },
    {
     "step": "Lamps flickering",
     "status": "done",
     "detail": "From your save state: after a tiny move the lamp's glow and its light beam vanished in the HD picture only (the PS2's own picture kept them). The game checks a lamp's visibility with a small square drawn at the bulb's depth; the PS2 compares depths in whole steps, so square and bulb count as equal, while the HD picture compared them more finely and found the bulb a hair in front. It now rounds like the PS2: the glow stays in all 9 test moments, as on the PS2, at no measurable cost."
+   },
+   {
+    "step": "Lamps still flickering while walking",
+    "status": "done",
+    "detail": "From your second save state (the ceiling tube): walking, the HD haze jumped between off and far too bright, while the PS2's own picture kept a steady soft haze. The game averages a lamp's 16x16 visibility square down to one pixel in four halving steps; at the HD scale each step picked single pixels instead of averaging, so the result was the visibility of one point of the square. These steps now average on the PS2's own pixel grid: the haze holds steady (brightness 70-84 where it jumped 37-125; the PS2 shows 65-76), and this morning's fence lamp is unchanged."
    },
    {
     "step": "TV switching to the Mac when I test",
@@ -446,6 +451,12 @@
    "area": "Tools",
    "change": "Test runs no longer wake the display; the game opens its window with the screen asleep",
    "effect": "Your TV no longer switches to the Mac (or turns on) when I test"
+  },
+  {
+   "when": "2026-12-07T17:51:05+01:00",
+   "area": "Picture",
+   "change": "The averaging of a lamp's visibility works on the PS2's own pixel grid in HD; region copies the redraw already holds are skipped",
+   "effect": "Lamp haze no longer flickers on and off while walking; 37% fewer copies at lamps"
   }
  ],
  "backlog": [

@@ -290,6 +290,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Lamp glows or a lens flare appear over walls only after a 2D-draw change (widescreen, scaling) | the game measures lamp visibility from frame-buffer pixels (copies, halvings, a one-pixel read stretched over the glow): leave draws that read a frame buffer alone (section 8, lamp glows) |
 | Picture freezes for good while sound and game go on (`[perf]` `gameframes` 60, `shown` 0-1, `loopmax` and `[slowloop]` passes growing to seconds) | the window's GPU redraw fell behind: each pass replays every frame recorded meanwhile, so a redraw slower than the game grows without bound, and anything in it that is not linear in the frames (widescreen grouping) makes it explode (section 11c, "window backlog") |
 | Lamp glows (and their light beams) vanish after a small move in the scaled picture only; the PS2-sized picture keeps them | depth compared more finely than the GS does: the visibility square and the bulb are within one Z step (section 11c, "Depth in whole steps") |
+| Lamp haze or glows flicker on and off while walking in the scaled picture, too bright when on; the PS2-sized picture holds them steady and softer | a region averaged by repeated bilinear halvings degenerates into point samples at a scale (section 11c, "Halvings only average on the PS2's grid") |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -339,7 +340,10 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   logs would-be stops without stopping), `PS2X_TEXTURE_FILTER=0/1` (smooth textures),
   `PS2X_TEXTURE_STATS=1` (how textured draw runs were filtered, every 2 s),
   `PS2X_TEXTURE_DUMP=1` / `PS2X_TEXTURE_PACK=0/1` / `PS2X_TEXTURE_DIR` (texture packs),
-  `PS2X_HIRES_STATS=1` (copies, widescreen grouping, redraw and GPU times every 2 s),
+  `PS2X_HIRES_STATS=1` (copies, copies skipped, widescreen grouping, redraw and GPU
+  times every 2 s), `PS2X_HIRES_NATIVE_REDUCE=0` (shrinking frame-buffer reads sampled at
+  the scaled grid, the old way), `PS2X_HIRES_TRACE_AT=seconds` (with `PS2X_HIRES_TRACE=n`:
+  start then and list every primitive of short runs),
   `PS2X_HIRES_AHEAD=N` (frames the redraw may fall behind before the game waits;
   default 1, 0 = never wait), `PS2X_HIRES_ZQUANT=0` (exact float depth instead of whole
   Z steps), `PS2X_HIRES_COPY=blit` (region copies by blits), `PS2X_HIRES_TEST_DELAY_MS=N`
@@ -1066,6 +1070,43 @@ against the PS2-sized picture at 9 moments of the player's save state: glow and 
 all of them, as on the PS2 (before: gone from the moment after the move).
 `PS2X_HIRES_ZQUANT=0` compares exact depths (old behaviour).
 
+**Halvings only average on the PS2's grid: lamp glows flickered while walking
+(2026-12-07 evening).** After the depth fix the player still saw lamps flicker (a ceiling
+tube, from their save state: walking, the HD haze jumped between 37 and 100-125 in
+brightness, frame to frame by 19 on average; the PS2-sized picture held 65-76). The
+game's chain per lamp (`PS2X_HIRES_TRACE=n` with `PS2X_HIRES_TRACE_AT=seconds` lists every
+primitive): a 16x16 untextured square at the bulb (depth GEQUAL, additive), a nearest
+copy of it to (486..502, 120..136), four bilinear halvings 16->8->4->2->1 stacked above
+it (each sprite reads 2 texels per pixel, sampling at the corner between them so the PS2
+averages 2x2), then ~16 light boxes (the haze and beams) that stretch the one texel at
+(486, 30) with nearest sampling and additive blending. At 4x each halving's sample point
+falls exactly on one *scaled* texel centre, so GL's bilinear returns that texel: every
+step keeps every other scaled pixel, and the final 4x4 block is 16 point samples of the
+square; the boxes read one of them. The haze was the visibility of one point of the
+square: all or nothing, jumping as the camera moves. Fix (shader `uNative`): a frame
+buffer copy read with bilinear filtering while shrinking (>= 1.5 texels per pixel both
+ways) is sampled on the PS2 grid: each scaled pixel takes the value at its PS2 pixel's
+sample point (scaled pixel s*P samples at P: `uv + dFdx(uv)*(base - frag)`), bilinear
+between whole PS2 texels, each the mean of its s x s scaled block. The halvings now average
+the whole square (at 4x coverage, smoother than the PS2's), every scaled pixel of a PS2
+pixel equal. Result on the same walk: 70-84, frame to frame 3.2 (PS2 2.5-5.8); this
+morning's fence lamp unchanged. `PS2X_HIRES_NATIVE_REDUCE=0` for the old sampling.
+Lesson: any effect that reduces a region by repeated bilinear halving (visibility,
+luminance, bloom down-sampling) needs the native grid at a scale, else it degenerates
+into point samples.
+
+**Fewer region copies: keep what the snapshot still holds.** The light boxes are separate
+draw runs, and each run of a self-reading draw took its own copy of the region it reads,
+about 21 per lamp. The snapshot now remembers the regions copied into it, forgets any a
+draw or upload into the surface touches, and a group whose read region is still held
+needs no copy: 37% fewer copies in the lamp stretch of the player's walk (592 of 1592). Not
+more: some boxes cover the visibility texel themselves and change it (as on the PS2), so
+the next box must copy again. The player's slow frames (in their session log) are all copy
+time: 113-280 copies a frame at 300-450 µs each (41-76 ms), against ~40 µs a copy in a
+quiet spot, so at those spots each pass break costs far more (GPU work behind the CPU's
+sync, likely). Next lever if still slow: fewer pass breaks per lamp (the four halvings
+could be computed from the first copy in one draw).
+
 **Stats.** `PS2X_HIRES_STATS=1` prints every 2 s: self-reading primitives and region
 copies with their CPU time, the widescreen grouping (ms, pieces, pair checks), the
 redraw totals (passes, display changes, the ones at new primitives = frames, primitives,
@@ -1229,6 +1270,11 @@ offset.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-12-07 evening: "lights are still off" (a save state near a ceiling tube): the
+  halvings that average a lamp's visibility degenerated into point samples at 4x; fixed
+  (section 11c, "Halvings only average on the PS2's grid"), plus fewer region copies.
+  The player's session log names the frame drops: lamp copies, 41-76 ms a slow frame.
 
 - 2026-12-07: the player's session report. (1) **The picture froze for good** while game
   and sound went on, after two earlier slow-picture episodes: the window's redraw
