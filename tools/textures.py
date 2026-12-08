@@ -17,6 +17,10 @@ switches the pack on and off while playing (and reads the folder again).
                                                   and import the results (see below)
     python3 tools/textures.py keep HASH [HASH...] # always draw these originals (removes their
                                                   pictures; upscale and import skip them)
+    python3 tools/textures.py text                keep text readable: where an upscaled
+                                                  picture changed the words of a sign, use a
+                                                  plain sharpened upscale instead (also runs
+                                                  by itself after "upscale", on the new ones)
     python3 tools/textures.py test-pack [--scale N] [--tint]
                                                   check the pipeline: plain resized
                                                   copies of every dump in replace/_test/
@@ -32,11 +36,15 @@ third_party/realesrgan/) or the one inside the Upscayl app
 (/Applications/Upscayl.app). UPSCALER=/path/to/binary picks another one with the
 same options (-i -o -s -n -m -f).
 """
+import concurrent.futures
 import csv
+import difflib
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDER = os.environ.get('PS2X_TEXTURE_DIR') or os.path.join(ROOT, 'recomp', 'textures')
@@ -44,6 +52,7 @@ DUMP = os.path.join(FOLDER, 'dump')
 REPLACE = os.path.join(FOLDER, 'replace')
 TEST = os.path.join(REPLACE, '_test')
 KEEP = os.path.join(FOLDER, 'keep_original.txt')
+TEXT_PLAIN = os.path.join(FOLDER, 'text_plain.txt')
 NAME = re.compile(r'^([0-9a-fA-F]{16})')
 MAX_SIDE = 2048  # largest picture worth keeping (the game's 4x picture is 2048 wide)
 
@@ -301,7 +310,7 @@ def cmd_upscale(args):
     d = dumped()
     if not d:
         raise SystemExit('dump/ is empty: play with "dump_textures = yes" first')
-    todo = {h: p for h, p in d.items() if h not in kept()}
+    todo = {h: p for h, p in d.items() if h not in kept() and h not in text_plain()}
     if '--only-new' in args:
         have = replaced()
         todo = {h: p for h, p in todo.items() if h not in have}
@@ -324,6 +333,8 @@ def cmd_upscale(args):
         if result.returncode != 0:
             raise SystemExit(f'the upscaler stopped with code {result.returncode}; nothing was imported')
         cmd_import([out])
+    # Signs: the upscaler invents letters in small text. Check what was just made.
+    check_text(sorted(todo))
 
 
 def cmd_keep(args):
@@ -397,9 +408,109 @@ def cmd_readme(_args):
     print(f'wrote {os.path.join(FOLDER, "README.txt")}')
 
 
+def text_plain():
+    """Textures whose picture is a plain sharpened upscale, to keep their text readable."""
+    if not os.path.exists(TEXT_PLAIN):
+        return set()
+    return {l.split()[0].lower() for l in open(TEXT_PLAIN) if l.strip() and not l.startswith('#')}
+
+
+def ocr_tool():
+    """macOS's own text recognition (Vision) through tools/ocr_text.swift, built once."""
+    source = os.path.join(ROOT, 'tools', 'ocr_text.swift')
+    binary = os.path.join(FOLDER, '.bin', 'ocr_text')
+    if not os.path.exists(binary) or os.path.getmtime(binary) < os.path.getmtime(source):
+        if not shutil.which('swiftc'):
+            print('text check skipped: swiftc (Xcode command line tools) is not available')
+            return None
+        os.makedirs(os.path.dirname(binary), exist_ok=True)
+        if subprocess.run(['swiftc', '-O', '-o', binary, source]).returncode != 0:
+            print('text check skipped: tools/ocr_text.swift did not build')
+            return None
+    return binary
+
+
+def read_texts(tool, paths):
+    """{path: (confidence, text)} for pictures, read 8 at a time."""
+    result = {}
+    chunks = [paths[i::8] for i in range(8)]
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        for out in pool.map(lambda c: subprocess.run([tool] + c, capture_output=True, text=True).stdout if c else '', chunks):
+            for line in out.splitlines():
+                parts = line.split('\t')
+                if len(parts) == 3:
+                    result[parts[0]] = (float(parts[1]), parts[2])
+    return result
+
+
+def plain_upscale(src, dst, scale=4):
+    """Lanczos and a light sharpening: the original's letters, larger (alpha kept)."""
+    from PIL import Image, ImageFilter
+    with Image.open(src) as im:
+        im = im.convert('RGBA')
+        size = (im.width * scale, im.height * scale)
+        if max(size) > MAX_SIDE:
+            f = MAX_SIDE / max(size)
+            size = (max(1, round(size[0] * f)), max(1, round(size[1] * f)))
+        big = im.convert('RGBa').resize(size, Image.LANCZOS).convert('RGBA')
+        rgb = big.convert('RGB').filter(ImageFilter.UnsharpMask(radius=2, percent=80, threshold=2))
+        rgb.putalpha(big.getchannel('A'))
+        rgb.save(dst)
+
+
+def check_text(hashes):
+    """Where an upscaled sign reads differently from the original, use the plain upscale.
+
+    A texture has text if the original and its plain upscale read alike (patterns
+    that only look like letters to the recognizer read differently each time). Its
+    upscaled picture is replaced when the plain one reads clearly closer to the
+    original than it does (both readings are noisy: no switch on a tie)."""
+    need_pillow()
+    tool = ocr_tool()
+    if not tool:
+        return
+    d, r, k, plain = dumped(), replaced(), kept(), text_plain()
+    hashes = [h for h in hashes if h in d and h in r and h not in k and h not in plain]
+    if not hashes:
+        return
+    norm = lambda t: re.sub(r'[^A-Z0-9]', '', t.upper())
+    sim = lambda a, b: difflib.SequenceMatcher(None, norm(a), norm(b)).ratio()
+    print(f'reading the text in {len(hashes)} textures (macOS text recognition)...')
+    first = read_texts(tool, [d[h] for h in hashes] + [r[h] for h in hashes])
+    signs = [h for h in hashes if first.get(d[h], (0, ''))[0] >= 0.5 and len(norm(first.get(d[h], (0, ''))[1])) >= 3]
+    switched = []
+    with tempfile.TemporaryDirectory(prefix='mh_text_') as work:
+        plains = {h: os.path.join(work, h + '.png') for h in signs}
+        for h in signs:
+            plain_upscale(d[h], plains[h])
+        second = read_texts(tool, list(plains.values()))
+        for h in signs:
+            original = first[d[h]][1]
+            upscaled = first.get(r[h], (0, ''))[1]
+            plainly = second.get(plains[h], (0, ''))[1]
+            if len(norm(plainly)) < 3 or sim(original, plainly) < 0.6:
+                continue  # not stable text: a pattern the recognizer reads as letters
+            if sim(plainly, original) >= sim(upscaled, original) + 0.15:
+                shutil.copy2(plains[h], os.path.join(REPLACE, h + '.png'))
+                switched.append((h, original))
+    if switched:
+        lines = open(TEXT_PLAIN).read().splitlines() if os.path.exists(TEXT_PLAIN) else [
+            '# Textures with text whose picture is a plain sharpened upscale (tools/textures.py text):',
+            '# the upscaler changed their words. upscale leaves them as they are.']
+        lines += [f'{h}  # {text[:60]}' for h, text in switched]
+        open(TEXT_PLAIN, 'w').write('\n'.join(lines) + '\n')
+    print(f'{len(signs)} textures with text; {len(switched)} upscaled again plainly so their text reads as drawn'
+          + (' (listed in text_plain.txt)' if switched else ''))
+
+
+def cmd_text(_args):
+    d, r = dumped(), replaced()
+    check_text(sorted(h for h in d if h in r))
+
+
 COMMANDS = {
     'status': cmd_status, 'sheet': cmd_sheet, 'import': cmd_import, 'upscale': cmd_upscale, 'test-pack': cmd_test_pack,
-    'remove-test-pack': cmd_remove_test_pack, 'readme': cmd_readme, 'keep': cmd_keep,
+    'remove-test-pack': cmd_remove_test_pack, 'readme': cmd_readme, 'keep': cmd_keep, 'text': cmd_text,
 }
 
 if __name__ == '__main__':
