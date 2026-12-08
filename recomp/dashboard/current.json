@@ -2,75 +2,39 @@
  "rows": [
   {
    "order": 1,
-   "step": "Picture frozen while the game ran on",
-   "status": "done",
-   "detail": "The game kept running at full speed with sound; only the HD picture stopped. At a spot with many lamps the picture needed ~70 ms per frame (the game makes one every 33 ms), so it fell behind, and each catch-up pass had more frames to redraw. My widescreen code then compared every 2D piece of all those frames with every other, so each pass got slower still until one took 38 s. Now the grouping works frame by frame, and if the picture falls a frame behind the game waits for it, like a PS2 waits for its graphics chip. Tested with an artificially slow picture: before, frozen within seconds; now a steady 14 frames a second with every frame shown.",
-   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
-   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-   "updated": "2026-12-07T20:42:54+01:00"
+   "step": "Drops in the Mall",
+   "status": "in progress",
+   "detail": "Your 33 minutes: 34 of 983 two-second windows at 20-22 frames a second, in stretches of 5-10 s in the Mall's first areas. The picture kept up and the game wasn't overloaded: it waited for the next screen refresh most of the time and drops to 20 when a frame's 3D work finishes just after the moment the PS2 would have finished it. The fix is likely in how the end of a frame's drawing is reported to the game; I need a save state (F5) taken while it runs at 20 to test it.",
+   "task": "Drops in the Mall, executions, 4:3 switching, readable text in textures",
+   "why": "Your report after another session: \"have a look at the drops\"; whether holding X or square during an execution makes it longer and more vicious; menus and the static screen \"start as widescreen for like a sec and then go 4:3\"; upscaled text \"sometimes becomes gibberish\".",
+   "updated": "2026-12-08T10:50:11+01:00"
   },
   {
    "order": 2,
-   "step": "Frame drops at lamp-heavy spots",
-   "status": "in progress",
-   "detail": "The copies made for every lamp are now ~30% cheaper, the grouping no longer grows with the number of lamps, and slow moments in your log now say what took the time. The exact spot of the freeze is not near your save state, so its new cost is not measured yet. Your evening log shows those spots: every slow frame there is lamp copies (41-76 ms of 113-280 copies). Copies the picture already holds are now skipped (37% fewer at lamps); more to do if they're still slow.",
-   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
-   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-   "updated": "2026-12-07T20:42:54+01:00"
+   "step": "Executions: hold for more vicious",
+   "status": "done",
+   "detail": "The game's own tutorial text says it: hold cross or square longer for a more vicious execution (Hasty, then Violent in yellow, then Gruesome in red: the target marker changes colour while you hold). Our controller code passes a held button and full pressure to the game, so it should work; if the marker never turns yellow or red while you hold, save a state behind a hunter and I'll check.",
+   "task": "Drops in the Mall, executions, 4:3 switching, readable text in textures",
+   "why": "Your report after another session: \"have a look at the drops\"; whether holding X or square during an execution makes it longer and more vicious; menus and the static screen \"start as widescreen for like a sec and then go 4:3\"; upscaled text \"sometimes becomes gibberish\".",
+   "updated": "2026-12-08T10:50:11+01:00"
   },
   {
    "order": 3,
-   "step": "Lamps flickering",
+   "step": "Menus and static: no more widescreen second",
    "status": "done",
-   "detail": "From your save state: after a tiny move the lamp's glow and its light beam vanished in the HD picture only (the PS2's own picture kept them). The game checks a lamp's visibility with a small square drawn at the bulb's depth; the PS2 compares depths in whole steps, so square and bulb count as equal, while the HD picture compared them more finely and found the bulb a hair in front. It now rounds like the PS2: the glow stays in all 9 test moments, as on the PS2, at no measurable cost.",
-   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
-   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-   "updated": "2026-12-07T20:42:54+01:00"
+   "detail": "The switch now goes by what is on screen: 3D world = widescreen at once; a menu, title card or loading screen = 4:3 within a few frames; TV static and black frames keep the current mode (static after a title card stays 4:3, static between camcorder shots stays wide). Logos and menus are 4:3 from the first frame.",
+   "task": "Drops in the Mall, executions, 4:3 switching, readable text in textures",
+   "why": "Your report after another session: \"have a look at the drops\"; whether holding X or square during an execution makes it longer and more vicious; menus and the static screen \"start as widescreen for like a sec and then go 4:3\"; upscaled text \"sometimes becomes gibberish\".",
+   "updated": "2026-12-08T10:50:11+01:00"
   },
   {
    "order": 4,
-   "step": "Lamps still flickering while walking",
+   "step": "Readable text in upscaled textures",
    "status": "done",
-   "detail": "From your second save state (the ceiling tube): walking, the HD haze jumped between off and far too bright, while the PS2's own picture kept a steady soft haze. The game averages a lamp's 16x16 visibility square down to one pixel in four halving steps; at the HD scale each step picked single pixels instead of averaging, so the result was the visibility of one point of the square. These steps now average on the PS2's own pixel grid: the haze holds steady (brightness 70-84 where it jumped 37-125; the PS2 shows 65-76), and this morning's fence lamp is unchanged.",
-   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
-   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-   "updated": "2026-12-07T20:42:54+01:00"
-  },
-  {
-   "order": 5,
-   "step": "TV switching to the Mac when I test",
-   "status": "done",
-   "detail": "My test runs woke the Mac's display before starting the game (the window could not open on a sleeping screen), and your TV reacts to that. The test tools no longer wake it, and the game now opens its window with the screen asleep (a small patch to the window library). Checked: the screen stayed asleep for a whole test run.",
-   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
-   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-   "updated": "2026-12-07T20:42:54+01:00"
-  },
-  {
-   "order": 6,
-   "step": "Two tapes on a loading screen",
-   "status": "done",
-   "detail": "From your screenshot: the tape's window showed two reel hubs. Loading screens and title cards draw the whole picture once and then only what moves (the turning reels); my widescreen code narrowed the reels with the cassette in the first frame and alone afterwards, so they landed in two places. Screens with no 3D world (title cards, loading screens, menus) are now left exactly as the PS2 draws them and shown at 4:3 with side bars, like movies: one reel, and the main menu's art is no longer stretched. Gameplay, cutscenes and the pause menu stay widescreen.",
-   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
-   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-   "updated": "2026-12-07T20:42:54+01:00"
-  },
-  {
-   "order": 7,
-   "step": "Crash at the start of the Mall (after the zoo)",
-   "status": "in progress",
-   "detail": "Not a crash of the program: after the zoo's outro movie, the save and the Mall's movie, the Mall's camcorder intro stopped at a camera cut and the game kept running with an empty screen (no world drawn, no controller reads). Your save state reproduces it. Workaround: quit and Load Game -> your newest save (made at the end of the zoo): the Mall's movie, intro and gameplay then run fine (checked). The same family as an older bug after skipping a movie; a save state from before the end of the zoo would let me find where it goes wrong.",
-   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
-   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-   "updated": "2026-12-07T20:42:54+01:00"
-  },
-  {
-   "order": 8,
-   "step": "Minor drops in the Mall",
-   "status": "done",
-   "detail": "Your log: 50-56 frames instead of 60 per 2 s for a few seconds in the busiest views, the picture never behind. It's the PS2's 3D geometry work (its vector unit) taking a little longer on the Mac than the frame there; all of the Mall's geometry programs already run as translated code (checked), so this is the known remaining speed limit, not something new in this level.",
-   "task": "Picture freeze, flickering lamps, the TV switching inputs, two tapes",
-   "why": "Your report: \"some major drops, and the last one basically crashed the game (still hung up)\", \"lights seem to flicker a lot\" (with a save state in front of one), \"during loading screen, there are 2 tapes, one with each ratio\", and \"every time you launch the game, my tv switches from other hdmi to the Mac\".",
-   "updated": "2026-12-07T20:42:54+01:00"
+   "detail": "The upscaler invents letters in small text. I read the text in every texture with the Mac's own text recognition: 158 have text; 33 signs whose words changed (e.g. EMERGENCY EXIT, BEER, NO PARKING, a $1.59 price board) now use a plain sharpened upscale that keeps the original letters. This check now runs by itself after every upscale.",
+   "task": "Drops in the Mall, executions, 4:3 switching, readable text in textures",
+   "why": "Your report after another session: \"have a look at the drops\"; whether holding X or square during an execution makes it longer and more vicious; menus and the static screen \"start as widescreen for like a sec and then go 4:3\"; upscaled text \"sometimes becomes gibberish\".",
+   "updated": "2026-12-08T10:50:11+01:00"
   }
  ],
  "meta": [
@@ -86,7 +50,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-07T19:51:14Z"
+   "value": "2026-12-08T09:57:30Z"
   }
  ]
 }

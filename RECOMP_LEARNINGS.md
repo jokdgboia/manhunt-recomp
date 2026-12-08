@@ -343,8 +343,8 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_TEXTURE_DUMP=1` / `PS2X_TEXTURE_PACK=0/1` / `PS2X_TEXTURE_DIR` (texture packs),
   `PS2X_HIRES_STATS=1` (copies, copies skipped, widescreen grouping, redraw and GPU
   times every 2 s), `PS2X_HIRES_NATIVE_REDUCE=0` (shrinking frame-buffer reads sampled at
-  the scaled grid, the old way), `PS2X_FLAT_SCREEN_FRAMES=N` (frames without 3D before a screen is shown
-  at 4:3; default 30, 0 = never), `PS2X_CALLPROFILE` now also prints `[callprofile:pairs]`
+  the scaled grid, the old way), `PS2X_FLAT_SCREEN_FRAMES=N` (frames with a 2D layout and no 3D before a
+  screen is shown at 4:3; default 4, 0 = never), `PS2X_CALLPROFILE` now also prints `[callprofile:pairs]`
   (every callee:caller:count), `PS2X_HIRES_TRACE_AT=seconds` (with `PS2X_HIRES_TRACE=n`:
   start then and list every primitive of short runs),
   `PS2X_HIRES_AHEAD=N` (frames the redraw may fall behind before the game waits;
@@ -1136,6 +1136,33 @@ The main menu's art is no longer stretched. Lesson: a 2D screen that only redraw
 moves needs the same transform every frame; any per-frame heuristic eventually doubles
 something.
 
+**Flat screens switch by content, not after a second (2026-12-08).** The player saw
+menus and the TV static start in widescreen for about a second, then turn 4:3 (the
+30-frame delay). The mode is now decided per frame: 3D drawn (depth-tested triangles):
+widescreen at once; a 2D layout and no 3D (a textured flat piece smaller than the screen:
+text, logos, pictures) for 4 frames: 4:3; neither (TV static, grain, a black frame): keep
+the mode, so the static after a 4:3 title card stays 4:3 and the static between camcorder
+shots stays wide. It starts at 4:3 (logos, menus) until the first 3D frame. Two traps on
+the way: (1) the TV static is not one full-screen quad but 175-668 small blended
+triangles of a 32x32 noise texture (`PS2X_FRAMEDUMP` at the cut): pieces with textures of
+32x32 or smaller don't count as layout; (2) subtitles drawn before an opaque full-screen
+draw are covered: such a draw (ABE off) resets the frame's layout. Checked: logos, legal
+text, loading screen, main menu 4:3 from the first frame; title card and following
+static 4:3; scene 2's camcorder intro and its static cut wide (shots every 16 vsyncs).
+
+**Text in texture packs: keep the words (2026-12-08).** The player: upscaled signs
+"sometimes become gibberish". Upscalers invent letters at this size ("EMERGENCY EXIT" ->
+"EMЕРCE CY FXIT", "BEER" unreadable). Reading the text with macOS's own recognizer
+(Vision, `tools/ocr_text.swift`, built by `textures.py` with `swiftc`, nothing installed):
+158 of 3445 textures carry confident text; ultramix kept the reading in 78, ultrasharp in
+79 (no better), a plain Lanczos 4x + unsharp mask in 103. Rule (`textures.py text`, also
+run after every `upscale` on the new pictures): a texture has text if its original and
+its plain upscale read alike (a pattern the recognizer takes for letters reads
+differently each time); its picture becomes the plain upscale when that reads clearly
+closer to the original than the AI picture (+0.15 similarity: both readings are noisy,
+"OPEN HOURS" read better in the AI one). 33 signs switched (`text_plain.txt`, skipped by
+later upscales); checked by eye: all read as on the PS2, sharper.
+
 **Smooth textures** (controls.txt `texture_filter`, T): mip levels made on a texture's
 first smooth use and 16x anisotropic filtering, for bilinear 3D draws (not sprites).
 Sample with `textureGrad` and the derivatives of the *unwrapped* coordinate: the
@@ -1292,6 +1319,20 @@ offset.
 - Never commit the disc image or anything generated from it.
 
 ## 14. In progress / open
+
+- 2026-12-08: the player's 33-minute Mall session. (1) Drops: 34 of 983 2-s windows at
+  20-22 frames/s, stretches of 5-10 s in the Mall's early areas: the window kept up
+  (`loopmax` ~18 ms, `hdwait` 0), the game thread waited for vblanks ~80% of the time and
+  did fewer loops and calls than at 30, VU1 share 69-76% (higher, 82%, in windows that
+  held 30): the game paces itself to 20 when a frame's work lands just after the second
+  vblank. Likely the VU1/GS completion the flip waits for (not covered by the VIF1 early
+  completion); needs a save state at such a spot. (An earlier "window-bound Mall intro"
+  was my mistake: Upscayl ran on the GPU at the same time.) (2) Executions: the game's
+  tutorial text (JURY_T.GXT) says holding cross or square longer makes the execution more
+  vicious (Hasty, yellow Violent, red Gruesome). Pad emulation
+  reports held buttons and full pressure in press mode; untested in play (no state
+  behind a hunter). (3) Flat screens switch by content (section 11c). (4) Texture text
+  kept readable (section 11c).
 
 - 2026-12-07 late: the player's first minutes in the Mall ("minor drops"): 50-56 game
   frames per 2 s for a few seconds in the busiest views, the window never behind

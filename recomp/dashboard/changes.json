@@ -1,6 +1,18 @@
 {
  "rows": [
   {
+   "when": "2026-12-08T10:50:11+01:00",
+   "area": "Picture",
+   "change": "4:3 for menus and title cards decided by what is on screen (no second of widescreen first); TV static keeps the current shape",
+   "effect": "Menus, loading screens and static no longer jump from 16:9 to 4:3"
+  },
+  {
+   "when": "2026-12-08T10:50:11+01:00",
+   "area": "Textures",
+   "change": "Text in textures checked with the Mac's text recognition; 33 signs whose words the upscaler changed now use a plain sharpened upscale",
+   "effect": "Signs read as in the original instead of gibberish"
+  },
+  {
    "when": "2026-12-07T20:42:54+01:00",
    "area": "Textures",
    "change": "1027 new textures from your play upscaled (zoo, Mall); 5 noise textures kept as the originals",
@@ -446,7 +458,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-07T19:51:14Z"
+   "value": "2026-12-08T09:57:30Z"
   }
  ]
 }

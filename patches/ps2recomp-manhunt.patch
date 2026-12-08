@@ -5098,10 +5098,10 @@ index 4c3f641..83d17f2 100644
      uint32_t m_hostPresentationHeight = 0;
 diff --git a/ps2xRuntime/include/runtime/gs/gs_hires.h b/ps2xRuntime/include/runtime/gs/gs_hires.h
 new file mode 100644
-index 0000000..8deb766
+index 0000000..b8c12ed
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_hires.h
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,223 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_types.h"
@@ -5294,9 +5294,11 @@ index 0000000..8deb766
 +    // display change): texture id, its size in PS2 pixels, the scale and the
 +    // display origin. False if there is none yet.
 +    bool shownTexture(uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale, uint32_t &originX, uint32_t &originY);
-+    // Widescreen: the shown frames have had no 3D world for a while (title card,
-+    // loading screen, menu): show them at 4:3 like movies (nothing in them is
-+    // narrowed). PS2X_FLAT_SCREEN_FRAMES=N frames (default 30, 0: never).
++    // Widescreen: the shown frames are a 2D screen (a title card, loading screen,
++    // menu: a layout of text or pictures and no 3D world for a few frames): show
++    // them at 4:3 like movies (nothing in them is narrowed). 3D switches back at
++    // once; TV static and black frames keep the mode. PS2X_FLAT_SCREEN_FRAMES=N
++    // frames of layout (default 4, 0: never).
 +    bool flatScreen();
 +    // The scaled copy of the frame buffer at FBP (debugging).
 +    bool frameTexture(uint32_t fbp, uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale);
@@ -14051,10 +14053,10 @@ index 0000000..206b826
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
 new file mode 100644
-index 0000000..c81e607
+index 0000000..fd3395d
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
-@@ -0,0 +1,2097 @@
+@@ -0,0 +1,2143 @@
 +// Higher-resolution redraw of the recorded GS stream (runtime/gs/gs_hires.h)
 +// with OpenGL, on the thread that owns the window's GL context.
 +//
@@ -14398,7 +14400,9 @@ index 0000000..c81e607
 +        // once and then only what moves: a part narrowed with other pieces in
 +        // the first frame and alone later landed twice, e.g. a tape's reels.)
 +        bool frameHas3D = false;   // the frame being drawn, so far (across passes)
-+        uint32_t framesWithout3D = 0;
++        bool frameHasLayout = false; // ... has drawn a textured 2D piece smaller than the screen (text, pictures)
++        uint32_t layoutFrames = 0; // frames in a row with a 2D layout and no 3D
++        bool flatMode = true;      // show at 4:3 (until the first 3D frame: logos, menus)
 +    };
 +
 +    gs_hires_gl::UpdateStats g_updateStats; // the current / last update()
@@ -15611,6 +15615,18 @@ index 0000000..c81e607
 +        }
 +    }
 +
++    // Frames in a row with a 2D layout and no 3D before the window shows 4:3
++    // (PS2X_FLAT_SCREEN_FRAMES, default 4; 0: never).
++    uint32_t flatScreenFrames()
++    {
++        static const uint32_t s_frames = []()
++        {
++            const char *text = std::getenv("PS2X_FLAT_SCREEN_FRAMES");
++            return text ? static_cast<uint32_t>(std::max(0, std::atoi(text))) : 4u;
++        }();
++        return s_frames;
++    }
++
 +    void widenFlatDraws(Renderer &r, gs_hires::Stream &stream)
 +    {
 +        for (const gs_hires::Display &d : stream.displays)
@@ -15629,8 +15645,24 @@ index 0000000..c81e607
 +                {
 +                    if (display == 0 || stream.displays[display].beforePrim != stream.displays[display - 1].beforePrim)
 +                    {
-+                        r.framesWithout3D = r.frameHas3D ? 0u : r.framesWithout3D + 1u;
++                        // A frame ends. 3D: widescreen at once. A 2D layout (text,
++                        // pictures: a menu, title card, loading screen) a few frames
++                        // in a row: 4:3. Neither (TV static, grain, a black frame):
++                        // keep the mode, so static inside a cutscene stays wide and
++                        // after a title card stays 4:3.
++                        if (r.frameHas3D)
++                        {
++                            r.flatMode = false;
++                            r.layoutFrames = 0;
++                        }
++                        else if (r.frameHasLayout)
++                        {
++                            ++r.layoutFrames;
++                            if (r.layoutFrames >= flatScreenFrames())
++                                r.flatMode = true;
++                        }
 +                        r.frameHas3D = false;
++                        r.frameHasLayout = false;
 +                    }
 +                    ++display;
 +                }
@@ -15642,6 +15674,30 @@ index 0000000..c81e607
 +                {
 +                    r.sceneFbp = st.draw.context.frame.fbp; // depth-tested triangles: the 3D scene
 +                    r.frameHas3D = true;
++                }
++                else if (p.count >= 2u && isFlat2D(st))
++                {
++                    // A textured 2D piece smaller than the screen: part of a layout.
++                    // A full-screen opaque one (a background, TV static, a clear)
++                    // covers what the frame drew before it: subtitles under the
++                    // static of a camcorder cut must not count.
++                    float x0 = p.v[0].x, x1 = p.v[0].x, y0 = p.v[0].y, y1 = p.v[0].y;
++                    for (uint32_t k = 1; k < std::min<uint32_t>(p.count, 3u); ++k)
++                    {
++                        x0 = std::min(x0, p.v[k].x);
++                        x1 = std::max(x1, p.v[k].x);
++                        y0 = std::min(y0, p.v[k].y);
++                        y1 = std::max(y1, p.v[k].y);
++                    }
++                    const float width = static_cast<float>(std::max<uint32_t>(1u, st.draw.context.frame.fbw) * 64u);
++                    const float height = static_cast<float>(ps2xShownHeight());
++                    const bool fullScreen = x1 - x0 >= 0.9f * width && y1 - y0 >= 0.9f * height;
++                    if (fullScreen && !st.draw.prim.abe)
++                        r.frameHasLayout = false;
++                    else if (!fullScreen && st.draw.prim.tme &&
++                             static_cast<uint64_t>(st.draw.textureWidth) * st.draw.textureHeight > 32u * 32u)
++                        r.frameHasLayout = true; // (a 32x32 texture or smaller: TV static, drawn as
++                                                 // hundreds of small blended triangles, not a layout)
 +                }
 +                in3DFrame[i] = r.frameHas3D ? 1u : 0u;
 +            }
@@ -16096,15 +16152,7 @@ index 0000000..c81e607
 +
 +    bool flatScreen()
 +    {
-+        // A second (30 game frames) of frames without 3D in a row: a title card,
-+        // loading screen or menu; shorter runs are the static between camcorder
-+        // shots, which must not flash side bars.
-+        static const uint32_t s_frames = []()
-+        {
-+            const char *text = std::getenv("PS2X_FLAT_SCREEN_FRAMES"); // 0: never show flat screens at 4:3
-+            return text ? static_cast<uint32_t>(std::max(0, std::atoi(text))) : 30u;
-+        }();
-+        return s_frames != 0u && renderer().framesWithout3D >= s_frames;
++        return flatScreenFrames() != 0u && renderer().flatMode;
 +    }
 +
 +    bool shownTexture(uint32_t &glTexture, uint32_t &width, uint32_t &height, int &scale, uint32_t &originX, uint32_t &originY)
