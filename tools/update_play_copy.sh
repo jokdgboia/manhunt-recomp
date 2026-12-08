@@ -4,7 +4,9 @@
 # APFS clone (cp -c): no extra disk space. Refuses while the play copy is running.
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-if pgrep -f "$ROOT/recomp/play/ps2EntryRunner" >/dev/null 2>&1; then
+# Matched by the executable at the start of a command line: pgrep -f also
+# matched any shell whose command merely mentioned the path.
+if ps -axo command | grep -q "^$ROOT/recomp/play/ps2EntryRunner"; then
     echo "The play copy is running; not replacing it now." >&2
     exit 1
 fi
