@@ -1221,7 +1221,11 @@ batch upscales while the previous is piped raw into HEVC VideoToolbox encoders, 
 deleted as they go (at most two batches on disk). Convert RGB to YUV with the BT.709
 matrix and tag it so (players assume 709 at HD sizes; ffmpeg's default is 601: a
 colour shift). A split comparison (left original scaled plainly, right upscaled) is
-built from the same RGB frames so both halves share one colour path.
+built from the same RGB frames so both halves share one colour path. `--all` does every
+movie not done yet (finished files are moved into place only when complete, so a stopped
+run resumes cleanly) and pauses between batches while the player's game runs (the
+upscaler takes the GPU the game needs). The game keeps no level order in a readable
+file: the program's level-name tables are alphabetical (a disc file list).
 
 ## 12. Working alongside a player
 

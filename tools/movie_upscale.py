@@ -2,12 +2,14 @@
 """Upscale one of the game's movies (PSS) to watch on a big screen.
 
   python3 tools/movie_upscale.py MOVIE [--model M] [--batch N] [--frames N] [--no-compare]
+  python3 tools/movie_upscale.py --all       every movie not done yet (skips finished ones)
 
 MOVIE is a path under recomp/game/ (e.g. LEVELS/MALL/MALL_N.PSS) or a file.
 Writes recomp/movies_hd/NAME_hd.mp4 (4x with Upscayl, HEVC, the movie's sound)
 and NAME_compare.mp4 (left half the original scaled plainly, right half the
 upscaled picture, a thin line between them). recomp/movies_hd/ holds game
-content: it stays out of git.
+content: it stays out of git. Upscaling takes the GPU: it pauses between
+batches while the player's game (recomp/play/) runs.
 
 Disk and memory: frames are decoded by ffmpeg, upscaled by Upscayl in batches
 and piped raw into the encoders, then deleted; while one batch is encoded the
@@ -26,6 +28,7 @@ the video's.
 """
 import argparse
 import array
+import glob
 import os
 import struct
 import subprocess
@@ -132,23 +135,32 @@ def upscale(src, dst, model, log):
                             stdout=log, stderr=subprocess.STDOUT)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('movie')
-    ap.add_argument('--model', default='upscayl-lite-4x')
-    ap.add_argument('--batch', type=int, default=48)
-    ap.add_argument('--frames', type=int, default=0, help='only the first N frames (a quick test)')
-    ap.add_argument('--bitrate', default='16M')
-    ap.add_argument('--no-compare', action='store_true')
-    args = ap.parse_args()
+PLAYER = os.path.join(ROOT, 'recomp', 'play', 'ps2EntryRunner')
 
-    movie = args.movie if os.path.isfile(args.movie) else os.path.join(GAME, args.movie)
-    if not os.path.isfile(movie):
-        raise SystemExit(f'no such movie: {args.movie}')
+
+def wait_while_playing():
+    """Upscaling takes the GPU: wait while the player's game runs (checked per batch)."""
+    def playing():
+        out = subprocess.run(['ps', '-axo', 'command'], capture_output=True, text=True).stdout
+        return any(line.startswith(PLAYER) for line in out.splitlines())
+    if not playing():
+        return
+    print('  paused: the game is running', flush=True)
+    while playing():
+        time.sleep(30)
+    print('  resumed', flush=True)
+
+
+def output_name(movie):
     name = os.path.splitext(os.path.basename(movie))[0]
-    parent = os.path.basename(os.path.dirname(movie))
     if name.upper() == 'OUTRO_N':
-        name = f'{parent}_{name}'  # OUTRO_N.PSS exists in many levels
+        name = f'{os.path.basename(os.path.dirname(movie))}_{name}'  # OUTRO_N.PSS exists in many levels
+    return name
+
+
+def process(movie, args):
+    """Upscale one movie; the files written."""
+    name = output_name(movie)
     width, height, rate, total = probe(movie)
     if args.frames:
         total = min(total, args.frames)
@@ -158,7 +170,8 @@ def main():
 
     sample_rate, channels, pcm, offset = pss_audio(movie)
     print(f'{name}: {total} frames {width}x{height} at {rate} fps, sound {sample_rate} Hz x{channels} '
-          f'({len(pcm) / 2 / channels / sample_rate:.1f} s, starts {offset * 1000:+.0f} ms), model {args.model}')
+          f'({len(pcm) / 2 / channels / sample_rate:.1f} s, starts {offset * 1000:+.0f} ms), model {args.model}',
+          flush=True)
 
     with tempfile.TemporaryDirectory(dir=OUT, prefix='.work_') as work:
         wav = os.path.join(work, 'sound.wav')
@@ -194,18 +207,22 @@ def main():
                 raws.append(raw)
             return raws
 
+        def start_upscale(slot):
+            wait_while_playing()
+            return upscale(dirs[slot][0], dirs[slot][1], args.model, log)
+
         start = time.time()
         done = 0
         slot = 0
         raws = read_batch(0, slot)
-        job = upscale(dirs[slot][0], dirs[slot][1], args.model, log) if raws else None
+        job = start_upscale(slot) if raws else None
         while raws:
             if job.wait() != 0:
-                raise SystemExit(f'Upscayl failed; see {log.name}')
+                raise RuntimeError(f'Upscayl failed; see {log.name}')
             # Start the next batch on the GPU while this one is encoded.
             nxt = 1 - slot
             next_raws = read_batch(done + len(raws), nxt)
-            next_job = upscale(dirs[nxt][0], dirs[nxt][1], args.model, log) if next_raws else None
+            next_job = start_upscale(nxt) if next_raws else None
             for k, raw in enumerate(raws):
                 n = done + k
                 src = os.path.join(dirs[slot][0], f'{n:06d}.png')
@@ -234,18 +251,68 @@ def main():
             if enc:
                 enc.stdin.close()
                 if enc.wait() != 0:
-                    raise SystemExit('the encoder failed')
-        # Sound: started at its PTS relative to the video's.
+                    raise RuntimeError('the encoder failed')
+        # Sound: started at its PTS relative to the video's. Muxed inside the work
+        # folder and moved into place, so a stopped run leaves no half file
+        # that --all would take as done.
+        written = []
         for video, final in ((video_hd, final_hd), (video_cmp, final_cmp)):
             if video == video_cmp and not enc_cmp:
                 continue
             delay = ['-itsoffset', f'{offset:.4f}'] if abs(offset) > 0.001 else []
+            muxed = os.path.join(work, 'muxed.mp4')
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', video] + delay +
                            ['-i', wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
-                            '-movflags', '+faststart'] + (['-shortest'] if args.frames else []) + [final], check=True)
-    for final in (final_hd, final_cmp):
-        if os.path.exists(final) and (final == final_hd or not args.no_compare):
-            print(f'{final} ({os.path.getsize(final) / 1048576:.0f} MB)')
+                            '-movflags', '+faststart'] + (['-shortest'] if args.frames else []) + [muxed], check=True)
+            os.replace(muxed, final)
+            written.append(final)
+    for final in written:
+        print(f'{final} ({os.path.getsize(final) / 1048576:.0f} MB)', flush=True)
+    return written
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('movie', nargs='?')
+    ap.add_argument('--all', action='store_true', help="every movie in recomp/game not done yet")
+    ap.add_argument('--model', default='upscayl-lite-4x')
+    ap.add_argument('--batch', type=int, default=48)
+    ap.add_argument('--frames', type=int, default=0, help='only the first N frames (a quick test)')
+    ap.add_argument('--bitrate', default='16M')
+    ap.add_argument('--no-compare', action='store_true')
+    args = ap.parse_args()
+
+    if not args.all:
+        if not args.movie:
+            ap.error('name a movie or use --all')
+        movie = args.movie if os.path.isfile(args.movie) else os.path.join(GAME, args.movie)
+        if not os.path.isfile(movie):
+            raise SystemExit(f'no such movie: {args.movie}')
+        try:
+            process(movie, args)
+        except RuntimeError as e:
+            raise SystemExit(f'{movie}: {e}')
+        return
+
+    movies = sorted(glob.glob(os.path.join(GAME, '**', '*.PSS'), recursive=True))
+    done, failed, skipped = [], [], []
+    start = time.time()
+    for movie in movies:
+        name = output_name(movie)
+        wanted = [f'{name}_hd.mp4'] + ([] if args.no_compare else [f'{name}_compare.mp4'])
+        if all(os.path.exists(os.path.join(OUT, w)) for w in wanted):
+            skipped.append(name)
+            continue
+        try:
+            process(movie, args)
+            done.append(name)
+        except (RuntimeError, subprocess.CalledProcessError, SystemExit) as e:
+            print(f'{name}: FAILED ({e})', flush=True)
+            failed.append(name)
+    total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT) if f.endswith('.mp4'))
+    print(f'all movies: {len(done)} made, {len(skipped)} already there, {len(failed)} failed '
+          f'{failed if failed else ""} in {(time.time() - start) / 60:.0f} min; '
+          f'{OUT} holds {total / 1073741824:.1f} GB', flush=True)
 
 
 if __name__ == '__main__':
