@@ -175,6 +175,9 @@ def run_route(name, route, runner, label, attempt_note=''):
             rss = rss_mb(pid)
         time.sleep(0.25)
     result = {'route': name, 'label': label, 'runner': runner, 'window': [start, end]}
+    if not os.path.exists(log):
+        print(f'  {name}: the game did not start (no log)')
+        return None
     rows = perf_windows(log, route['window'])
     if len(rows) < 3:
         print(f'  {name}: too few [perf] lines ({len(rows)}): see {log}')
@@ -238,6 +241,9 @@ def main():
         raise SystemExit('The player\'s game is running: not measuring now.')
     if others:
         print(f'Warning: {", ".join(others)} running: GPU and cores are shared, numbers will be noisy.')
+    args.runner = os.path.abspath(args.runner)  # the game starts in recomp/game
+    if not os.path.isfile(args.runner):
+        raise SystemExit(f'no runner at {args.runner}')
     label = args.label or subprocess.run(['git', '-C', os.path.join(ROOT, 'PS2Recomp'), 'describe', '--always', '--dirty'],
                                          capture_output=True, text=True).stdout.strip()
     for name in args.routes or list(ROUTES):
