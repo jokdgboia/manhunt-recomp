@@ -7,6 +7,7 @@ recomp/ghidra/output/
 recomp/ghidra/project/
 recomp/vu1capture/
 recomp/play/
+recomp/movies_hd/
 # Ghidra's function maps: large and regenerable (see RECOMP_LEARNINGS.md).
 recomp/ghidra/*.csv
 # Downloaded tools (Ghidra, JDK).

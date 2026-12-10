@@ -1204,6 +1204,25 @@ offset.
   noise first (lag-1 correlation of neighbouring pixels < 0.25): 9 candidates, all real
   textures (grates, gravel, bark, a sign), none like the TV static.
 
+**Upscaled movies, offline (2026-12-10)** (`tools/movie_upscale.py`): the PSS movies are
+MPEG-2 640x480 at 30 fps (flagged interlaced, progressive in content: ffmpeg `idet`
+says 1397 of 1455 frames progressive: don't deinterlace). ffmpeg decodes the video but
+not the sound: Sony's PSS keeps it in private stream 1 (0xBD), each payload behind a
+4-byte prefix `ff a0 00 00`, starting with an `SShd` header (size 24; type, rate,
+channels, interleave as little-endian u32; type 1 = 16-bit PCM LE: all 21 Manhunt movies
+are 48 kHz stereo PCM with 512-byte interleave, *not* PS-ADPCM) and `SSbd` (body size);
+the channels take turns in 512-byte blocks. Sum of payloads matches the header exactly.
+Models on these frames (heavy MPEG blocking plus a baked-in scanline overlay):
+upscayl-lite-4x removes the blocking and keeps the scanlines, 0.6 s a frame on an M4;
+upscayl-standard looks the same at 6.6 s; ultramix turns block noise into scratches;
+remacri amplifies the blocks into geometric patterns. Pipeline that keeps disk use
+small: ffmpeg decodes raw RGB to a pipe, frames go to Upscayl in batches of 48, the next
+batch upscales while the previous is piped raw into HEVC VideoToolbox encoders, files
+deleted as they go (at most two batches on disk). Convert RGB to YUV with the BT.709
+matrix and tag it so (players assume 709 at HD sizes; ffmpeg's default is 601: a
+colour shift). A split comparison (left original scaled plainly, right upscaled) is
+built from the same RGB frames so both halves share one colour path.
+
 ## 12. Working alongside a player
 
 - Test runs and rebuilds while the user plays make the game laggy (two copies share the
