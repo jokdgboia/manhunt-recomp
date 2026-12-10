@@ -556,6 +556,20 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   waited on its flip). Same route: 60 game frames per 2 s in all three runs; the
   regression pictures unchanged. Costs at most one more frame of delay while the worker
   catches up.
+- **Where the time goes, 2026-12-10 (engine 0d16ce1, 4x GPU picture, widescreen, pack on).**
+  The player's last four sessions (2.6 h, 2-s `[perf]` windows): 94% of 3D play at 30
+  frames/s, 3.5% at 20-25, 2.8% at 25-29; speed 100% except glitches; 45 of 61 sound gaps
+  fall in the slow windows. Slow windows: VIF1/VU1 worker 74% busy (56% at 30), game thread
+  still paced 76%, GS wait 0, picture wait 0: the 3D vector unit sets the limit. Frame log
+  of the heavy opening cutscene (900 frames): host VU1 time is **2.16x the PS2's** (17.0 vs
+  8.1 ms a frame at p50, 27.8 vs 12.5 at p90, peak 34.7 vs 16.7). `sample` of the same
+  stretch, busy share per thread: DMA worker 79% (translated VU1 blocks most of it,
+  `processVIF1Data` 10%, `VU1Interpreter::run` dispatch 4%, `progressXgkickCycles` 2%,
+  condition-variable signalling 2%), GS worker 39% (texture uploads/tracking ~45% of it,
+  packet parsing and vertex kicks the rest), game thread 34% (IOP interpreter ~6%, SPU2
+  mixing, scheduler bookkeeping, DMA chain copies into job vectors ~3%), main/window thread
+  23% (a quarter of it in the GL driver). Parked GCD workers show `start_wqthread + 0`:
+  not work. Release builds are -O3 with LTO, no PGO, generic arm64 target.
 - **VU1 on several cores: tried, does not pay for Manhunt.** The unit of work: an MSCAL
   with the MSCNTs and VIF writes up to the next MSCAL (~170 per frame, most work in
   MSCNTs: RenderWare continues its program per batch with registers intact). Tests
