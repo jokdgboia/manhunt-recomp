@@ -2,7 +2,8 @@
 """Collect Manhunt PS2 recomp progress into small JSON files for the dashboard.
 
 Run from anywhere:  python3 tools/recomp_stats.py
-Writes recomp/dashboard/{stages,metrics,maps,errors,current,changes,speed,timesplit}.json,
+Writes recomp/dashboard/{stages,metrics,maps,errors,current,changes,speed,timesplit,
+milestones,spots,scenes}.json,
 each {rows, meta}.
 Only counts and step names are written; no machine-specific paths.
 
@@ -316,6 +317,64 @@ backlog_rows = [{'order': i + 1, 'item': b['item'], 'status': b.get('status', 't
                  'detail': b.get('detail', ''), 'added': b.get('added', '')}
                 for i, b in enumerate(notes.get('backlog', []))]
 
+def gxt_titles(path):
+    """Scene titles by number (LVL_1.. in the game's GAME.GXT: a TKEY table of
+    (offset, 8-byte key) and a TDAT block of UTF-16 strings). Used only to match
+    save titles; no text is written out."""
+    try:
+        b = open(path, 'rb').read()
+    except FileNotFoundError:
+        return {}
+    if b[:4] != b'TKEY':
+        return {}
+    size = int.from_bytes(b[4:8], 'little')
+    keys = {}
+    for o in range(8, 8 + size, 12):
+        keys[b[o + 4:o + 12].split(b'\0')[0].decode('latin-1')] = int.from_bytes(b[o:o + 4], 'little')
+    base = b.find(b'TDAT', 8 + size) + 8
+
+    def text(off):
+        q = base + off
+        end = q
+        while end + 1 < len(b) and b[end:end + 2] != b'\0\0':
+            end += 2
+        return b[q:end].decode('utf-16-le', 'replace').strip()
+    titles = {}
+    for i in range(1, 25):
+        if f'LVL_{i}' in keys:
+            second = text(keys[f'LVL_{i}A']) if f'LVL_{i}A' in keys else '-'
+            titles[i] = (text(keys[f'LVL_{i}']) + ('' if second == '-' else ' ' + second)).upper()
+    return titles
+
+
+def furthest_scene():
+    """The furthest story scene (1-20) among the player's saves: each save starts
+    with the scene's title in UTF-16 at byte 16."""
+    titles = gxt_titles(p('recomp', 'game', 'GLOBAL', 'GAME.GXT'))
+    best = 0
+    for save in glob.glob(p('recomp', 'game', 'mc0', '*', 'MANHUNT*.SAV')):
+        with open(save, 'rb') as f:
+            raw = f.read(112)[16:112]
+        title = raw.decode('utf-16-le', 'ignore').split('\0')[0].strip().upper()
+        for i in range(1, 21):
+            if titles.get(i) == title:
+                best = max(best, i)
+    return best
+
+
+scene_now = furthest_scene()
+scene_rows = ([{'scene': i, 'status': 'played' if i < scene_now else 'current' if i == scene_now else 'ahead'}
+               for i in range(1, 21)] if scene_now else [])
+milestone_rows = [{'order': i + 1, 'area': m['area'], 'milestone': m['milestone'], 'status': m['status'],
+                   'when': m.get('when', ''),
+                   'before': m.get('before', ''),
+                   'after': m.get('after', '').replace('{played}', str(max(scene_now - 1, 0)))
+                                              .replace('{current}', str(scene_now)),
+                   'needs': m.get('needs', '')}
+                  for i, m in enumerate(notes.get('milestones', []))]
+spot_rows = [{'order': i + 1, **sp} for i, sp in enumerate(notes.get('spots', []))]
+
+
 LEVEL_MARKERS = ('Untextured polys in this level', 'JURY_T')
 LEVEL_DRAWN_FROM = datetime.datetime(2026, 11, 24, 12, 0, tzinfo=datetime.timezone.utc)
 
@@ -410,13 +469,15 @@ meta = [
     {'label': 'recomp_stats.py', 'value': own_code, 'type': 'code', 'lang': 'python'},
     {'label': 'Input', 'value': 'recomp/analyzer.log, recomp/recomp.log, recomp/ghidra/*.toml, '
                                 'recomp/ghidra/recomp.log, recomp/build_runner.log, generated C++ folders, '
-                                'run logs recomp/boot*.log, recomp/dashboard/notes.json, recomp/profiles/*.sample.txt.gz'},
+                                'run logs recomp/boot*.log, recomp/dashboard/notes.json, recomp/profiles/*.sample.txt.gz, '
+                                'the memory card saves (scene reached, matched against the scene titles in GAME.GXT)'},
     {'label': 'Generated', 'value': now},
 ]
 os.makedirs(OUT, exist_ok=True)
 for name, rows in (('stages', stage_rows), ('metrics', metrics_rows), ('maps', maps_rows), ('errors', error_rows),
                    ('current', current_rows), ('backlog', backlog_rows), ('changes', change_rows), ('speed', speed_rows),
-                   ('timesplit', split_rows)):
+                   ('timesplit', split_rows), ('milestones', milestone_rows), ('spots', spot_rows),
+                   ('scenes', scene_rows)):
     with open(os.path.join(OUT, f'{name}.json'), 'w') as f:
         json.dump({'rows': rows, 'meta': meta}, f, indent=1)
 print(f'{now}: {sum(r["status"] == "done" for r in stage_rows)}/{len(stage_rows)} steps done, '

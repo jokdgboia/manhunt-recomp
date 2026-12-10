@@ -1,29 +1,24 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Drops in the Mall, executions, 4:3 switching, readable text in textures",
-  "why": "Your report after another session: \"have a look at the drops\"; whether holding X or square during an execution makes it longer and more vicious; menus and the static screen \"start as widescreen for like a sec and then go 4:3\"; upscaled text \"sometimes becomes gibberish\".",
-  "updated": "2026-12-08T10:50:11+01:00",
+  "task": "Upscaled movies and a clearer dashboard",
+  "why": "Your requests: upscale one cutscene to see how it looks, then the others with comparisons, and redo this dashboard to explain what was done with examples and show how much is left.",
+  "updated": "2026-12-10T13:10:00+01:00",
   "steps": [
    {
-    "step": "Drops in the Mall",
+    "step": "Mall intro upscaled as a preview",
+    "status": "done",
+    "detail": "The light upscaling model removes the movie's blocky compression and keeps the camcorder scanlines. 48 seconds, 94 MB, made in 10 minutes."
+   },
+   {
+    "step": "The other 20 movies, with comparisons",
     "status": "in progress",
-    "detail": "Your 33 minutes: 34 of 983 two-second windows at 20-22 frames a second, in stretches of 5-10 s in the Mall's first areas. The picture kept up and the game wasn't overloaded: it waited for the next screen refresh most of the time and drops to 20 when a frame's 3D work finishes just after the moment the PS2 would have finished it. The fix is likely in how the end of a frame's drawing is reported to the game; I need a save state (F5) taken while it runs at 20 to test it."
+    "detail": "Running in the background for about 2.5 hours and pausing whenever the game runs. Each movie gets an upscaled video and a split original/upscaled one, about 3 GB in all."
    },
    {
-    "step": "Executions: hold for more vicious",
+    "step": "This dashboard redone",
     "status": "done",
-    "detail": "The game's own tutorial text says it: hold cross or square longer for a more vicious execution (Hasty, then Violent in yellow, then Gruesome in red: the target marker changes colour while you hold). Our controller code passes a held button and full pressure to the game, so it should work; if the marker never turns yellow or red while you hold, save a state behind a hunter and I'll check."
-   },
-   {
-    "step": "Menus and static: no more widescreen second",
-    "status": "done",
-    "detail": "The switch now goes by what is on screen: 3D world = widescreen at once; a menu, title card or loading screen = 4:3 within a few frames; TV static and black frames keep the current mode (static after a title card stays 4:3, static between camcorder shots stays wide). Logos and menus are 4:3 from the first frame."
-   },
-   {
-    "step": "Readable text in upscaled textures",
-    "status": "done",
-    "detail": "The upscaler invents letters in small text. I read the text in every texture with the Mac's own text recognition: 158 have text; 33 signs whose words changed (e.g. EMERGENCY EXIT, BEER, NO PARKING, a $1.59 price board) now use a plain sharpened upscale that keeps the original letters. This check now runs by itself after every upscale."
+    "detail": "Progress at a glance, what is left, and every milestone with a before-and-after example."
    }
   ]
  },
@@ -477,6 +472,12 @@
    "area": "Movies",
    "change": "Upscaled preview of the Mall intro movie: 4x with Upscayl's light model (it removes the MPEG blocking and keeps the camcorder scanlines; the big models looked no better at 10x the time), the movie's own sound pulled out of the PS2 container, plus a split original/upscaled comparison. New tool for any of the 21 movies; frames go through in batches so little disk is used",
    "effect": "Two 48-second 2560x1920 videos in recomp/movies_hd/, 94 MB each, made in 10 minutes"
+  },
+  {
+   "when": "2026-12-10T13:20:00+01:00",
+   "area": "Tools",
+   "change": "Dashboard redone: progress at a glance (milestones by area, scenes played from your memory card), what is left and what it needs, and every milestone with a before-and-after example; frame rates at the hardest spots as a chart",
+   "effect": "36 milestones tracked: how much is done and how much is left in one view"
   }
  ],
  "backlog": [
@@ -586,6 +587,390 @@
    "status": "done",
    "added": "2026-11-28",
    "detail": "Fixed for the heaviest intro cutscene (now 30) and the busy spots of scene 2: confirmed in your evening session (\"much better\")."
+  }
+ ],
+ "milestones": [
+  {
+   "area": "run",
+   "milestone": "The game program translated for the Mac",
+   "status": "done",
+   "when": "2026-11-22",
+   "before": "A 4.5 MB program written for the PS2's own processor",
+   "after": "10,397 functions translated to C++ and built as a native Apple Silicon app",
+   "needs": ""
+  },
+  {
+   "area": "run",
+   "milestone": "Starts up",
+   "status": "done",
+   "when": "2026-11-23",
+   "before": "A black screen",
+   "after": "Logos, the opening movie and the title menu, with the PS2's chips stood in for by Mac code",
+   "needs": ""
+  },
+  {
+   "area": "run",
+   "milestone": "Sound chip",
+   "status": "done",
+   "when": "2026-11-23",
+   "before": "Silence",
+   "after": "Menu music and sound effects from an emulated PS2 sound chip",
+   "needs": ""
+  },
+  {
+   "area": "run",
+   "milestone": "3D drawn correctly",
+   "status": "done",
+   "when": "2026-11-24",
+   "before": "Level geometry drawn as garbage, coloured noise on surfaces",
+   "after": "Correct 3D, textures and shadows (two PS2 processor instructions translated exactly)",
+   "needs": ""
+  },
+  {
+   "area": "run",
+   "milestone": "First level playable",
+   "status": "done",
+   "when": "2026-11-24",
+   "before": "A black screen where play should start",
+   "after": "Walking through the first level with keyboard and stick controls",
+   "needs": ""
+  },
+  {
+   "area": "run",
+   "milestone": "Saves on the memory card",
+   "status": "done",
+   "when": "2026-11-25",
+   "before": "Load Game showed no saves",
+   "after": "Saves listed in order with their real dates, and they load",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Full PS2 speed in the levels",
+   "status": "done",
+   "when": "2026-11-25",
+   "before": "35-41% of the PS2's speed in the first level (Nov 24 morning)",
+   "after": "100%, with every game frame reaching the screen",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Heaviest opening cutscene",
+   "status": "done",
+   "when": "2026-11-28",
+   "before": "20 frames a second",
+   "after": "30 frames a second, the game's normal rate",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Scene 2 at full rate, using little of the Mac",
+   "status": "done",
+   "when": "2026-11-27",
+   "before": "About 25 frames a second, using about 5 CPU cores",
+   "after": "30 frames a second, using about 1 core (the graphics chip does the drawing)",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Lit streets with many lamps",
+   "status": "done",
+   "when": "2026-11-28",
+   "before": "2-10 of 60 frames shown every 2 seconds",
+   "after": "60 of 60",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Big texture scenes (scrapyard)",
+   "status": "done",
+   "when": "2026-12-06",
+   "before": "Picture stalls up to 190 ms; as few as 27 of 60 frames shown",
+   "after": "No stall over 50 ms; 59-62 of 60 frames shown",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Busy spots in widescreen",
+   "status": "done",
+   "when": "2026-12-06",
+   "before": "20-24 frames a second in the warehouse after an execution",
+   "after": "30 frames a second",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Drops in the Mall",
+   "status": "in progress",
+   "when": "2026-12-08",
+   "before": "34 of 983 two-second stretches of your session ran at 20 frames a second",
+   "after": "Cause narrowed down to when a frame's 3D work is reported finished",
+   "needs": "A save state (F5) taken where it runs at 20"
+  },
+  {
+   "area": "play",
+   "milestone": "No freeze in the first level",
+   "status": "done",
+   "when": "2026-11-26",
+   "before": "1 test run in 2 froze (picture stuck, sound on, controls dead)",
+   "after": "0 in 6",
+   "needs": ""
+  },
+  {
+   "area": "play",
+   "milestone": "Sound in movies",
+   "status": "done",
+   "when": "2026-11-26",
+   "before": "Movies played silent",
+   "after": "Every movie with its sound at its normal level",
+   "needs": ""
+  },
+  {
+   "area": "play",
+   "milestone": "Controller and vibration",
+   "status": "done",
+   "when": "2026-11-28",
+   "before": "Keyboard only",
+   "after": "Xbox controller with both vibration motors; keyboard still works alongside",
+   "needs": ""
+  },
+  {
+   "area": "play",
+   "milestone": "Executions start at once",
+   "status": "done",
+   "when": "2026-11-27",
+   "before": "A 1.7 s pause at 6-7 frames a second before each execution",
+   "after": "Starts at once (about 27 frames a second) with its sound on time",
+   "needs": ""
+  },
+  {
+   "area": "play",
+   "milestone": "Scrapyard cranes",
+   "status": "done",
+   "when": "2026-12-06",
+   "before": "No control in a crane and no way out",
+   "after": "The crane turns, the magnet works, triangle gets you out",
+   "needs": ""
+  },
+  {
+   "area": "play",
+   "milestone": "Execution sounds",
+   "status": "done",
+   "when": "2026-12-06",
+   "before": "Some kills were silent after an earlier one",
+   "after": "Every kill has its sound, with no pause",
+   "needs": ""
+  },
+  {
+   "area": "play",
+   "milestone": "Stuck start of the Mall after the zoo",
+   "status": "in progress",
+   "when": "2026-12-07",
+   "before": "After the zoo ends, the Mall's camcorder intro stops on an empty screen",
+   "after": "Workaround: Load Game and pick the newest save",
+   "needs": "A save state (F5) from just before the zoo level ends"
+  },
+  {
+   "area": "play",
+   "milestone": "Blank world after a late movie skip",
+   "status": "to do",
+   "when": "2026-11-26",
+   "before": "Skipping the opening movie 4-6 s in leaves the 3D world undrawn (earlier skips are fine)",
+   "after": "Not looked at yet: it is avoidable and rare",
+   "needs": ""
+  },
+  {
+   "area": "play",
+   "milestone": "The whole story played on the Mac",
+   "status": "in progress",
+   "when": "2026-11-25",
+   "before": "Only scene 1 checked (Nov 25)",
+   "after": "Played through scene {played}; now in scene {current} of 20",
+   "needs": "Your play: each new scene can bring something to fix"
+  },
+  {
+   "area": "looks",
+   "milestone": "Sharp picture on a 4K TV",
+   "status": "done",
+   "when": "2026-11-27",
+   "before": "The PS2's own resolution, blurry on a big screen",
+   "after": "Every frame redrawn by the Mac's graphics chip at 4 times the resolution in each direction (H compares)",
+   "needs": ""
+  },
+  {
+   "area": "looks",
+   "milestone": "True widescreen",
+   "status": "done",
+   "when": "2026-12-06",
+   "before": "4:3, or stretched",
+   "after": "16:9 with a third more view at the sides; HUD, text and menus kept in shape",
+   "needs": ""
+  },
+  {
+   "area": "looks",
+   "milestone": "Sharper textures",
+   "status": "done",
+   "when": "2026-12-07",
+   "before": "The game's original textures",
+   "after": "3,445 textures upscaled 4 times with Upscayl, drawn in their place (Y switches)",
+   "needs": ""
+  },
+  {
+   "area": "looks",
+   "milestone": "Readable signs",
+   "status": "done",
+   "when": "2026-12-08",
+   "before": "The upscaler turned some letters into gibberish",
+   "after": "33 signs redone with a plain sharp upscale that keeps the original words",
+   "needs": ""
+  },
+  {
+   "area": "looks",
+   "milestone": "Steady lamp glows",
+   "status": "done",
+   "when": "2026-12-07",
+   "before": "Glows and haze flickered: brightness jumping between 37 and 125",
+   "after": "Steady at 70-84, like the PS2's 65-76",
+   "needs": ""
+  },
+  {
+   "area": "looks",
+   "milestone": "Smooth distant textures",
+   "status": "done",
+   "when": "2026-11-27",
+   "before": "Distant fences and grates broke up and crawled",
+   "after": "Smooth at any distance (mipmaps and 16x filtering, T switches)",
+   "needs": ""
+  },
+  {
+   "area": "looks",
+   "milestone": "Menus and title cards in their shape",
+   "status": "done",
+   "when": "2026-12-08",
+   "before": "Double tape reels on loading screens; menus started wide for a second",
+   "after": "4:3 from the first frame while the 3D world stays 16:9",
+   "needs": ""
+  },
+  {
+   "area": "looks",
+   "milestone": "Upscaled movies",
+   "status": "in progress",
+   "when": "2026-12-10",
+   "before": "640x480 movies with blocky compression",
+   "after": "All 21 being upscaled 4 times, each with a side-by-side comparison, for you to judge",
+   "needs": "Your verdict; then the game could play them in place of the originals"
+  },
+  {
+   "area": "mac",
+   "milestone": "A Mac app",
+   "status": "done",
+   "when": "2026-11-26",
+   "before": "Started from the Terminal",
+   "after": "Double-click Manhunt.app; Cmd+F or F11 for fullscreen",
+   "needs": ""
+  },
+  {
+   "area": "mac",
+   "milestone": "Your own keys",
+   "status": "done",
+   "when": "2026-11-26",
+   "before": "A fixed keyboard layout",
+   "after": "Any key can be changed in controls.txt; keyboard and controller together",
+   "needs": ""
+  },
+  {
+   "area": "mac",
+   "milestone": "Memory card backups",
+   "status": "done",
+   "when": "2026-11-26",
+   "before": "One copy of your saves",
+   "after": "A backup before every session, the last ten kept",
+   "needs": ""
+  },
+  {
+   "area": "mac",
+   "milestone": "Save anywhere (save states)",
+   "status": "in progress",
+   "when": "2026-11-26",
+   "before": "Only the game's own save points",
+   "after": "F5 saves the exact moment, F9 goes back to it: a prototype that has served for bug reports",
+   "needs": ""
+  },
+  {
+   "area": "mac",
+   "milestone": "Tests leave your TV alone",
+   "status": "done",
+   "when": "2026-12-07",
+   "before": "Every test run switched the TV to the Mac or turned it on",
+   "after": "The display stays asleep during tests",
+   "needs": ""
+  },
+  {
+   "area": "mac",
+   "milestone": "Mouse pointer out of the way",
+   "status": "done",
+   "when": "2026-11-28",
+   "before": "The pointer sat over the picture",
+   "after": "Hidden while it rests over the game",
+   "needs": ""
+  }
+ ],
+ "spots": [
+  {
+   "spot": "Heaviest opening cutscene",
+   "before": 20,
+   "after": 30,
+   "when": "2026-11-28",
+   "status": "fixed",
+   "note": "frames a second"
+  },
+  {
+   "spot": "Scene 2, long walk",
+   "before": 25.5,
+   "after": 30,
+   "when": "2026-11-26",
+   "status": "fixed",
+   "note": "25-26 frames a second before"
+  },
+  {
+   "spot": "Start of an execution",
+   "before": 6.5,
+   "after": 27,
+   "when": "2026-11-27",
+   "status": "fixed",
+   "note": "6-7 frames a second before"
+  },
+  {
+   "spot": "Lit street with many lamps",
+   "before": 3,
+   "after": 30,
+   "when": "2026-11-28",
+   "status": "fixed",
+   "note": "frames reaching the screen: 2-10 of 60 every 2 s before"
+  },
+  {
+   "spot": "Scrapyard walk",
+   "before": 13.5,
+   "after": 30,
+   "when": "2026-12-06",
+   "status": "fixed",
+   "note": "frames reaching the screen: 27 of 60 every 2 s at worst before"
+  },
+  {
+   "spot": "Warehouse after an execution, widescreen",
+   "before": 22,
+   "after": 30,
+   "when": "2026-12-06",
+   "status": "fixed",
+   "note": "40-48 frames every 2 s before"
+  },
+  {
+   "spot": "Mall, busy stretches",
+   "before": 20,
+   "after": null,
+   "when": "2026-12-08",
+   "status": "open",
+   "note": "34 of 983 two-second stretches at 20-22"
   }
  ]
 }
