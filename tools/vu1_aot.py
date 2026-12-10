@@ -443,6 +443,22 @@ class Emitter:
         self.lines.append('    ' * indent + text)
 
 
+# Flagless variants (FLAGLESS while emitting them): MAC and status flags are
+# left out. A block runs this variant only in micro memory where no
+# instruction reads those flags (the runtime scans each generation:
+# vu1AotImageReadsMacStatus), so nothing can observe them. Values, clip flags,
+# Q/P, stores and cycles are those of the flagged variant: an FMAC result
+# takes the exact path only where its value needs it (plain4: denormal or
+# infinite/NaN lanes; product-sum ops also when a product leaves the float
+# range, as before), never for flags alone.
+FLAGLESS = False
+MAC_STATUS_READS = (0x14, 0x16, 0x17, 0x18, 0x1A, 0x1B)  # FSEQ FSAND FSOR FMEQ FMAND FMOR
+
+
+def reads_mac_status(blk):
+    return any(not p.ibit and ((p.lower >> 25) & 0x7F) in MAC_STATUS_READS for p in blk.pairs)
+
+
 def emit_upper(e, p):
     """Upper instruction semantics (execUpper). Returns True if vf0 is written."""
     up = p.upper
@@ -571,11 +587,16 @@ def emit_upper(e, p):
         r4 = {'add': 'A::add4(x4, y4)', 'sub': 'A::sub4(x4, y4)', 'mul': 'A::mul4(x4, y4)',
               'madd': 'A::madd4(a4, x4, y4)', 'msub': 'A::msub4(a4, x4, y4)'}[form]
         e(f'const A::F4 r4 = {r4};', 4)
-        e('uint32_t mac4 = 0u, status4 = 0u, sticky4 = 0u;', 4)
-        zero_rule = 1 if form in ('add', 'sub') else 2
-        cond = f'A::flags4<{hx(dest)}, {zero_rule}>(r4, x4, y4, mac4, status4)'
-        if product_sum:
-            cond += f' && A::sticky4<{hx(dest)}>(x4, y4, sticky4)'
+        if FLAGLESS:
+            cond = f'A::plain4<{hx(dest)}>(r4)'
+            if product_sum:
+                cond += f' && A::prodRange4<{hx(dest)}>(x4, y4)'
+        else:
+            e('uint32_t mac4 = 0u, status4 = 0u, sticky4 = 0u;', 4)
+            zero_rule = 1 if form in ('add', 'sub') else 2
+            cond = f'A::flags4<{hx(dest)}, {zero_rule}>(r4, x4, y4, mac4, status4)'
+            if product_sum:
+                cond += f' && A::sticky4<{hx(dest)}>(x4, y4, sticky4)'
         e(f'if ({cond})', 4)
         e('{', 4)
         e(f'A::store4<{hx(dest)}>({dst}, r4);', 5)
@@ -585,7 +606,10 @@ def emit_upper(e, p):
         # The exact scalar path is rare: out of line, so the hot code stays
         # small. It returns the flags, so the block's flag locals are never
         # captured by reference and can stay in registers.
-        e('const A::FmacFlags f = A::coldValue([&]() __attribute__((always_inline)) -> A::FmacFlags', 5)
+        if FLAGLESS:
+            e('(void)A::coldValue([&]() __attribute__((always_inline)) -> A::FmacFlags', 5)
+        else:
+            e('const A::FmacFlags f = A::coldValue([&]() __attribute__((always_inline)) -> A::FmacFlags', 5)
         sub = Emitter()
         vector_done = True
     else:
@@ -643,7 +667,7 @@ def emit_upper(e, p):
     out('}', 5)
     out('};', 4)
     sticky = '0u'
-    if product_sum:
+    if product_sum and not FLAGLESS:
         left, right = [], []
         for c in range(4):
             if c in lanes:
@@ -661,17 +685,21 @@ def emit_upper(e, p):
         sticky = f'A::prodSticky<{hx(dest)}>(vu, pl, pr)'
     if vector_done:
         out(f'return A::fmacOutFlags<{hx(dest)}>({dst}, r, ex, {sticky});', 4)
+    elif FLAGLESS:
+        out(f'(void)A::fmacOutFlags<{hx(dest)}>({dst}, r, ex, 0u);', 4)
     else:
         out(f'const A::FmacFlags f = A::fmacOutFlags<{hx(dest)}>({dst}, r, ex, {sticky});', 4)
         out(f'fm{p.k} = f.mac; fs{p.k} = f.status; fk{p.k} = f.sticky;', 4)
     out('}', 3)
-    p.fmac = True
+    p.fmac = not FLAGLESS
     if vector_done:
         e.lines.extend(['        ' + line for line in sub.lines])
         e(');', 5)
-        e('mac4 = f.mac; status4 = f.status; sticky4 = f.sticky;', 5)
+        if not FLAGLESS:
+            e('mac4 = f.mac; status4 = f.status; sticky4 = f.sticky;', 5)
         e('}', 4)
-        e(f'fm{p.k} = mac4; fs{p.k} = status4; fk{p.k} = sticky4;', 4)
+        if not FLAGLESS:
+            e(f'fm{p.k} = mac4; fs{p.k} = status4; fk{p.k} = sticky4;', 4)
         e('}', 3)
     return writes_vf0
 
@@ -1214,13 +1242,22 @@ def main():
             name = f'b{blk.pc:04x}_{blk.n}_{blk.hash:016x}'
             names.append(name)
             e(f'static uint32_t {name}(VU1Interpreter &vu);', 1)
+            if not reads_mac_status(blk):
+                e(f'static uint32_t {name}_nf(VU1Interpreter &vu);', 1)
         e('};', 0)
         e('', 0)
+        global FLAGLESS
         for blk, name in zip(blks, names):
+            FLAGLESS = False
             emit_block(e, blk, name)
+            if not reads_mac_status(blk):
+                FLAGLESS = True
+                emit_block(e, blk, name + '_nf')
+                FLAGLESS = False
         e(f'extern const Vu1AotBlockInfo kVu1AotPart{part}[] = {{', 0)
         for blk, name in zip(blks, names):
-            e(f'{{{hx(blk.pc)}, {blk.n}u, 0x{blk.hash:016X}ull, &Vu1AotPart<{part}>::{name}}},', 1)
+            nf = f'&Vu1AotPart<{part}>::{name}_nf' if not reads_mac_status(blk) else 'nullptr'
+            e(f'{{{hx(blk.pc)}, {blk.n}u, 0x{blk.hash:016X}ull, &Vu1AotPart<{part}>::{name}, {nf}}},', 1)
         e('};', 0)
         e(f'extern const size_t kVu1AotPart{part}Count = {len(blks)};', 0)
         text = '\n'.join(e.lines) + '\n'
