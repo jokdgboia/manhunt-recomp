@@ -443,20 +443,123 @@ class Emitter:
         self.lines.append('    ' * indent + text)
 
 
-# Flagless variants (FLAGLESS while emitting them): MAC and status flags are
-# left out. A block runs this variant only in micro memory where no
-# instruction reads those flags (the runtime scans each generation:
-# vu1AotImageReadsMacStatus), so nothing can observe them. Values, clip flags,
-# Q/P, stores and cycles are those of the flagged variant: an FMAC result
-# takes the exact path only where its value needs it (plain4: denormal or
-# infinite/NaN lanes; product-sum ops also when a product leaves the float
-# range, as before), never for flags alone.
+# Lean variants (LEAN while emitting them): no status flags, and MAC flags
+# only where they can be seen. They run in micro memory where no instruction
+# reads the status flag (FSEQ/FSAND/FSOR; the runtime scans each generation:
+# vu1AotImageReadsStatus). FMEQ/FMAND/FMOR read the MAC flag, which holds what
+# the last FMAC op whose 4-cycle latency has passed left: at a reader in pair
+# k, the last FMAC op at or before k-4 or one in k-3..k-1 (a stall only makes
+# more of them visible); after the block (the next block or the interpreter
+# may read it), the last one at or before n-4 and those in the last three
+# pairs. Only those FMAC ops compute flags (MAC_NEEDED), as in the full
+# blocks; the others take the value-only path (FLAGLESS while emitting them):
+# their exact path runs only where the value needs it (plain4: a denormal or
+# infinite/NaN lane; product-sum ops also when a product leaves the float
+# range, as before), never for flags alone. Values, clip flags, Q/P, stores,
+# cycles, the MAC flag and the MAC entries a block leaves are those of the
+# full variant; the status bits are not kept.
 FLAGLESS = False
-MAC_STATUS_READS = (0x14, 0x16, 0x17, 0x18, 0x1A, 0x1B)  # FSEQ FSAND FSOR FMEQ FMAND FMOR
+LEAN = False
+MAC_NEEDED = set()
+STATUS_READS = (0x14, 0x16, 0x17)   # FSEQ FSAND FSOR
+MAC_READS = (0x18, 0x1A, 0x1B)      # FMEQ FMAND FMOR
 
 
-def reads_mac_status(blk):
-    return any(not p.ibit and ((p.lower >> 25) & 0x7F) in MAC_STATUS_READS for p in blk.pairs)
+# Operands known to be normalised already (normalizeOperand would return them
+# unchanged): within a block, a lane last written by an FMAC op, MAX/MINI, ABS
+# or ITOF holds a normal float or a signed zero, ACC after an FMAC op too, and
+# I after an I-bit pair (its bits are normalised here). Reading such a lane
+# skips A::N / A::N4. KNOWN is None outside a block's main emission (no
+# skipping); VF0 is the constant (0,0,0,1). Loads, FTOI, MFIR/MFP and the
+# interpreter's lower ops make a lane unknown again; MOVE/MR32 copy the state.
+KNOWN = None
+
+
+def known_vf(reg, lane):
+    return KNOWN is not None and (reg == 0 or (reg, lane) in KNOWN)
+
+
+def known_acc(lane):
+    return KNOWN is not None and ('acc', lane) in KNOWN
+
+
+def known_i():
+    return KNOWN is not None and 'i' in KNOWN
+
+
+def update_known(p, emitted):
+    """KNOWN after pair p (its reads used the state before it)."""
+    if KNOWN is None:
+        return
+    if 'A::lowerSlow(' in emitted:
+        for key in [k for k in KNOWN if isinstance(k, tuple) and k[0] != 'acc']:
+            KNOWN.discard(key)
+    up = p.upper
+    op = up & 0x3F
+    writes = {}
+    # Upper: which lanes it writes, and whether the result is normalised.
+    reg, lanes = p.uu.vf_write
+    if reg:
+        if op <= 0x2F:
+            normal = True                              # FMAC forms, MAX, MINI
+        else:
+            sp = upper_special(up)
+            normal = (0x10 <= sp <= 0x13) or sp == 0x1D  # ITOF, ABS (FTOI: integer bits)
+        for c in lanes_of(lanes):
+            writes[(reg, c)] = normal
+    if p.uu.acc_write:
+        for c in lanes_of(p.uu.acc_write):
+            KNOWN.add(('acc', c))
+    if p.ibit:
+        KNOWN.add('i')
+    else:
+        lreg, llanes = p.lu.vf_write
+        if lreg:
+            lo = p.lower
+            sp = lower_special(lo) if ((lo >> 25) & 0x7F) == 0x40 else None
+            vfs = FS(lo)
+            for c in lanes_of(llanes):
+                if sp == 0x30:      # MOVE: the source lane's state
+                    state = known_vf(vfs, c)
+                elif sp == 0x31:    # MR32: x<-y, y<-z, z<-w, w<-x
+                    state = known_vf(vfs, (c + 1) % 4)
+                else:
+                    state = False
+                if (lreg, c) in writes:
+                    state = False   # both halves write it: no claim
+                writes[(lreg, c)] = state
+    if p.shadow:
+        for c in range(4):
+            writes[(p.shadow, c)] = False
+    for key, normal in writes.items():
+        if normal:
+            KNOWN.add(key)
+        else:
+            KNOWN.discard(key)
+
+
+def lower_op(p):
+    return None if p.ibit else (p.lower >> 25) & 0x7F
+
+
+def reads_status(blk):
+    return any(lower_op(p) in STATUS_READS for p in blk.pairs)
+
+
+def mac_needed(blk, fmac_pairs):
+    """FMAC pairs whose MAC flags a reader in the block or the next block can see."""
+    needed = set()
+
+    def seen_at(k):
+        before = [j for j in fmac_pairs if j <= k - FMAC_LATENCY]
+        if before:
+            needed.add(before[-1])
+        needed.update(j for j in fmac_pairs if k - FMAC_LATENCY < j < k)
+    for k, p in enumerate(blk.pairs):
+        if lower_op(p) in MAC_READS:
+            seen_at(k)
+    seen_at(blk.n)
+    return needed
 
 
 def emit_upper(e, p):
@@ -467,9 +570,9 @@ def emit_upper(e, p):
     if op == 0x3F and ((up >> 6) & 0x1F) == 0x0B:
         return False  # NOP
 
-    def vs(c): return f'A::N(s.vf[{fs}][{c}])'
-    def vt(c): return f'A::N(s.vf[{ft}][{c}])'
-    def ac(c): return f'A::N(s.acc[{c}])'
+    def vs(c): return f's.vf[{fs}][{c}]' if known_vf(fs, c) else f'A::N(s.vf[{fs}][{c}])'
+    def vt(c): return f's.vf[{ft}][{c}]' if known_vf(ft, c) else f'A::N(s.vf[{ft}][{c}])'
+    def ac(c): return f's.acc[{c}]' if known_acc(c) else f'A::N(s.acc[{c}])'
 
     special = op >= 0x3C
     sp = upper_special(up) if special else None
@@ -520,10 +623,10 @@ def emit_upper(e, p):
         e('{', 3)
         e('float r[4] = {0.0f, 0.0f, 0.0f, 0.0f};', 4)
         if op <= 0x17:
-            e(f'const float b = A::N(s.vf[{ft}][{op & 3}]);', 4)
+            e(f'const float b = {vt(op & 3)};', 4)
             other = lambda c: 'b'
         elif op in (0x1D, 0x1F):
-            e('const float ii = A::N(s.i);', 4)
+            e(f'const float ii = {"s.i" if known_i() else "A::N(s.i)"};', 4)
             other = lambda c: 'ii'
         else:
             other = vt
@@ -573,17 +676,25 @@ def emit_upper(e, p):
         # or an exact product for the sticky flags, falls back to the scalar
         # code below, which repeats the whole instruction exactly.
         e('{', 3)
-        e(f'const A::F4 x4 = A::N4(A::load4(s.vf[{fs}]));', 4)
+        # Lanes outside Dest never reach a result, a flag or the exact path:
+        # an operand needs no normalising when its Dest lanes are known.
+        def vec(reg):
+            if all(known_vf(reg, c) for c in lanes):
+                return f'A::load4(s.vf[{reg}])'
+            return f'A::N4(A::load4(s.vf[{reg}]))'
+        e(f'const A::F4 x4 = {vec(fs)};', 4)
         if opnd == 'bc':
-            e(f'const A::F4 y4 = A::dup4(A::N(s.vf[{ft}][{bc}]));', 4)
+            y = f's.vf[{ft}][{bc}]' if known_vf(ft, bc) else f'A::N(s.vf[{ft}][{bc}])'
+            e(f'const A::F4 y4 = A::dup4({y});', 4)
         elif opnd == 'q':
             e('const A::F4 y4 = A::dup4(A::N(s.q));', 4)
         elif opnd == 'i':
-            e('const A::F4 y4 = A::dup4(A::N(s.i));', 4)
+            e(f'const A::F4 y4 = A::dup4({"s.i" if known_i() else "A::N(s.i)"});', 4)
         else:
-            e(f'const A::F4 y4 = A::N4(A::load4(s.vf[{ft}]));', 4)
+            e(f'const A::F4 y4 = {vec(ft)};', 4)
         if form in ('madd', 'msub'):
-            e('const A::F4 a4 = A::N4(A::load4(s.acc));', 4)
+            acc4 = 'A::load4(s.acc)' if all(known_acc(c) for c in lanes) else 'A::N4(A::load4(s.acc))'
+            e(f'const A::F4 a4 = {acc4};', 4)
         r4 = {'add': 'A::add4(x4, y4)', 'sub': 'A::sub4(x4, y4)', 'mul': 'A::mul4(x4, y4)',
               'madd': 'A::madd4(a4, x4, y4)', 'msub': 'A::msub4(a4, x4, y4)'}[form]
         e(f'const A::F4 r4 = {r4};', 4)
@@ -619,13 +730,13 @@ def emit_upper(e, p):
     out('{', 3)
     out('float r[4] = {0.0f, 0.0f, 0.0f, 0.0f};', 4)
     if opnd == 'bc':
-        out(f'const float b = A::N(s.vf[{ft}][{bc}]);', 4)
+        out(f'const float b = {vt(bc)};', 4)
         second = lambda c: 'b'
     elif opnd == 'q':
         out('const float qq = A::N(s.q);', 4)
         second = lambda c: 'qq'
     elif opnd == 'i':
-        out('const float ii = A::N(s.i);', 4)
+        out(f'const float ii = {"s.i" if known_i() else "A::N(s.i)"};', 4)
         second = lambda c: 'ii'
     else:
         second = vt
@@ -1076,8 +1187,11 @@ FLUSH_MARKS = ('A::popReadyFlags', 'queueFcset', 'queueFsset', 'A::clip(', 'lowe
 
 
 def emit_block(e, blk, name):
+    global KNOWN, FLAGLESS, MAC_NEEDED
     n = blk.n
     # Pre-pass: which pairs have FMAC flags and which observe or queue flags.
+    KNOWN = None
+    FLAGLESS = False
     for k, p in enumerate(blk.pairs):
         p.k = k
         p.fmac = False
@@ -1086,6 +1200,8 @@ def emit_block(e, blk, name):
         text = '\n'.join(scratch.lines)
         p.flush = any(mark in text for mark in FLUSH_MARKS)
     fmac_pairs = [k for k, p in enumerate(blk.pairs) if p.fmac]
+    MAC_NEEDED = mac_needed(blk, fmac_pairs) if LEAN else set(fmac_pairs)
+    fmac_pairs = [k for k in fmac_pairs if k in MAC_NEEDED]
 
     e(f'uint32_t Vu1AotPart<PART>::{name}(VU1Interpreter &vu)', 0)
     e('{', 0)
@@ -1124,6 +1240,7 @@ def emit_block(e, blk, name):
 
     vf_writer = {}
     vi_writer = {}
+    KNOWN = set()
     for k, p in enumerate(blk.pairs):
         e(f'// {p.pc:04x}: {p.upper:08x} {p.lower:08x}', 1)
         e('{', 2)
@@ -1135,7 +1252,11 @@ def emit_block(e, blk, name):
         # pair or for the backup state left at the end of the block.
         if p.backup_reg and (k == n - 1 or (blk.pairs[k + 1].is_branch if k + 1 < n else False)):
             e(f'ov = s.vi[{p.backup_reg}];', 3)
+        before = len(e.lines)
+        FLAGLESS = LEAN and k not in MAC_NEEDED
         vf0 = emit_pair_ops(e, blk, k)
+        FLAGLESS = False
+        update_known(p, '\n'.join(e.lines[before:]))
         if p.fmac:
             e(f'fc{k} = vu.m_cycle;', 3)
             pending.append(k)
@@ -1146,6 +1267,7 @@ def emit_block(e, blk, name):
             e('s.ebit = true;', 3)
         e('A::step(vu, xg);', 3)
         e('}', 2)
+    KNOWN = None
     fold(n - FMAC_LATENCY)
     flush(1)
     last = blk.pairs[-1]
@@ -1242,22 +1364,22 @@ def main():
             name = f'b{blk.pc:04x}_{blk.n}_{blk.hash:016x}'
             names.append(name)
             e(f'static uint32_t {name}(VU1Interpreter &vu);', 1)
-            if not reads_mac_status(blk):
-                e(f'static uint32_t {name}_nf(VU1Interpreter &vu);', 1)
+            if not reads_status(blk):
+                e(f'static uint32_t {name}_ln(VU1Interpreter &vu);', 1)
         e('};', 0)
         e('', 0)
-        global FLAGLESS
+        global LEAN
         for blk, name in zip(blks, names):
-            FLAGLESS = False
+            LEAN = False
             emit_block(e, blk, name)
-            if not reads_mac_status(blk):
-                FLAGLESS = True
-                emit_block(e, blk, name + '_nf')
-                FLAGLESS = False
+            if not reads_status(blk):
+                LEAN = True
+                emit_block(e, blk, name + '_ln')
+                LEAN = False
         e(f'extern const Vu1AotBlockInfo kVu1AotPart{part}[] = {{', 0)
         for blk, name in zip(blks, names):
-            nf = f'&Vu1AotPart<{part}>::{name}_nf' if not reads_mac_status(blk) else 'nullptr'
-            e(f'{{{hx(blk.pc)}, {blk.n}u, 0x{blk.hash:016X}ull, &Vu1AotPart<{part}>::{name}, {nf}}},', 1)
+            ln = f'&Vu1AotPart<{part}>::{name}_ln' if not reads_status(blk) else 'nullptr'
+            e(f'{{{hx(blk.pc)}, {blk.n}u, 0x{blk.hash:016X}ull, &Vu1AotPart<{part}>::{name}, {ln}}},', 1)
         e('};', 0)
         e(f'extern const size_t kVu1AotPart{part}Count = {len(blks)};', 0)
         text = '\n'.join(e.lines) + '\n'
