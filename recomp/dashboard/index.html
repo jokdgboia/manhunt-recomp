@@ -135,6 +135,8 @@
   .mh-axis text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
   .mh-key { display: inline-flex; align-items: center; gap: 6px; }
   .mh-key-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .mh-key-tick { width: 3px; height: 12px; display: inline-block; background: var(--color-fg); border-radius: 1px; }
+  .mh-chart-sm { min-height: 12rem; }
 
   /* Change log */
   .mh-log { display: grid; }
@@ -269,6 +271,19 @@
           <p class="mh-caption">Frames a second; the dashed line is the game's full rate, <span data-draw="full-rate">—</span>. Two rows count the frames that reached the screen.</p>
           <p class="mh-err" data-mh-err="spots" hidden>The frame rates didn't load.</p>
         </figure>
+        <figure class="mh-fig" id="perf-chart">
+          <div class="mh-fig-head">
+            <h4 class="mh-h3">3D work per frame on the Mac, before and now</h4>
+            <ul class="mh-legend">
+              <li class="mh-key"><i class="mh-key-dot" style="background: var(--cds-chart-muted)"></i>before</li>
+              <li class="mh-key"><i class="mh-key-dot" data-draw="accent-dot"></i>now</li>
+              <li class="mh-key"><i class="mh-key-tick"></i>a PS2's own time</li>
+            </ul>
+          </div>
+          <div class="mh-chart mh-chart-sm dash-skeleton" data-draw="perf" data-source="perf" role="group" aria-label="Milliseconds of 3D work per frame before and now, on three test routes"></div>
+          <p class="mh-caption">Milliseconds one game frame's 3D vector-unit work takes on a Mac core, on three test routes. The dashed line is the whole frame at 30 frames a second (<span data-draw="frame-budget">—</span> ms): work past it costs frames.</p>
+          <p class="mh-err" data-mh-err="perf" hidden>The measurements didn't load.</p>
+        </figure>
         <ul class="mh-ms dash-skeleton" data-draw="milestones" data-area="speed" data-source="milestones"></ul>
       </section>
 
@@ -336,6 +351,17 @@
       <p class="mh-l-needs mh-needs"><span class="mh-l-needs-k">Needs</span> <span data-slot="needs"></span></p>
     </div>
   </li>
+</template>
+
+<template id="mh-tpl-perf">
+  <div class="mh-spot">
+    <div class="mh-spot-top">
+      <span class="mh-spot-name" data-slot="route"></span>
+      <span class="mh-spot-vals"><span data-slot="before"></span><span class="mh-spot-to" data-slot="now"></span> ms</span>
+    </div>
+    <svg class="mh-spot-svg" height="18" aria-hidden="true"></svg>
+    <p class="mh-spot-meta">a PS2: <span data-slot="ps2"></span> ms · <span data-slot="ratio-before"></span>× its time before, <span data-slot="ratio-now"></span>× now</p>
+  </div>
 </template>
 
 <template id="mh-tpl-spot">
@@ -637,6 +663,78 @@
       [0, 10, 20, FULL_RATE].forEach((t, k, all) => {
         a.append('text').attr('x', x(t)).attr('y', 16)
           .attr('text-anchor', k === 0 ? 'start' : k === all.length - 1 ? 'end' : 'middle').text(t);
+      });
+    },
+  });
+
+  dash.draw('frame-budget', (el) => { el.textContent = (1000 / FULL_RATE).toFixed(1); });
+
+  dash.draw('perf', {
+    mount: () => ({ animated: false }),
+    update: (el, state) => {
+      const d = dash.data('perf');
+      K.settle(el, d);
+      if (d.status !== 'ok' || !d.data.length) { el.replaceChildren(); return; }
+      // One row per route: its first build is "before", its last "now".
+      const routes = [];
+      d.data.forEach((r, i) => {
+        let g = routes.find((x) => x.route === r.route);
+        if (!g) { g = { route: r.route, rows: [] }; routes.push(g); }
+        g.rows.push({ r, i });
+      });
+      const list = document.createElement('div');
+      list.className = 'mh-spots';
+      const items = routes.filter((g) => g.rows.length >= 2).map((g) => {
+        const before = g.rows[0], now = g.rows[g.rows.length - 1];
+        const node = K.fromTemplate('mh-tpl-perf');
+        if (!node) return null;
+        K.fillSlot(node, 'route', g.route, 'perf', 'route', now.i);
+        K.fillSlot(node, 'before', K.fmtNum(before.r.mac_ms), 'perf', 'mac_ms', before.i);
+        K.fillSlot(node, 'now', K.fmtNum(now.r.mac_ms), 'perf', 'mac_ms', now.i);
+        K.fillSlot(node, 'ps2', K.fmtNum(now.r.ps2_ms), 'perf', 'ps2_ms', now.i);
+        K.fillSlot(node, 'ratio-before', K.fmtNum(before.r.ratio), 'perf', 'ratio', before.i);
+        K.fillSlot(node, 'ratio-now', K.fmtNum(now.r.ratio), 'perf', 'ratio', now.i);
+        list.append(node);
+        return { before: before.r, now: now.r, svg: node.querySelector('svg') };
+      }).filter(Boolean);
+      const axis = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      axis.setAttribute('class', 'mh-axis');
+      axis.setAttribute('aria-hidden', 'true');
+      list.append(axis);
+      el.replaceChildren(list);
+
+      const budget = 1000 / FULL_RATE;
+      const width = list.clientWidth || el.clientWidth || 320;
+      const R = 6;
+      const top = Math.max(budget, ...items.map((t) => t.before.mac_ms)) * 1.04;
+      const x = d3.scaleLinear([0, top], [R + 1, width - R - 1]);
+      const motion = !state.animated && window.matchMedia('(prefers-reduced-motion: no-preference)').matches;
+      state.animated = true;
+      items.forEach(({ before, now, svg }) => {
+        if (!svg) return;
+        const g = d3.select(svg).attr('width', width).attr('viewBox', `0 0 ${width} 18`);
+        g.selectAll('*').remove();
+        g.append('line').attr('x1', x(0)).attr('x2', x(top)).attr('y1', 9).attr('y2', 9)
+          .style('stroke', 'var(--cds-chart-grid)').attr('stroke-width', 1);
+        g.append('line').attr('x1', x(budget)).attr('x2', x(budget)).attr('y1', 0).attr('y2', 18)
+          .style('stroke', 'var(--cds-chart-reference)').attr('stroke-dasharray', '3 3');
+        g.append('rect').attr('x', x(now.ps2_ms) - 1.5).attr('y', 2).attr('width', 3).attr('height', 14).attr('rx', 1)
+          .style('fill', 'var(--color-fg)');
+        const link = g.append('line').attr('x1', x(before.mac_ms)).attr('x2', x(motion ? before.mac_ms : now.mac_ms))
+          .attr('y1', 9).attr('y2', 9).style('stroke', 'var(--cds-chart-muted)').attr('stroke-width', 3);
+        g.append('circle').attr('cx', x(before.mac_ms)).attr('cy', 9).attr('r', R - 1).style('fill', 'var(--cds-chart-muted)');
+        const dot = g.append('circle').attr('cx', x(motion ? before.mac_ms : now.mac_ms)).attr('cy', 9).attr('r', R)
+          .style('fill', dash.colors[0]);
+        if (motion) {
+          link.transition().duration(900).ease(d3.easeCubicOut).attr('x2', x(now.mac_ms));
+          dot.transition().duration(900).ease(d3.easeCubicOut).attr('cx', x(now.mac_ms));
+        }
+      });
+      const a = d3.select(axis).attr('width', width).attr('viewBox', `0 0 ${width} 26`);
+      const ticks = [0, 10, 20, 30].filter((t) => t <= top);
+      ticks.forEach((t, k) => {
+        a.append('text').attr('x', x(t)).attr('y', 16)
+          .attr('text-anchor', k === 0 ? 'start' : 'middle').text(t);
       });
     },
   });

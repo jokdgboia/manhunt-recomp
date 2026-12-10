@@ -1,24 +1,39 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Upscaled movies and a clearer dashboard",
-  "why": "Your requests: upscale one cutscene to see how it looks, then the others with comparisons, and redo this dashboard to explain what was done with examples and show how much is left.",
-  "updated": "2026-12-10T13:10:00+01:00",
+  "task": "Overall performance",
+  "why": "Your request: improve general performance overall, not one part. The 3D vector unit set the limit everywhere: its translated code took 2.16 times the PS2's own time.",
+  "updated": "2026-12-10T17:35:00+01:00",
   "steps": [
    {
-    "step": "Mall intro upscaled as a preview",
+    "step": "Performance test set",
     "status": "done",
-    "detail": "The light upscaling model removes the movie's blocky compression and keeps the camcorder scanlines. 48 seconds, 94 MB, made in 10 minutes."
+    "detail": "Three routes (opening cutscene, scene 2, your Mall save) measured the same way for every build: frame rate, 3D time per frame on the Mac and on a PS2, CPU, memory, sound gaps."
    },
    {
-    "step": "The other 20 movies, with comparisons",
-    "status": "in progress",
-    "detail": "Running in the background for about 2.5 hours and pausing whenever the game runs. Each movie gets an upscaled video and a split original/upscaled one, about 3 GB in all."
+    "step": "Faster unpacking of 3D data",
+    "status": "done",
+    "detail": "A tight loop per data format for the common case, checked against the general one (590,000 unpacks equal): 7% less 3D time."
    },
    {
-    "step": "This dashboard redone",
+    "step": "Lean flags and known-clean inputs",
     "status": "done",
-    "detail": "Progress at a glance, what is left, and every milestone with a before-and-after example."
+    "detail": "The game never reads most of the flags the 3D unit computes; they are now computed only where they can be seen, and inputs already known clean skip their checks. Exact: 2.7 million blocks compared equal. 15% less."
+   },
+   {
+    "step": "Build tuned to how the game runs",
+    "status": "done",
+    "detail": "A profile-guided build for the M4, from recordings of the three routes: another 11%. In all the 3D work takes 30% less time and the game about 15% less CPU."
+   },
+   {
+    "step": "Pictures checked, play copy updated",
+    "status": "done",
+    "detail": "The regression routes show the same pictures, no freezes, full speed; your play copy has the new build (engine 3bde99e)."
+   },
+   {
+    "step": "Confirm in the Mall",
+    "status": "waiting",
+    "detail": "Your save state where it ran at 20 frames a second shows whether those drops are gone."
    }
   ]
  },
@@ -478,6 +493,18 @@
    "area": "Tools",
    "change": "Dashboard redone: progress at a glance (milestones by area, scenes played from your memory card), what is left and what it needs, and every milestone with a before-and-after example; frame rates at the hardest spots as a chart",
    "effect": "36 milestones tracked: how much is done and how much is left in one view"
+  },
+  {
+   "when": "2026-12-10T17:40:00+01:00",
+   "area": "Speed",
+   "change": "3D vector unit work 30% cheaper: a fast path for unpacking 3D data, flags computed only where the game can read them, no re-checks of inputs known clean, and a build tuned to recordings of the game (profile-guided, for the M4)",
+   "effect": "Mac time per frame for the 3D work: 17.8 -> 11.8 ms in the opening cutscene, 23.6 -> 16.4 ms at your Mall save (PS2: 8 and 11 ms); about 15% less CPU; every translated block checked equal to the exact reference"
+  },
+  {
+   "when": "2026-12-10T16:45:00+01:00",
+   "area": "Movies",
+   "change": "All 21 movies upscaled 4 times with the light model, each with a side-by-side comparison video",
+   "effect": "3.0 GB in recomp/movies_hd, made in about 3 hours while pausing during tests"
   }
  ],
  "backlog": [
@@ -700,12 +727,21 @@
   },
   {
    "area": "speed",
+   "milestone": "Cheaper 3D unit work",
+   "status": "done",
+   "when": "2026-12-10",
+   "before": "The PS2's 3D vector unit took 2.16 times its PS2 time on one Mac core",
+   "after": "1.5 times: 30% less, from four changes, each checked against the exact reference (2.7 million blocks equal)",
+   "needs": ""
+  },
+  {
+   "area": "speed",
    "milestone": "Drops in the Mall",
    "status": "in progress",
    "when": "2026-12-08",
    "before": "34 of 983 two-second stretches of your session ran at 20 frames a second",
-   "after": "Cause narrowed down to when a frame's 3D work is reported finished",
-   "needs": "A save state (F5) taken where it runs at 20"
+   "after": "The 3D work behind them is now 30% cheaper: a heavy frame should take about 23 ms instead of 34, under the 33 ms limit",
+   "needs": "Your save state (F5) at a spot where it ran at 20, to confirm"
   },
   {
    "area": "play",
@@ -857,7 +893,7 @@
    "status": "in progress",
    "when": "2026-12-10",
    "before": "640x480 movies with blocky compression",
-   "after": "All 21 being upscaled 4 times, each with a side-by-side comparison, for you to judge",
+   "after": "All 21 upscaled 4 times, each with a side-by-side comparison (3 GB in recomp/movies_hd), for you to judge",
    "needs": "Your verdict; then the game could play them in place of the originals"
   },
   {
@@ -972,5 +1008,31 @@
    "status": "open",
    "note": "34 of 983 two-second stretches at 20-22"
   }
- ]
+ ],
+ "perf": {
+  "routes": [
+   [
+    "cutscene",
+    "Opening cutscene"
+   ],
+   [
+    "scene2",
+    "Scene 2 walk"
+   ],
+   [
+    "mall",
+    "Mall (your save)"
+   ]
+  ],
+  "builds": [
+   [
+    "base",
+    "Before"
+   ],
+   [
+    "m-step4",
+    "Now"
+   ]
+  ]
+ }
 }

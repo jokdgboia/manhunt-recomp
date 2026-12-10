@@ -570,6 +570,41 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   mixing, scheduler bookkeeping, DMA chain copies into job vectors ~3%), main/window thread
   23% (a quarter of it in the GL driver). Parked GCD workers show `start_wqthread + 0`:
   not work. Release builds are -O3 with LTO, no PGO, generic arm64 target.
+- **A performance test set before optimising (2026-12-10, `tools/perf.py`).** Three
+  routes (opening cutscene, scene 2 walk, a Mall save state loaded at 16 s with
+  `PS2X_SAVESTATE_AT=load:16` from a copy of the player's state), each measured in a fixed
+  window: share of 2-s windows at 30 fps, lowest speed, sound gaps, the frame log's 3D unit
+  time per game frame on the Mac and on a PS2 (ratio = the translation's cost), the 3D
+  worker's busy share, CPU cores (ps cpu time over the window) and memory. Interleave the
+  builds route by route (drift hits all alike), and judge by the Mac/PS2 ratio of the 3D
+  work, which stays put when the content differs a little between runs. A movie upscaler
+  in the background pauses while a binary whose path starts with the play copy's runs:
+  measure clones named `recomp/play/ps2EntryRunner.perf-*`, removed afterwards. A relative
+  `--runner` failed silently at first: the game starts in recomp/game.
+- **What paid, measured (3D Mac ms per frame p50, ratio to the PS2's time):** base 17.8 /
+  14.4 / 23.6 ms (x2.16 / x2.26 / x2.16 for cutscene / scene 2 / Mall).
+  (1) VIF1 UNPACK fast path (no MASK, MODE 0, CL >= WL: one templated loop per format,
+  `PS2X_VIF_UNPACK_CHECK=1` runs both and compares the 16 KB: 590k unpacks equal): ~7%.
+  (2) Verbose-log switch off (per-vertex debug counters) and `-mcpu=apple-m4`: no
+  measurable change on the 3D thread (kept, free). (3) An experiment that dropped MAC and
+  status flags from every block (not exact) showed what the flags cost: x1.5-1.6, a
+  quarter of the 3D time. A scan of all captured microcode: the status flag is never read,
+  the MAC flag only by FMAND (59 of 60 images). So each block got an exact **lean
+  variant**: no status bits; MAC flags only for the FMAC ops a reader can see (at a
+  reader in pair k: the last FMAC op at or before k-4 and those in k-3..k-1; after the
+  block: the last at or before n-4 and those in the last three pairs); the others store
+  values only (exact path for denormal/infinite lanes and out-of-range products, which
+  are what changes a value; zeros and FLT_MAX differ in flags only under round-toward-zero).
+  Used per micro memory generation where nothing reads the status flag; the checker skips
+  only the status bits: 2.7M blocks equal. Plus **known-normalised operands**: a lane last
+  written in the block by an FMAC op, MAX/MINI, ABS or ITOF skips normalizeOperand (45% of
+  the N/N4 calls). Together x1.74 / x1.81 / x1.69. (4) **Profile-guided build** (clang
+  instrumented build, the three routes, `llvm-profdata merge`, rebuild with the profile;
+  the instrumented build writes its counts every 10 s since test runs end with SIGTERM):
+  x1.55 / x1.60 / x1.49, i.e. 11.8 / 10.2 / 16.4 ms. In all: the 3D work takes ~30% less
+  time, the process 15% fewer cores (1.55 -> 1.29 at the Mall spot), the binary 224 -> 178 MB.
+  A profile goes stale as the code changes: collect it again after big changes
+  (`PS2X_PGO=generate`, then `use` with `PS2X_PGO_PROFILE`).
 - **VU1 on several cores: tried, does not pay for Manhunt.** The unit of work: an MSCAL
   with the MSCNTs and VIF writes up to the next MSCAL (~170 per frame, most work in
   MSCNTs: RenderWare continues its program per batch with registers intact). Tests

@@ -3,7 +3,7 @@
 
 Run from anywhere:  python3 tools/recomp_stats.py
 Writes recomp/dashboard/{stages,metrics,maps,errors,current,changes,speed,timesplit,
-milestones,spots,scenes}.json,
+milestones,spots,scenes,perf}.json,
 each {rows, meta}.
 Only counts and step names are written; no machine-specific paths.
 
@@ -374,6 +374,29 @@ milestone_rows = [{'order': i + 1, 'area': m['area'], 'milestone': m['milestone'
                   for i, m in enumerate(notes.get('milestones', []))]
 spot_rows = [{'order': i + 1, **sp} for i, sp in enumerate(notes.get('spots', []))]
 
+def perf_rows_from(notes):
+    """3D unit time per game frame per route, for the builds notes.json names
+    (perf: {routes: [[id, name]], builds: [[label, name]]}), from tools/perf.py
+    results (recomp/perf/LABEL/ROUTE.json): Mac ms (p50), PS2 ms (p50), ratio."""
+    spec = notes.get('perf', {})
+    rows = []
+    for route, route_name in spec.get('routes', []):
+        for label, build_name in spec.get('builds', []):
+            path = p('recomp', 'perf', label, f'{route}.json')
+            try:
+                r = json.load(open(path))
+            except (FileNotFoundError, json.JSONDecodeError):
+                continue
+            vu1 = r.get('vu1') or {}
+            if not vu1.get('mac_ms'):
+                continue
+            rows.append({'route': route_name, 'build': build_name, 'mac_ms': vu1['mac_ms'][0],
+                         'ps2_ms': vu1['ps2_ms'][0], 'ratio': vu1['ratio'], 'cores': r.get('cores')})
+    return rows
+
+
+perf_rows = perf_rows_from(notes)
+
 
 LEVEL_MARKERS = ('Untextured polys in this level', 'JURY_T')
 LEVEL_DRAWN_FROM = datetime.datetime(2026, 11, 24, 12, 0, tzinfo=datetime.timezone.utc)
@@ -477,7 +500,7 @@ os.makedirs(OUT, exist_ok=True)
 for name, rows in (('stages', stage_rows), ('metrics', metrics_rows), ('maps', maps_rows), ('errors', error_rows),
                    ('current', current_rows), ('backlog', backlog_rows), ('changes', change_rows), ('speed', speed_rows),
                    ('timesplit', split_rows), ('milestones', milestone_rows), ('spots', spot_rows),
-                   ('scenes', scene_rows)):
+                   ('scenes', scene_rows), ('perf', perf_rows)):
     with open(os.path.join(OUT, f'{name}.json'), 'w') as f:
         json.dump({'rows': rows, 'meta': meta}, f, indent=1)
 print(f'{now}: {sum(r["status"] == "done" for r in stage_rows)}/{len(stage_rows)} steps done, '
