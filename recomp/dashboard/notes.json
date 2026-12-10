@@ -471,6 +471,12 @@
    "area": "Textures",
    "change": "Text in textures checked with the Mac's text recognition; 33 signs whose words the upscaler changed now use a plain sharpened upscale",
    "effect": "Signs read as in the original instead of gibberish"
+  },
+  {
+   "when": "2026-12-10T12:10:00+01:00",
+   "area": "Movies",
+   "change": "Upscaled preview of the Mall intro movie: 4x with Upscayl's light model (it removes the MPEG blocking and keeps the camcorder scanlines; the big models looked no better at 10x the time), the movie's own sound pulled out of the PS2 container, plus a split original/upscaled comparison. New tool for any of the 21 movies; frames go through in batches so little disk is used",
+   "effect": "Two 48-second 2560x1920 videos in recomp/movies_hd/, 94 MB each, made in 10 minutes"
   }
  ],
  "backlog": [

@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-10T12:10:00+01:00",
+   "area": "Movies",
+   "change": "Upscaled preview of the Mall intro movie: 4x with Upscayl's light model (it removes the MPEG blocking and keeps the camcorder scanlines; the big models looked no better at 10x the time), the movie's own sound pulled out of the PS2 container, plus a split original/upscaled comparison. New tool for any of the 21 movies; frames go through in batches so little disk is used",
+   "effect": "Two 48-second 2560x1920 videos in recomp/movies_hd/, 94 MB each, made in 10 minutes"
+  },
+  {
    "when": "2026-12-08T10:50:11+01:00",
    "area": "Picture",
    "change": "4:3 for menus and title cards decided by what is on screen (no second of widescreen first); TV static keeps the current shape",
@@ -458,7 +464,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-08T09:57:30Z"
+   "value": "2026-12-10T11:10:14Z"
   }
  ]
 }
