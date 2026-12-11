@@ -2,39 +2,48 @@
  "rows": [
   {
    "order": 1,
-   "step": "Where the game keeps unlocked scenes",
+   "step": "Reproduce it",
    "status": "done",
-   "detail": "Each save holds one record per scene with a 'completed' flag and the star rating, and no checksum. Found by searching 32 of your saves for the star ratings the Select Scene menu showed.",
-   "task": "Test the scenes ahead, and save states with slots",
-   "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
-   "updated": "2026-12-11T12:45:00+01:00"
+   "detail": "A new game with the reporter movie skipped 4-6 s in, scripted: the camcorder intro stops at its first camera cut every time.",
+   "task": "The black world after a late movie skip",
+   "why": "Your choice this afternoon: fix the bug that reproduces every time, since it looked like the same fault as the Mall's stuck start after the zoo, which is hard to reproduce.",
+   "updated": "2026-12-11T15:55:00+01:00"
   },
   {
    "order": 2,
-   "step": "A test card with every scene unlocked",
+   "step": "Find what stops",
    "status": "done",
-   "detail": "tools/card_unlock.py copies a card backup and marks all 20 scenes completed in the copy; your own card and saves are never touched.",
-   "task": "Test the scenes ahead, and save states with slots",
-   "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
-   "updated": "2026-12-11T12:45:00+01:00"
+   "detail": "Logging the intro's event lists showed the player's timed camera events stop being queued at the first cut.",
+   "task": "The black world after a late movie skip",
+   "why": "Your choice this afternoon: fix the bug that reproduces every time, since it looked like the same fault as the Mall's stuck start after the zoo, which is hard to reproduce.",
+   "updated": "2026-12-11T15:55:00+01:00"
   },
   {
    "order": 3,
-   "step": "A test run for every scene",
+   "step": "Find why",
    "status": "done",
-   "detail": "20 runs through the main menu's Select Scene. The 8 scenes you have not reached all load and play at full speed with no sound gaps in play; the only slow moments are while their intro movies load. Their pictures are kept as references.",
-   "task": "Test the scenes ahead, and save states with slots",
-   "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
-   "updated": "2026-12-11T12:45:00+01:00"
+   "detail": "The game's clock started at about -6 s: it is made from the CPU's performance counter, which the game reads as a signed number and restarts every frame, but not during a movie and the level load behind it. Past 7.3 s it turns negative, and the camera events waited for a time 4.3 million seconds away.",
+   "task": "The black world after a late movie skip",
+   "why": "Your choice this afternoon: fix the bug that reproduces every time, since it looked like the same fault as the Mall's stuck start after the zoo, which is hard to reproduce.",
+   "updated": "2026-12-11T15:55:00+01:00"
   },
   {
    "order": 4,
-   "step": "Save states: four slots kept between sessions",
+   "step": "Fix and check",
    "status": "done",
-   "detail": "F6 picks a slot and shows when it was saved; F5 saves, F9 loads. Your save state from 9 Dec is slot 1, untouched. Tested across sessions: a state saved in one run and loaded in a fresh one continues with the same pictures, and yours loads and runs at 30 fps.",
-   "task": "Test the scenes ahead, and save states with slots",
-   "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
-   "updated": "2026-12-11T12:45:00+01:00"
+   "detail": "The counter now holds at its top value instead of turning negative (for this game only). The late skip plays exactly like an early one, and the other test runs (the opening, scene 2, the Mall, a scene you have not reached) are unchanged, at full speed. A new test run keeps the late skip checked.",
+   "task": "The black world after a late movie skip",
+   "why": "Your choice this afternoon: fix the bug that reproduces every time, since it looked like the same fault as the Mall's stuck start after the zoo, which is hard to reproduce.",
+   "updated": "2026-12-11T15:55:00+01:00"
+  },
+  {
+   "order": 5,
+   "step": "The Mall's stuck start after the zoo",
+   "status": "in progress",
+   "detail": "Most likely the same fault (a 48-second movie and a load behind it); confirmed only when someone carries straight on from the zoo's end.",
+   "task": "The black world after a late movie skip",
+   "why": "Your choice this afternoon: fix the bug that reproduces every time, since it looked like the same fault as the Mall's stuck start after the zoo, which is hard to reproduce.",
+   "updated": "2026-12-11T15:55:00+01:00"
   }
  ],
  "meta": [
@@ -50,7 +59,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T11:37:51Z"
+   "value": "2026-12-11T14:41:27Z"
   }
  ]
 }

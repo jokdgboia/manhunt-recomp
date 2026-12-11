@@ -4,7 +4,7 @@
    "order": 1,
    "item": "Stuck black screen at the start of the Mall after finishing the zoo",
    "status": "in progress",
-   "detail": "After the zoo's outro movie, the save and the Mall's movie, the camcorder intro stops and the screen stays empty. Loading the end-of-zoo save from the menu works. Needs a save state from before the zoo's end to find the cause.",
+   "detail": "Most likely the same cause as the late movie skip (a 48-second movie and the level load behind it), fixed 2026-12-11; to confirm by carrying straight on from the zoo's end. Workaround meanwhile: Load Game, newest save.",
    "added": "2026-12-07"
   },
   {
@@ -87,8 +87,8 @@
   {
    "order": 13,
    "item": "Black world in the new-game intro after a late movie skip",
-   "status": "to do",
-   "detail": "Skip the reporter movie 4-6 s in and let the title card play: the 3D world is not drawn from the first camera cut on. Reproducible; earlier skips are fine. Causes ruled out so far: NaN floats, late movie sound, disc streaming.",
+   "status": "done",
+   "detail": "Fixed 2026-12-11. The game's millisecond clock reads the CPU's performance counter as a signed number and restarts it every frame, but not during a movie and the load behind it; past 7.3 s the clock went negative and the intro's timed camera events never fired again. The counter now holds at its top value. Test run: intro-lateskip.",
    "added": ""
   },
   {
@@ -133,7 +133,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T11:37:51Z"
+   "value": "2026-12-11T14:41:27Z"
   }
  ]
 }

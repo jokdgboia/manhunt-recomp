@@ -35,6 +35,11 @@ ROUTES = {
                   shots=[2100, 2500, 3300, 4500, 4700, 6200, 7500],
                   # Camcorder static differs in every run: allow more there.
                   loose={2100: 0.35, 2500: 0.35}),
+    # The same new game with the reporter movie skipped 4-6 s in: the level load
+    # behind the movie then outlasts 2^31 cycles of the performance counter the
+    # game's clock reads (a black world until 2026-12-11; section 14).
+    'intro-lateskip': dict(seconds=90, card='scene2', presses='v880:X,v1200:X,v1680:X',
+                           shots=[2500, 3300, 4500], loose={2500: 0.35}),
     # Play from the player's saved checkpoint (main menu "Play"), then wander.
     'continue': dict(seconds=140, card='player-2026-11-26',
                      presses='v880:X,v1200:X'
@@ -127,9 +132,11 @@ def select_scene_presses(scene):
 
 for _scene in range(1, 21):
     _presses, _start = select_scene_presses(_scene)
+    # The shot just after the choice can land on the TV static between scenes
+    # (random in every run): for looking at only, like the late ones.
     ROUTES[f'scene-{_scene:02d}'] = dict(seconds=150, card=SELECT_CARD, presses=_presses,
                                          shots=[_start - 10] + list(range(_start + 300, 8701, 300)),
-                                         loose={v: 1.0 for v in range(_start + 2700, 8701, 300)})
+                                         loose={_start + 300: 1.0, **{v: 1.0 for v in range(_start + 2700, 8701, 300)}})
 
 # Shots are compared as 64x48 thumbnails (grain, scan lines and one-pixel
 # shifts average out); an image counts as changed when over a tenth of the

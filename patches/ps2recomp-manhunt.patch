@@ -6874,7 +6874,7 @@ index 0000000..f971756
 +
 +#endif
 diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
-index c5e31c4..3b8069c 100644
+index c5e31c4..0cbd5f4 100644
 --- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
 @@ -1,9 +1,42 @@
@@ -6920,7 +6920,7 @@ index c5e31c4..3b8069c 100644
  #include <cassert>
  #include <cstring>
  #include <limits>
-@@ -72,6 +105,230 @@ namespace
+@@ -72,6 +105,246 @@ namespace
      }
  }
  
@@ -6935,18 +6935,34 @@ index c5e31c4..3b8069c 100644
 +    R5900Context *s_perfContext = nullptr;
 +    uint64_t s_perfOffset = 0u;
 +    uint32_t s_perfLastValue = 0u;
++    // ps2xSetPerfCounterSaturates: hold the counter at 0x7FFFFFFF instead of
++    // letting it run into bit 31 (the overflow flag). Manhunt's millisecond timer
++    // reads it as a signed number and restarts it every frame, but not during a
++    // movie and the level load behind it: past 2^31 cycles (7.3 s) its clock went
++    // negative, the intro's timed camera events waited for a time ~4.3 million s
++    // away and the intro stopped at its first camera cut (black world after a
++    // late movie skip; the Mall's start after the zoo). Opt-in per game.
++    std::atomic<bool> s_perfSaturates{false};
++
++    uint32_t perfValue(uint64_t eeCycle) noexcept
++    {
++        const uint64_t value = eeCycle - s_perfOffset;
++        if (s_perfSaturates.load(std::memory_order_relaxed) && value > 0x7FFFFFFFull)
++            return 0x7FFFFFFFu;
++        return static_cast<uint32_t>(value);
++    }
 +
 +    void syncPerfCounter(R5900Context &context, uint64_t eeCycle) noexcept
 +    {
 +        if (context.cop0_perf != s_perfLastValue)
 +            s_perfOffset = eeCycle - context.cop0_perf; // the game wrote it
-+        s_perfLastValue = static_cast<uint32_t>(eeCycle - s_perfOffset);
++        s_perfLastValue = perfValue(eeCycle);
 +        context.cop0_perf = s_perfLastValue;
 +    }
 +
 +    void beginPerfContext(R5900Context &context, uint64_t eeCycle) noexcept
 +    {
-+        s_perfLastValue = static_cast<uint32_t>(eeCycle - s_perfOffset);
++        s_perfLastValue = perfValue(eeCycle);
 +        context.cop0_perf = s_perfLastValue;
 +        s_perfContext = &context;
 +    }
@@ -7151,7 +7167,7 @@ index c5e31c4..3b8069c 100644
  EeScheduler::EeScheduler(PS2Runtime &runtime)
      : m_runtime(runtime)
  {
-@@ -152,14 +409,156 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
+@@ -152,14 +425,156 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
      publishSnapshot();
  }
  
@@ -7309,7 +7325,7 @@ index c5e31c4..3b8069c 100644
          if (m_stopRequested.load(std::memory_order_acquire))
          {
              break;
-@@ -234,6 +633,9 @@ void EeScheduler::run()
+@@ -234,6 +649,9 @@ void EeScheduler::run()
              {
                  GuestInvocation completed = std::move(running->invocations.back());
                  running->invocations.pop_back();
@@ -7319,7 +7335,7 @@ index c5e31c4..3b8069c 100644
                  if (completed.onComplete)
                  {
                      try
-@@ -254,7 +656,35 @@ void EeScheduler::run()
+@@ -254,7 +672,35 @@ void EeScheduler::run()
              continue;
          }
  
@@ -7356,7 +7372,7 @@ index c5e31c4..3b8069c 100644
          {
              GuestInvocation invocation = std::move(m_pendingInvocations.front());
              m_pendingInvocations.pop_front();
-@@ -262,6 +692,8 @@ void EeScheduler::run()
+@@ -262,6 +708,8 @@ void EeScheduler::run()
              {
                  SET_GPR_U32(&invocation.context, 29, invocationStackTop());
              }
@@ -7365,7 +7381,7 @@ index c5e31c4..3b8069c 100644
              running->invocations.push_back(std::move(invocation));
              continue;
          }
-@@ -287,33 +719,95 @@ void EeScheduler::run()
+@@ -287,33 +735,95 @@ void EeScheduler::run()
          }
          PS2Runtime::RecompiledFunction function = m_runtime.lookupFunction(context.pc);
  
@@ -7462,7 +7478,7 @@ index c5e31c4..3b8069c 100644
          if (m_rescheduleRequested && m_currentThreadId != 0)
          {
              GuestThread *preempted = currentThread();
-@@ -338,6 +832,13 @@ void EeScheduler::requestStop()
+@@ -338,6 +848,13 @@ void EeScheduler::requestStop()
      m_eventCv.notify_all();
  }
  
@@ -7476,7 +7492,7 @@ index c5e31c4..3b8069c 100644
  void EeScheduler::postEvent(EeEvent event)
  {
      if (event.type == EeEventType::Stop)
-@@ -349,18 +850,76 @@ void EeScheduler::postEvent(EeEvent event)
+@@ -349,18 +866,76 @@ void EeScheduler::postEvent(EeEvent event)
      {
          std::lock_guard lock(m_eventMutex);
          m_events.push_back(event);
@@ -7554,7 +7570,7 @@ index c5e31c4..3b8069c 100644
          return true;
      }
  
-@@ -368,6 +927,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
+@@ -368,6 +943,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
      if (nextEventCycle != 0u && m_eeCycle >= nextEventCycle)
      {
          m_checkpointPending.store(true, std::memory_order_release);
@@ -7562,7 +7578,7 @@ index c5e31c4..3b8069c 100644
          return true;
      }
  
-@@ -381,6 +941,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
+@@ -381,6 +957,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
      {
          m_rescheduleRequested = true;
          m_timeSliceExpired = true;
@@ -7570,7 +7586,7 @@ index c5e31c4..3b8069c 100644
          return true;
      }
  
-@@ -392,8 +953,31 @@ void EeScheduler::accountCycles(uint32_t cycles) noexcept
+@@ -392,8 +969,31 @@ void EeScheduler::accountCycles(uint32_t cycles) noexcept
  {
      const uint64_t elapsed = std::max<uint64_t>(1u, cycles);
      m_eeCycle += elapsed;
@@ -7604,7 +7620,7 @@ index c5e31c4..3b8069c 100644
      if (m_pendingEeTimerInterrupts != 0u)
      {
          m_checkpointPending.store(true, std::memory_order_release);
-@@ -757,6 +1341,23 @@ int EeScheduler::rotateReadyQueue(int priority, bool interruptSafe)
+@@ -757,6 +1357,23 @@ int EeScheduler::rotateReadyQueue(int priority, bool interruptSafe)
      GuestThread *self = currentThread();
      if (self && self->currentPriority == priority)
      {
@@ -7628,7 +7644,7 @@ index c5e31c4..3b8069c 100644
          enqueueReady(*self);
          m_currentThreadId = 0;
          m_rescheduleRequested = true;
-@@ -1098,6 +1699,34 @@ int EeScheduler::cancelAlarm(int id)
+@@ -1098,6 +1715,34 @@ int EeScheduler::cancelAlarm(int id)
      return KE_OK;
  }
  
@@ -7663,7 +7679,7 @@ index c5e31c4..3b8069c 100644
  void EeScheduler::queueInvocation(GuestInvocation invocation)
  {
      assertExecutor();
-@@ -1256,6 +1885,19 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
+@@ -1256,6 +1901,19 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
  {
      assertExecutor();
      const uint32_t mask = dmac ? m_enabledDmacMask : m_enabledIntcMask;
@@ -7683,7 +7699,7 @@ index c5e31c4..3b8069c 100644
      if (cause < 32u && (mask & (1u << cause)) == 0u)
      {
          return;
-@@ -1273,6 +1915,20 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
+@@ -1273,6 +1931,20 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
      }
      std::sort(matching.begin(), matching.end(), [](const EeIrqHandler &left, const EeIrqHandler &right)
                { return left.order < right.order; });
@@ -7704,7 +7720,7 @@ index c5e31c4..3b8069c 100644
      for (const EeIrqHandler &handler : matching)
      {
          GuestInvocation invocation{};
-@@ -1324,10 +1980,16 @@ uint32_t EeScheduler::setGsVSyncCallback(uint32_t callback, uint32_t gp, uint32_
+@@ -1324,10 +1996,16 @@ uint32_t EeScheduler::setGsVSyncCallback(uint32_t callback, uint32_t gp, uint32_
  {
      blockCurrent(EeWaitState{
          EeWaitReason::VSync,
@@ -7722,7 +7738,7 @@ index c5e31c4..3b8069c 100644
  void EeScheduler::completeVSync(uint64_t tick)
  {
      assertExecutor();
-@@ -1350,6 +2012,8 @@ void EeScheduler::completeVSync(uint64_t tick)
+@@ -1350,6 +2028,8 @@ void EeScheduler::completeVSync(uint64_t tick)
          const int result = wait.fixedResult >= 0
                                 ? wait.fixedResult
                                 : static_cast<int>((tick - 1u) & 1u);
@@ -7731,7 +7747,7 @@ index c5e31c4..3b8069c 100644
          makeReady(*waiter, result, false);
      }
      publishSnapshot();
-@@ -1740,9 +2404,36 @@ void EeScheduler::applyPendingPreemption()
+@@ -1740,9 +2420,36 @@ void EeScheduler::applyPendingPreemption()
      m_timeSliceExpired = false;
  }
  
@@ -7768,7 +7784,7 @@ index c5e31c4..3b8069c 100644
      processDueDeadlines();
      const uint32_t timerInterrupts = m_pendingEeTimerInterrupts;
      m_pendingEeTimerInterrupts = 0u;
-@@ -1753,22 +2444,32 @@ void EeScheduler::processPendingEvents()
+@@ -1753,22 +2460,32 @@ void EeScheduler::processPendingEvents()
              dispatchIrq(false, 9u + timer);
          }
      }
@@ -7811,7 +7827,7 @@ index c5e31c4..3b8069c 100644
      }
      applyPendingPreemption();
  }
-@@ -1777,11 +2478,18 @@ void EeScheduler::processDueDeadlines()
+@@ -1777,11 +2494,18 @@ void EeScheduler::processDueDeadlines()
  {
      for (;;)
      {
@@ -7831,7 +7847,7 @@ index c5e31c4..3b8069c 100644
              for (const ScheduledEvent &item : m_deadlines)
              {
                  if (item.deadlineCycle <= m_eeCycle &&
-@@ -1798,11 +2506,18 @@ void EeScheduler::processDueDeadlines()
+@@ -1798,11 +2522,18 @@ void EeScheduler::processDueDeadlines()
                  return;
              }
  
@@ -7850,7 +7866,7 @@ index c5e31c4..3b8069c 100644
                  if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
                  {
                      updateNextDeadline();
-@@ -1847,11 +2562,21 @@ void EeScheduler::processDueDeadlines()
+@@ -1847,11 +2578,21 @@ void EeScheduler::processDueDeadlines()
          {
              if (scheduled.event.type == EeEventType::VBlankStart)
              {
@@ -7874,7 +7890,7 @@ index c5e31c4..3b8069c 100644
                                EeEvent{EeEventType::VBlankStart, 0, 0});
              }
              processEvent(scheduled.event);
-@@ -1867,8 +2592,23 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1867,8 +2608,23 @@ void EeScheduler::processEvent(const EeEvent &event)
          requestStop();
          break;
      case EeEventType::VBlankStart:
@@ -7898,7 +7914,7 @@ index c5e31c4..3b8069c 100644
          if ((m_vsyncTick & 1u) != 0u)
          {
              m_runtime.memory().gs().csr.fetch_or(0x2000ull, std::memory_order_acq_rel);
-@@ -1902,6 +2642,7 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1902,6 +2658,7 @@ void EeScheduler::processEvent(const EeEvent &event)
          }
          dispatchIrq(false, 2u);
          break;
@@ -7906,7 +7922,7 @@ index c5e31c4..3b8069c 100644
      case EeEventType::ExternalWake:
          completeExternalWait(event.id, event.value, KE_OK);
          break;
-@@ -1909,6 +2650,10 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1909,6 +2666,10 @@ void EeScheduler::processEvent(const EeEvent &event)
          dispatchIrq(false, 3u);
          break;
      case EeEventType::Dmac:
@@ -7917,7 +7933,7 @@ index c5e31c4..3b8069c 100644
          break;
      case EeEventType::Alarm:
      {
-@@ -2036,9 +2781,13 @@ void EeScheduler::waitForEvent()
+@@ -2036,9 +2797,13 @@ void EeScheduler::waitForEvent()
          }
      }
  
@@ -7931,7 +7947,7 @@ index c5e31c4..3b8069c 100644
      if (!signaled)
      {
          const uint64_t elapsed = deadlineCycle > m_eeCycle ? deadlineCycle - m_eeCycle : 0u;
-@@ -2144,3 +2893,423 @@ void EeScheduler::publishIdleDebugContext()
+@@ -2144,3 +2909,430 @@ void EeScheduler::publishIdleDebugContext()
          publishDebugContext(selected->activeContext());
      }
  }
@@ -8354,6 +8370,13 @@ index c5e31c4..3b8069c 100644
 +    s_diSince = 0.0;
 +    m_checkpointPending.store(true, std::memory_order_release);
 +    publishSnapshot();
++}
++
++// Game overrides (Manhunt): performance counter 0 holds at 0x7FFFFFFF rather
++// than running into its overflow bit (see s_perfSaturates).
++void ps2xSetPerfCounterSaturates(bool on)
++{
++    s_perfSaturates.store(on, std::memory_order_relaxed);
 +}
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/Audio.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/Audio.cpp
 index e1be7d2..2c9b553 100644
@@ -25830,10 +25853,10 @@ index 563bcbd..bdc88cc 100644
  #ifdef _DEBUG
 diff --git a/ps2xRuntime/src/runner/manhunt_overrides.cpp b/ps2xRuntime/src/runner/manhunt_overrides.cpp
 new file mode 100644
-index 0000000..db807a1
+index 0000000..76e2e95
 --- /dev/null
 +++ b/ps2xRuntime/src/runner/manhunt_overrides.cpp
-@@ -0,0 +1,586 @@
+@@ -0,0 +1,755 @@
 +// Game-specific adjustments for Manhunt (NTSC-U, SLUS-208.27).
 +//
 +// GS memory layout. Manhunt asks RenderWare for 512x448, 32-bit, interlaced
@@ -25863,6 +25886,10 @@ index 0000000..db807a1
 +#include <cstdio>
 +#include <cstdlib>
 +#include <cstring>
++#include <unordered_map>
++#include <array>
++
++void ps2xSetPerfCounterSaturates(bool on); // EeScheduler.cpp
 +
 +double ps2xHostSeconds(); // ps2_pad.cpp
 +void ps2xSetWidescreen(bool on); // ps2_runtime.cpp: the window shows 16:9, the GPU redraw fixes the HUD
@@ -26330,8 +26357,154 @@ index 0000000..db807a1
 +                     used, static_cast<int32_t>(budget), read32(rdram, script + kScriptIp));
 +    }
 +
++    // PS2X_MANHUNT_INTROLOG=seconds: from then on log the character records the
++    // camcorder intro's sequencer works on (0x19cb70: manager a0, slot a1; record
++    // a0 + 0x9B28 + slot * 0x2C: +0x00 the entity, +0x0C its event codes (16-bit;
++    // 0x18 calls the camera step 0x19bf70), +0x24 how many), each time a record
++    // changes, with the entity's name (+0x54). For the black world after a late
++    // movie skip: compare a good and a bad run.
++    constexpr uint32_t kIntroSequencer = 0x19cb70u;
++    PS2Runtime::RecompiledFunction g_originalIntroSequencer = nullptr;
++
++    void introSequencer(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        static const double s_after = []()
++        {
++            const char *text = std::getenv("PS2X_MANHUNT_INTROLOG");
++            return text ? std::strtod(text, nullptr) : -1.0;
++        }();
++        const uint32_t base = argument(ctx, 4);
++        const uint32_t slot = argument(ctx, 5);
++        static bool s_first = true;
++        if (s_first)
++        {
++            s_first = false;
++            std::fprintf(stderr, "[intro] first call t=%.3f base=0x%x slot=%u (logging from %.1f s)\n",
++                         ps2xHostSeconds(), base, slot, s_after);
++        }
++        if (s_after >= 0.0 && ps2xHostSeconds() >= s_after && slot < 256u)
++        {
++            static std::unordered_map<uint64_t, std::array<uint32_t, 11>> s_last;
++            static uint32_t s_lines = 0u;
++            const uint32_t record = base + 0x9B28u + slot * 0x2Cu;
++            std::array<uint32_t, 11> words{};
++            for (uint32_t i = 0; i < words.size(); ++i)
++                words[i] = read32(rdram, record + 4u * i);
++            std::array<uint32_t, 11> &last = s_last[(static_cast<uint64_t>(base) << 32) | slot];
++            if (words != last && s_lines < 2000u)
++            {
++                last = words;
++                ++s_lines;
++                char name[24] = "?";
++                const uint32_t entity = words[0];
++                const uint32_t namePtr = entity && entity < PS2_RAM_SIZE - 0x60u ? read32(rdram, entity + 0x54u) : 0u;
++                if (namePtr != 0u && namePtr < PS2_RAM_SIZE - sizeof(name))
++                {
++                    std::memcpy(name, rdram + namePtr, sizeof(name) - 1u);
++                    name[sizeof(name) - 1u] = '\0';
++                }
++                std::fprintf(stderr, "[intro] t=%.3f base=0x%x slot=%u %s:", ps2xHostSeconds(), base, slot, name);
++                for (uint32_t w : words)
++                    std::fprintf(stderr, " %08x", w);
++                std::fprintf(stderr, "\n");
++            }
++        }
++        g_originalIntroSequencer(rdram, ctx, runtime);
++    }
++
++    // With PS2X_MANHUNT_INTROLOG also: every call that queues an event for a
++    // character (0x1a2bf0: manager a0, slot a1, event code a2, value f12; it
++    // queues nothing while the manager's word +0x6E24 is 0, for an inactive
++    // record (+0x9B2C) or a code from 0x61 up), with the caller.
++    constexpr uint32_t kIntroQueueEvent = 0x1a2bf0u;
++    // 0x1a7030(code a1, value f12): queue an event for the slot in 0x57431C
++    // (the manager 0x5672C0); nothing when that slot is negative.
++    constexpr uint32_t kIntroRequest = 0x1a7030u;
++    PS2Runtime::RecompiledFunction g_originalIntroRequest = nullptr;
++
++    void introRequest(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        static const double s_after = []()
++        {
++            const char *text = std::getenv("PS2X_MANHUNT_INTROLOG");
++            return text ? std::strtod(text, nullptr) : -1.0;
++        }();
++        static uint32_t s_lines = 0u;
++        if (s_after >= 0.0 && ps2xHostSeconds() >= s_after && s_lines < 3000u)
++        {
++            ++s_lines;
++            std::fprintf(stderr, "[introreq] t=%.3f code=0x%x value=%g slot=%d from=0x%x\n", ps2xHostSeconds(),
++                         argument(ctx, 5) & 0xFFFFu, ctx->f[12], static_cast<int32_t>(read32(rdram, 0x57431Cu)),
++                         argument(ctx, 31));
++        }
++        g_originalIntroRequest(rdram, ctx, runtime);
++    }
++    PS2Runtime::RecompiledFunction g_originalIntroQueueEvent = nullptr;
++
++    void introQueueEvent(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        static const double s_after = []()
++        {
++            const char *text = std::getenv("PS2X_MANHUNT_INTROLOG");
++            return text ? std::strtod(text, nullptr) : -1.0;
++        }();
++        static uint32_t s_lines = 0u;
++        if (s_after >= 0.0 && ps2xHostSeconds() >= s_after && s_lines < 3000u)
++        {
++            ++s_lines;
++            const uint32_t base = argument(ctx, 4);
++            const uint32_t slot = argument(ctx, 5);
++            const uint32_t active = slot < 200u ? read32(rdram, base + 0x9B2Cu + slot * 0x2Cu) : 0u;
++            std::fprintf(stderr, "[introq] t=%.3f slot=%u code=0x%x value=%g on=%u active=%u from=0x%x\n",
++                         ps2xHostSeconds(), slot, argument(ctx, 6) & 0xFFFFu, ctx->f[12], read32(rdram, base + 0x6E24u),
++                         active, argument(ctx, 31));
++        }
++        g_originalIntroQueueEvent(rdram, ctx, runtime);
++    }
++
++    // With PS2X_MANHUNT_INTROLOG also: the game's millisecond timer (0x2517b0:
++    // performance counter 0 / 294912 + the base at gp-0x4B40) when the level start
++    // reads it, and every restart of the counter (0x346cf0).
++    constexpr uint32_t kTimerRead = 0x2517b0u;
++    constexpr uint32_t kCounterStart = 0x346cf0u;
++    PS2Runtime::RecompiledFunction g_originalTimerRead = nullptr;
++    PS2Runtime::RecompiledFunction g_originalCounterStart = nullptr;
++
++    void timerRead(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        const uint32_t from = argument(ctx, 31);
++        g_originalTimerRead(rdram, ctx, runtime);
++        if (from == 0x23de14u || from == 0x23dedcu)
++            std::fprintf(stderr, "[introtimer] t=%.3f from=0x%x counter=0x%08x base=%d ms -> %d ms\n", ps2xHostSeconds(), from,
++                         ctx->cop0_perf, static_cast<int32_t>(read32(rdram, 0x54dc70u - 0x4B40u)),
++                         static_cast<int32_t>(argument(ctx, 2)));
++    }
++
++    void counterStart(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        static uint32_t s_lines = 0u;
++        if (s_lines++ < 400u)
++            std::fprintf(stderr, "[introtimer] t=%.3f counter restart from=0x%x (counter was 0x%08x)\n", ps2xHostSeconds(),
++                         argument(ctx, 31), ctx->cop0_perf);
++        g_originalCounterStart(rdram, ctx, runtime);
++    }
++
 +    void applyManhunt(PS2Runtime &runtime)
 +    {
++        {
++            // The game's millisecond timer divides performance counter 0 as a
++            // signed number and restarts it every frame, but not during a movie
++            // and the level load behind it. Past 2^31 cycles (7.3 s) the clock
++            // went negative and the intro's timed camera events never came: the
++            // black world after a movie skip 4-6 s in, and the Mall's start after
++            // the zoo. The counter now holds at 0x7FFFFFFF (PS2X_MANHUNT_PERFSAT=0: off).
++            const char *sat = std::getenv("PS2X_MANHUNT_PERFSAT");
++            if (!(sat && sat[0] == '0'))
++            {
++                ps2xSetPerfCounterSaturates(true);
++                std::fprintf(stderr, "[manhunt] the timer's performance counter holds at 2^31 cycles instead of turning negative\n");
++            }
++        }
 +        {
 +            const char *wide = std::getenv("PS2X_MANHUNT_WIDESCREEN");
 +            if (!(wide && wide[0] == '0'))
@@ -26363,6 +26536,25 @@ index 0000000..db807a1
 +                g_originalScriptSlice = runtime.lookupFunction(kScriptSlice);
 +                if (g_originalScriptSlice)
 +                    runtime.registerFunction(kScriptSlice, &scriptSlice);
++            }
++            if (std::getenv("PS2X_MANHUNT_INTROLOG"))
++            {
++                g_originalIntroSequencer = runtime.lookupFunction(kIntroSequencer);
++                if (g_originalIntroSequencer)
++                    runtime.registerFunction(kIntroSequencer, &introSequencer);
++                std::fprintf(stderr, "[manhunt] intro sequencer log %s\n", g_originalIntroSequencer ? "on" : "unavailable");
++                g_originalIntroQueueEvent = runtime.lookupFunction(kIntroQueueEvent);
++                if (g_originalIntroQueueEvent)
++                    runtime.registerFunction(kIntroQueueEvent, &introQueueEvent);
++                g_originalIntroRequest = runtime.lookupFunction(kIntroRequest);
++                if (g_originalIntroRequest)
++                    runtime.registerFunction(kIntroRequest, &introRequest);
++                g_originalTimerRead = runtime.lookupFunction(kTimerRead);
++                if (g_originalTimerRead)
++                    runtime.registerFunction(kTimerRead, &timerRead);
++                g_originalCounterStart = runtime.lookupFunction(kCounterStart);
++                if (g_originalCounterStart)
++                    runtime.registerFunction(kCounterStart, &counterStart);
 +            }
 +        }
 +        {

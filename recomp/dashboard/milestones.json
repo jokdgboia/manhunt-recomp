@@ -207,17 +207,17 @@
    "status": "in progress",
    "when": "2026-12-07",
    "before": "After the zoo ends, the Mall's camcorder intro stops on an empty screen",
-   "after": "Workaround: Load Game and pick the newest save",
-   "needs": "A save state (F5) from just before the zoo level ends"
+   "after": "Most likely the same cause as the late movie skip, fixed on 11 Dec; workaround until confirmed: Load Game and pick the newest save",
+   "needs": "Only to confirm: if you replay the zoo's end, carry straight on into the Mall"
   },
   {
    "order": 22,
    "area": "play",
    "milestone": "Blank world after a late movie skip",
-   "status": "to do",
-   "when": "2026-11-26",
+   "status": "done",
+   "when": "2026-12-11",
    "before": "Skipping the opening movie 4-6 s in leaves the 3D world undrawn (earlier skips are fine)",
-   "after": "Not looked at yet: it is avoidable and rare",
+   "after": "Fixed: the game's clock went negative when a movie and the level load behind it ran past 7.3 s of the CPU counter it reads; the counter now holds there, and the late skip plays like an early one",
    "needs": ""
   },
   {
@@ -384,7 +384,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T11:37:51Z"
+   "value": "2026-12-11T14:41:27Z"
   }
  ]
 }

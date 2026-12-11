@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-11T15:40:00+01:00",
+   "area": "Gameplay",
+   "change": "The game's clock no longer turns negative after a long movie and level load: the CPU counter it reads holds at its top value instead of wrapping",
+   "effect": "Skipping the opening movie 4-6 s in no longer leaves a black world; most likely also fixes the Mall's stuck start after the zoo"
+  },
+  {
    "when": "2026-12-11T12:40:00+01:00",
    "area": "Saves",
    "change": "Save states have four slots kept between sessions: F6 picks one and shows when it was saved, F5 saves, F9 loads; your existing state is slot 1",
@@ -524,7 +530,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T11:37:51Z"
+   "value": "2026-12-11T14:41:27Z"
   }
  ]
 }

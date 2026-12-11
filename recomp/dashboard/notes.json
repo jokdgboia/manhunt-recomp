@@ -1,29 +1,34 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Test the scenes ahead, and save states with slots",
-  "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
-  "updated": "2026-12-11T12:45:00+01:00",
+  "task": "The black world after a late movie skip",
+  "why": "Your choice this afternoon: fix the bug that reproduces every time, since it looked like the same fault as the Mall's stuck start after the zoo, which is hard to reproduce.",
+  "updated": "2026-12-11T15:55:00+01:00",
   "steps": [
    {
-    "step": "Where the game keeps unlocked scenes",
+    "step": "Reproduce it",
     "status": "done",
-    "detail": "Each save holds one record per scene with a 'completed' flag and the star rating, and no checksum. Found by searching 32 of your saves for the star ratings the Select Scene menu showed."
+    "detail": "A new game with the reporter movie skipped 4-6 s in, scripted: the camcorder intro stops at its first camera cut every time."
    },
    {
-    "step": "A test card with every scene unlocked",
+    "step": "Find what stops",
     "status": "done",
-    "detail": "tools/card_unlock.py copies a card backup and marks all 20 scenes completed in the copy; your own card and saves are never touched."
+    "detail": "Logging the intro's event lists showed the player's timed camera events stop being queued at the first cut."
    },
    {
-    "step": "A test run for every scene",
+    "step": "Find why",
     "status": "done",
-    "detail": "20 runs through the main menu's Select Scene. The 8 scenes you have not reached all load and play at full speed with no sound gaps in play; the only slow moments are while their intro movies load. Their pictures are kept as references."
+    "detail": "The game's clock started at about -6 s: it is made from the CPU's performance counter, which the game reads as a signed number and restarts every frame, but not during a movie and the level load behind it. Past 7.3 s it turns negative, and the camera events waited for a time 4.3 million seconds away."
    },
    {
-    "step": "Save states: four slots kept between sessions",
+    "step": "Fix and check",
     "status": "done",
-    "detail": "F6 picks a slot and shows when it was saved; F5 saves, F9 loads. Your save state from 9 Dec is slot 1, untouched. Tested across sessions: a state saved in one run and loaded in a fresh one continues with the same pictures, and yours loads and runs at 30 fps."
+    "detail": "The counter now holds at its top value instead of turning negative (for this game only). The late skip plays exactly like an early one, and the other test runs (the opening, scene 2, the Mall, a scene you have not reached) are unchanged, at full speed. A new test run keeps the late skip checked."
+   },
+   {
+    "step": "The Mall's stuck start after the zoo",
+    "status": "in progress",
+    "detail": "Most likely the same fault (a 48-second movie and a load behind it); confirmed only when someone carries straight on from the zoo's end."
    }
   ]
  },
@@ -537,6 +542,12 @@
    "area": "Saves",
    "change": "Save states have four slots kept between sessions: F6 picks one and shows when it was saved, F5 saves, F9 loads; your existing state is slot 1",
    "effect": "Save anywhere and come back to it another day; checked across sessions (same pictures after loading)"
+  },
+  {
+   "when": "2026-12-11T15:40:00+01:00",
+   "area": "Gameplay",
+   "change": "The game's clock no longer turns negative after a long movie and level load: the CPU counter it reads holds at its top value instead of wrapping",
+   "effect": "Skipping the opening movie 4-6 s in no longer leaves a black world; most likely also fixes the Mall's stuck start after the zoo"
   }
  ],
  "backlog": [
@@ -544,7 +555,7 @@
    "item": "Stuck black screen at the start of the Mall after finishing the zoo",
    "status": "in progress",
    "added": "2026-12-07",
-   "detail": "After the zoo's outro movie, the save and the Mall's movie, the camcorder intro stops and the screen stays empty. Loading the end-of-zoo save from the menu works. Needs a save state from before the zoo's end to find the cause."
+   "detail": "Most likely the same cause as the late movie skip (a 48-second movie and the level load behind it), fixed 2026-12-11; to confirm by carrying straight on from the zoo's end. Workaround meanwhile: Load Game, newest save."
   },
   {
    "item": "Two tapes on a loading screen, one stretched",
@@ -616,9 +627,8 @@
   },
   {
    "item": "Black world in the new-game intro after a late movie skip",
-   "status": "to do",
-   "note": "Skip the reporter movie 4-6 s in and let the title card play: the 3D world is not drawn from the first camera cut on. Reproducible; earlier skips are fine. Causes ruled out so far: NaN floats, late movie sound, disc streaming.",
-   "detail": "Skip the reporter movie 4-6 s in and let the title card play: the 3D world is not drawn from the first camera cut on. Reproducible; earlier skips are fine. Causes ruled out so far: NaN floats, late movie sound, disc streaming."
+   "status": "done",
+   "detail": "Fixed 2026-12-11. The game's millisecond clock reads the CPU's performance counter as a signed number and restarts it every frame, but not during a movie and the load behind it; past 7.3 s the clock went negative and the intro's timed camera events never fired again. The counter now holds at its top value. Test run: intro-lateskip."
   },
   {
    "item": "Higher-resolution textures (texture pack)",
@@ -834,16 +844,16 @@
    "status": "in progress",
    "when": "2026-12-07",
    "before": "After the zoo ends, the Mall's camcorder intro stops on an empty screen",
-   "after": "Workaround: Load Game and pick the newest save",
-   "needs": "A save state (F5) from just before the zoo level ends"
+   "after": "Most likely the same cause as the late movie skip, fixed on 11 Dec; workaround until confirmed: Load Game and pick the newest save",
+   "needs": "Only to confirm: if you replay the zoo's end, carry straight on into the Mall"
   },
   {
    "area": "play",
    "milestone": "Blank world after a late movie skip",
-   "status": "to do",
-   "when": "2026-11-26",
+   "status": "done",
+   "when": "2026-12-11",
    "before": "Skipping the opening movie 4-6 s in leaves the 3D world undrawn (earlier skips are fine)",
-   "after": "Not looked at yet: it is avoidable and rare",
+   "after": "Fixed: the game's clock went negative when a movie and the level load behind it ran past 7.3 s of the CPU counter it reads; the counter now holds there, and the late skip plays like an early one",
    "needs": ""
   },
   {

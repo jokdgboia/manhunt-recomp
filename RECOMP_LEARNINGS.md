@@ -1673,7 +1673,30 @@ never used the upscaled files (they were a preview set), so nothing in the runti
   unchanged" return rule, section 3). The scripted route now uses vsyncs and walks the
   player again. Next: later scenes from card snapshots, regression screenshots, card
   backups, Mac app polish; then higher internal resolution (asked by the player).
-- **Open: black world in the new-game intro after a movie skip in a narrow window.** New
+- **Solved 2026-12-11: the black world after a late movie skip, and (most likely) the Mall's
+  stuck start after the zoo, came from the R5900 performance counter.** Manhunt's
+  millisecond clock (word at gp-0x4BE4) is base + `MFPC` counter 0 / 294912 (the timer
+  object's method 0x2517b0, the counter read as a signed number) and the game restarts
+  the counter every frame, but not during a movie and the level load behind it. The level
+  start (0x23ddd0) reads the timer before and after the load; when the two reads are more
+  than 2^31 cycles (7.3 s) apart, the second is negative, the clock starts at about -6 s,
+  and the intro's camera events, which fire when "now > last + interval" with the clock
+  read as unsigned, get stamped ~4.3 million s and never fire again: the camcorder intro
+  stops at its first camera cut. The skip window was where the load outlasts 7.3 s since
+  the counter's last restart; the engine's 32-bit counter wraps every 14.6 s, so a 48 s
+  movie (the Mall's) lands in a bad half or not depending on timing. Fix: the counter
+  holds at 0x7FFFFFFF (`ps2xSetPerfCounterSaturates`, opt-in per game; Manhunt turns it on,
+  `PS2X_MANHUNT_PERFSAT=0` off); the late skip now plays like the early one (route
+  `intro-lateskip`). How it was found, in an afternoon: wrap the suspect game function
+  with an override that logs its records only when they change (`PS2X_MANHUNT_INTROLOG`:
+  0x19cb70's per-character event list stopped advancing at the first cut), find the
+  writer with `PS2X_WRITEWATCH`, read the queueing code's condition, print the clock and
+  stamps every vsync with `PS2X_WATCHV` (the clock went negative), `PS2X_WRITEWATCH` on
+  the clock, read its initialisation, follow the timer object's vtable in a
+  `PS2X_RAMDUMP` image to the `MFPC` read. Lesson: when a game's scripted sequence stalls
+  only for some timings, watch its clock first. The earlier notes (below) had read the
+  float at +0x6F0C as a timer: it is a character's height, raised to eye level.
+- **Was open: black world in the new-game intro after a movie skip in a narrow window.** New
   game (card snapshot `scene2`), X at vsync 880 and 1200, then skip the reporter movie
   with X between about vsync 1612 and ~1750 (4-6 s into it; 1600 and earlier, or 1760, are
   fine; the band moves a little with `PS2X_PCM_OFF=1`), and let the "Born Again" title
