@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Regression screenshots: play fixed routes and compare the pictures.
 
-Usage: python3 tools/regress.py run [ROUTE ...]   play the routes (all by default)
+Usage: python3 tools/regress.py run [ROUTE ...]   play the routes (all but scene-* by default;
+                                                   NAME* picks by prefix, e.g. scene-*)
        python3 tools/regress.py update [ROUTE ...] make the latest shots the reference
 
 Each route is a scripted run timed in game frames (vsyncs), so every run shows
@@ -97,6 +98,38 @@ for _level, (_card, _slot) in LEVEL_ROUTES.items():
     ROUTES[f'level-{_level}'] = dict(seconds=150, card=_card, presses=load_slot_presses(_slot),
                                      shots=[_start - 10] + list(range(_start + 300, 8701, 300)),
                                      loose={v: 1.0 for v in range(_start + 2700, 8701, 300)})
+
+# Every story scene through the main menu's Select Scene, from a test card on
+# which all 20 are unlocked (tools/card_unlock.py tests-20261209_193910
+# tests-allscenes): scenes the player has not reached get tested too. Select Scene
+# shows four scenes a page (two above, two below) and opens on the page of the
+# last scene played (9-12 on this card); down goes to the page tabs, left and
+# right switch pages, up enters the page on its bottom-left scene.
+SELECT_CARD = 'tests-allscenes'
+
+
+def select_scene_presses(scene):
+    """(presses, vsync of the confirming press) for scene 1-20."""
+    page, cell = divmod(scene - 1, 4)
+    presses = ['v880:X', 'v1150:D', 'v1220:X', 'v1560:D']
+    v = 1620
+    for _ in range(abs(page - 2)):
+        presses.append(f'v{v}:{"R" if page > 2 else "L"}')
+        v += 60
+    presses.append(f'v{v}:U')
+    v += 60
+    for key in {0: ['U'], 1: ['R', 'U'], 2: [], 3: ['R']}[cell]:
+        presses.append(f'v{v}:{key}')
+        v += 60
+    presses.append(f'v{v + 30}:X')
+    return ','.join(presses), v + 30
+
+
+for _scene in range(1, 21):
+    _presses, _start = select_scene_presses(_scene)
+    ROUTES[f'scene-{_scene:02d}'] = dict(seconds=150, card=SELECT_CARD, presses=_presses,
+                                         shots=[_start - 10] + list(range(_start + 300, 8701, 300)),
+                                         loose={v: 1.0 for v in range(_start + 2700, 8701, 300)})
 
 # Shots are compared as 64x48 thumbnails (grain, scan lines and one-pixel
 # shifts average out); an image counts as changed when over a tenth of the
@@ -226,7 +259,9 @@ def main():
     args = sys.argv[1:]
     if not args or args[0] not in ('run', 'update'):
         raise SystemExit(__doc__)
-    names = args[1:] or list(ROUTES)
+    names = []
+    for name in args[1:] or [n for n in ROUTES if not n.startswith('scene-')]:
+        names += [n for n in ROUTES if n.startswith(name[:-1])] if name.endswith('*') else [name]
     for name in names:
         if name not in ROUTES:
             raise SystemExit(f'unknown route {name}; routes: {", ".join(ROUTES)}')

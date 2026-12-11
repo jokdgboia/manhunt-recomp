@@ -1372,8 +1372,20 @@ never used the upscaled files (they were a preview set), so nothing in the runti
   back into a cutscene and comparing frames taken at the same vsync in both timelines
   (`PS2X_SAVESTATE_AT=save:S,load:S`; shots retaken as `vsync_N_load1.png`); a static
   gameplay scene proves nothing. Not covered yet: the kernel stand-ins' own tables and
-  the host allocators; loading after a restart is untested. Memory card copies at the
-  game's own save points remain the safe way to keep progress (`tools/card.sh`).
+  the host allocators. Memory card copies at the game's own save points remain the safe
+  way to keep progress (`tools/card.sh`).
+  **Four slots, kept between sessions (2026-12-11):** F6 picks the slot (remembered in
+  `slot.txt`), F5/F9 save and load it; slot 1 keeps the first version's file name
+  (`quick.ps2state`) so the player's state stays where it was, the others are
+  `slotN.ps2state`, each with `slotN.txt` (when it was saved) for the on-screen line.
+  A state is written to `.new` and renamed, so a failed write keeps the old one; a
+  state that does not fit the build fails the section checks and the game goes on
+  from where it was (the backup taken before loading). Checked across processes: slot 2
+  saved in one run and loaded from the main menu of a fresh one gave the same pictures
+  at the same vsyncs (0.01% of pixels apart: camcorder grain); the player's state from
+  two days and four engine builds before loaded as slot 1 and ran at 30 fps. Loading
+  is refused while a movie plays (the message says to skip it and press again);
+  `PS2X_SAVESTATE_SLOT=N` picks the slot in tests.
 - **The PS2 look on a big monitor.** On a TV the picture was soft; scaled 4-5x the raw
   frame shows every stair-step, and the GS's own edge antialiasing (AA1) is not used by
   Manhunt (count it before emulating it). A small blur while scaling (four bilinear taps
@@ -1457,6 +1469,18 @@ never used the upscaled files (they were a preview set), so nothing in the runti
   for looking at only.
 - **zsh: an unmatched glob is an error that stops a `&&` chain** (`rm -f dir/vsync_*.png`
   with no shots left meant the test run never started). Run such scripts with `bash -c`.
+- **Every scene, reached or not, through Select Scene (2026-12-11)** (`tools/card_unlock.py`,
+  routes `scene-01`..`scene-20`). Manhunt's saves (`MANHUNTn.SAV`, 69,292 bytes) have no
+  checksum. From byte 228 there is one 176-byte record per scene (24: 20 story scenes and
+  the bonus ones): a 32-bit "completed" flag, then the star rating (a byte) and the
+  scene's statistics (weapon names in ASCII and so on). Found by searching 32 different
+  saves for the star ratings the menu showed (2 and 1 for scenes 9 and 10); byte-level
+  diffs between saves were useless (most of a save is the level's state). Setting the
+  flag (and one star where there were none) on a copy of the card makes Select Scene
+  offer all 20. Select Scene: four scenes a page (two above, two below), opening on the
+  page of the last scene played; down reaches the page tabs, left/right switch pages, up
+  enters a page on its bottom-left scene, presses 60 vsyncs apart. Choosing a scene runs
+  its intro (an in-engine cutscene, or the level's movie) and then the level.
 
 ## 13. Keeping the record in git
 

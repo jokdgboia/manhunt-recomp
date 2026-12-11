@@ -24,7 +24,7 @@ code, and Mac code stands in for the PS2's graphics, sound and input/output chip
 | **Picture** | Redrawn on the GPU at up to 6 times the PS2's resolution (4K on a 4K screen), true 16:9 widescreen |
 | **Textures** | All 2,395 textures of the game upscaled 4 times, switchable while playing |
 | **Sound and movies** | Music, effects, speech and every movie with its sound |
-| **Mac app** | Double-click to play, keyboard or game controller (with vibration), fullscreen, save states |
+| **Mac app** | Double-click to play, keyboard or game controller (with vibration), fullscreen, four save-state slots |
 
 The full record (what was fixed, how, and what to reuse for the next game) is in
 [RECOMP_LEARNINGS.md](RECOMP_LEARNINGS.md).
@@ -63,8 +63,10 @@ The full record (what was fixed, how, and what to reuse for the next game) is in
     <img alt="Texture pack: collected while playing, 1,101 real textures and 2,344 copies of changing effects (46% of the game); read from the game's files, all 2,393, each once" src="docs/img/textures-light.svg">
   </picture>
 
-- **Save states.** **F5** saves the exact moment, **F9** goes back to it (within a
-  session), on top of the game's own saves.
+- **Save states.** Four slots, kept between sessions, on top of the game's own saves:
+  **F6** picks a slot and shows when it was saved, **F5** saves the exact moment in
+  it, **F9** goes back to it. A state that does not fit the current build is refused
+  and the game carries on.
 - **A Mac app.** `Manhunt.app` starts the game without a Terminal window, backs up
   the memory card before every session and keeps a log of the last five sessions.
   Any key can be rebound in `controls.txt`; game controllers work through macOS's
@@ -164,7 +166,8 @@ Keyboard defaults (change them in `controls.txt`, made on the first start):
 
 | Key | Does |
 |---|---|
-| F5 / F9 | Save the current moment / go back to it |
+| F5 / F9 | Save the current moment / go back to it (in the current slot) |
+| F6 | Pick the save-state slot (1 to 4) |
 | G | Picture: soft (like a TV), smooth, sharp |
 | H | Sharp picture or the PS2's own resolution |
 | T | Smooth textures on or off |

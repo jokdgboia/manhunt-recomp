@@ -18240,7 +18240,7 @@ index 37b6a4d..e5ec604 100644
 +    m_dmaWorkerWork.notify_one();
 +}
 diff --git a/ps2xRuntime/src/lib/ps2_pad.cpp b/ps2xRuntime/src/lib/ps2_pad.cpp
-index 8590f14..ccad141 100644
+index 8590f14..d3f3764 100644
 --- a/ps2xRuntime/src/lib/ps2_pad.cpp
 +++ b/ps2xRuntime/src/lib/ps2_pad.cpp
 @@ -1,6 +1,14 @@
@@ -18258,7 +18258,7 @@ index 8590f14..ccad141 100644
  
  namespace
  {
-@@ -25,6 +33,505 @@ namespace
+@@ -25,6 +33,506 @@ namespace
      constexpr uint16_t PAD_L2 = 0x0100u;
  }
  
@@ -18281,7 +18281,7 @@ index 8590f14..ccad141 100644
 +        ActMoveUp, ActMoveDown, ActMoveLeft, ActMoveRight,
 +        ActLookUp, ActLookDown, ActLookLeft, ActLookRight,
 +        ActSaveState, ActLoadState, ActPicture, ActFullscreen, ActSwitchResolution,
-+        ActSwitchTextureFilter, ActSwitchTexturePack,
++        ActSwitchTextureFilter, ActSwitchTexturePack, ActSaveSlot,
 +        ActCount
 +    };
 +
@@ -18305,6 +18305,7 @@ index 8590f14..ccad141 100644
 +            {"save_state", {KEY_F5}}, {"load_state", {KEY_F9}}, {"picture", {KEY_G}}, {"fullscreen", {KEY_F11}},
 +            {"switch_resolution", {KEY_H}},
 +            {"switch_texture_filter", {KEY_T}}, {"switch_texture_pack", {KEY_Y}},
++            {"save_slot", {KEY_F6}},
 +        };
 +        return s_info;
 +    }
@@ -18529,7 +18530,7 @@ index 8590f14..ccad141 100644
 +}
 +
 +// Window hotkeys for the runtime (ps2_runtime.cpp): "save_state", "load_state",
-+// "picture", "fullscreen".
++// "save_slot", "picture", "fullscreen".
 +bool ps2xHotkeyPressed(const char *name)
 +{
 +    const std::vector<ActionInfo> &info = actionInfo();
@@ -18764,7 +18765,7 @@ index 8590f14..ccad141 100644
  bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t size)
  {
      if (!data || size < 32)
-@@ -38,87 +545,73 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+@@ -38,87 +546,73 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
      data[4] = data[5] = data[6] = data[7] = kPadStickCenter;
  
      uint16_t btns = 0xFFFFu;
@@ -19214,7 +19215,7 @@ index 0000000..e0a42fa
 +void ps2xRumbleUpdate(bool) {}
 +void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..e0fcf6c 100644
+index 45cb9d2..61dc9f3 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -19297,7 +19298,7 @@ index 45cb9d2..e0fcf6c 100644
  
      constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
      constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
-@@ -373,6 +403,637 @@ namespace
+@@ -373,6 +403,638 @@ namespace
      }
  }
  
@@ -19713,6 +19714,7 @@ index 45cb9d2..e0fcf6c 100644
 +extern std::atomic<int> g_saveStateRequest;                        // ps2_savestate.cpp: 1 save, 2 load
 +extern std::atomic<uint32_t> g_saveStateLoads;                     // ps2_savestate.cpp: states loaded so far
 +bool ps2xSaveStateNotice(std::string &text);                       // ps2_savestate.cpp
++void ps2xNextSaveStateSlot();                                     // ps2_savestate.cpp (F6)
 +extern std::atomic<uint64_t> g_vif1Ns;                             // ps2_vif1_interpreter.cpp
 +extern std::atomic<uint64_t> g_dmaWorkerWaitNs;                    // ps2_memory.cpp
 +namespace ps2x::iop::detail
@@ -19935,7 +19937,7 @@ index 45cb9d2..e0fcf6c 100644
  static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
  {
      static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
-@@ -387,14 +1048,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -387,14 +1049,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
  
      const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
@@ -20059,7 +20061,7 @@ index 45cb9d2..e0fcf6c 100644
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
          outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
-@@ -407,12 +1171,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -407,12 +1172,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      uint32_t displayFbp = 0u;
      uint32_t sourceFbp = 0u;
      bool usedPreferredDisplaySource = false;
@@ -20094,7 +20096,7 @@ index 45cb9d2..e0fcf6c 100644
      {
          Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
          UpdateTexture(tex, blank.data);
-@@ -427,9 +1207,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -427,9 +1208,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
  
      PS2_IF_AGRESSIVE_LOGS({
          static uint32_t s_uploadDebugCount = 0u;
@@ -20105,7 +20107,7 @@ index 45cb9d2..e0fcf6c 100644
              usedPreferredDisplaySource != s_lastPreferred ||
              width != s_lastWidth ||
              height != s_lastHeight)
-@@ -444,6 +1223,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -444,6 +1224,11 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          }
          ++s_uploadDebugCount;
      });
@@ -20117,7 +20119,7 @@ index 45cb9d2..e0fcf6c 100644
      s_lastDisplayFbp = displayFbp;
      s_lastSourceFbp = sourceFbp;
      s_lastPreferred = usedPreferredDisplaySource;
-@@ -451,7 +1235,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -451,7 +1236,7 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      s_lastHeight = height;
  
      std::fill(s_uploadBuffer.begin(), s_uploadBuffer.end(), 0u);
@@ -20126,7 +20128,7 @@ index 45cb9d2..e0fcf6c 100644
      {
          const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
          const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
-@@ -462,25 +1246,283 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -462,25 +1247,283 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          {
              const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
              const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
@@ -20412,7 +20414,7 @@ index 45cb9d2..e0fcf6c 100644
  
      m_eeScheduler = std::make_unique<EeScheduler>(*this);
  
-@@ -503,8 +1545,8 @@ PS2Runtime::PS2Runtime()
+@@ -503,8 +1546,8 @@ PS2Runtime::PS2Runtime()
      m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
      m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
      m_guestHeapConfigured = false;
@@ -20423,7 +20425,7 @@ index 45cb9d2..e0fcf6c 100644
  }
  
  void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
-@@ -529,6 +1571,7 @@ PS2Runtime::~PS2Runtime()
+@@ -529,6 +1572,7 @@ PS2Runtime::~PS2Runtime()
      try
      {
          requestStop();
@@ -20431,7 +20433,7 @@ index 45cb9d2..e0fcf6c 100644
          m_iopSubsystem.reset();
          m_iopHost.reset();
  #if defined(PLATFORM_VITA)
-@@ -537,6 +1580,7 @@ PS2Runtime::~PS2Runtime()
+@@ -537,6 +1581,7 @@ PS2Runtime::~PS2Runtime()
  #else
          if (IsAudioDeviceReady())
          {
@@ -20439,7 +20441,7 @@ index 45cb9d2..e0fcf6c 100644
              CloseAudioDevice();
              m_audioBackend.setAudioReady(false);
          }
-@@ -596,7 +1640,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
+@@ -596,7 +1641,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
  {
      auto scope = m_iopHost->enterCall(ctx, rdram);
      request.callToken = scope.token();
@@ -20459,7 +20461,7 @@ index 45cb9d2..e0fcf6c 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -665,45 +1720,78 @@ bool PS2Runtime::syncCoreSubsystems()
+@@ -665,45 +1721,78 @@ bool PS2Runtime::syncCoreSubsystems()
      }
  
      m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
@@ -20559,7 +20561,7 @@ index 45cb9d2..e0fcf6c 100644
      resetIop();
      m_vu0.reset();
      m_vu1.reset();
-@@ -728,15 +1816,63 @@ bool PS2Runtime::initialize(const char *title)
+@@ -728,15 +1817,63 @@ bool PS2Runtime::initialize(const char *title)
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
@@ -20625,7 +20627,7 @@ index 45cb9d2..e0fcf6c 100644
          if (m_debugUiInitCallback)
          {
              m_debugUiInitCallback(*this, m_debugUiUserData);
-@@ -971,9 +2107,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+@@ -971,9 +2108,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
      }
      {
          std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
@@ -20637,7 +20639,7 @@ index 45cb9d2..e0fcf6c 100644
      }
  
      LoadedModule module;
-@@ -1064,6 +2199,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+@@ -1064,6 +2200,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
          paths.cdRoot = paths.elfDirectory;
          paths.mcRoot = paths.elfDirectory / "mc0";
      }
@@ -20648,7 +20650,7 @@ index 45cb9d2..e0fcf6c 100644
  
      setIoPaths(paths);
  }
-@@ -1317,6 +2456,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1317,6 +2457,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
@@ -20677,7 +20679,7 @@ index 45cb9d2..e0fcf6c 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1340,18 +2501,123 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1340,18 +2502,123 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
      {
          requestStop();
      }
@@ -20813,7 +20815,7 @@ index 45cb9d2..e0fcf6c 100644
  
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
-@@ -1369,6 +2635,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1369,6 +2636,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -20821,7 +20823,7 @@ index 45cb9d2..e0fcf6c 100644
          return false;
      }
  
-@@ -1387,15 +2654,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2655,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -20840,7 +20842,7 @@ index 45cb9d2..e0fcf6c 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2673,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2674,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -20860,7 +20862,7 @@ index 45cb9d2..e0fcf6c 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3228,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3229,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -20943,7 +20945,7 @@ index 45cb9d2..e0fcf6c 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3457,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3458,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -20975,7 +20977,7 @@ index 45cb9d2..e0fcf6c 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3593,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3594,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -20989,7 +20991,7 @@ index 45cb9d2..e0fcf6c 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3709,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3710,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -21247,7 +21249,7 @@ index 45cb9d2..e0fcf6c 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3978,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3979,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -21255,7 +21257,7 @@ index 45cb9d2..e0fcf6c 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +3986,11 @@ void PS2Runtime::run()
+@@ -2367,6 +3987,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -21267,7 +21269,7 @@ index 45cb9d2..e0fcf6c 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +4009,566 @@ void PS2Runtime::run()
+@@ -2385,13 +4010,566 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -21836,7 +21838,7 @@ index 45cb9d2..e0fcf6c 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4581,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4582,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -21857,7 +21859,7 @@ index 45cb9d2..e0fcf6c 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2419,32 +4602,515 @@ void PS2Runtime::run()
+@@ -2419,32 +4603,517 @@ void PS2Runtime::run()
                                                 << std::endl);
  
              }
@@ -22147,6 +22149,8 @@ index 45cb9d2..e0fcf6c 100644
 +            g_saveStateRequest.store(1, std::memory_order_release);
 +        if (ps2xHotkeyPressed("load_state"))
 +            g_saveStateRequest.store(2, std::memory_order_release);
++        if (ps2xHotkeyPressed("save_slot"))
++            ps2xNextSaveStateSlot();
 +        // Fullscreen: the bound key (F11 by default) or Cmd+F, the Mac's own
 +        // shortcut. A borderless window over the whole screen (no display mode
 +        // change); the mouse pointer hides while it is on.
@@ -22380,7 +22384,7 @@ index 45cb9d2..e0fcf6c 100644
  
          if (WindowShouldClose())
          {
-@@ -2455,10 +5121,24 @@ void PS2Runtime::run()
+@@ -2455,10 +5124,24 @@ void PS2Runtime::run()
      }
  
      requestStop();
@@ -22407,10 +22411,10 @@ index 45cb9d2..e0fcf6c 100644
      {
 diff --git a/ps2xRuntime/src/lib/ps2_savestate.cpp b/ps2xRuntime/src/lib/ps2_savestate.cpp
 new file mode 100644
-index 0000000..c045a15
+index 0000000..10679cf
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/ps2_savestate.cpp
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,463 @@
 +// Save states (see ps2x/iop/savestate.h): the EE side.
 +//
 +// Sections, in order: EMEM (main memory, scratchpad, I/O and GS/VIF/DMA
@@ -22431,12 +22435,15 @@ index 0000000..c045a15
 +#include <cstdio>
 +#include <cstdlib>
 +#include <cstring>
++#include <ctime>
 +#include <filesystem>
 +#include <fstream>
 +#include <iostream>
 +#include <mutex>
 +#include <string>
 +#include <vector>
++
++#include <sys/stat.h>
 +
 +double ps2xHostSeconds();                       // ps2_pad.cpp
 +ps2x::iop::IopSubsystem *ps2xIopSubsystem();     // ps2_runtime.cpp
@@ -22590,11 +22597,87 @@ index 0000000..c045a15
 +        g_noticeUntil = ps2xHostSeconds() + 3.0;
 +    }
 +
-+    std::filesystem::path statePath()
++    // Four slots, kept between sessions in PS2X_SAVESTATE_DIR (../savestates
++    // from the game folder): slot 1 is quick.ps2state (the file the first
++    // version wrote), the others slotN.ps2state. Next to each, slotN.txt says
++    // when it was saved. F6 picks the slot; the choice is kept in slot.txt.
++    constexpr int kSlots = 4;
++    std::atomic<int> g_slot{0};
++
++    std::filesystem::path stateDir()
 +    {
 +        const char *dir = std::getenv("PS2X_SAVESTATE_DIR");
-+        std::filesystem::path base = dir && dir[0] ? std::filesystem::path(dir) : std::filesystem::path("../savestates");
-+        return base / "quick.ps2state";
++        return dir && dir[0] ? std::filesystem::path(dir) : std::filesystem::path("../savestates");
++    }
++
++    std::filesystem::path statePath(int slot)
++    {
++        return stateDir() / (slot == 1 ? std::string("quick.ps2state") : "slot" + std::to_string(slot) + ".ps2state");
++    }
++
++    std::filesystem::path infoPath(int slot)
++    {
++        return stateDir() / ("slot" + std::to_string(slot) + ".txt");
++    }
++
++    int currentSlot()
++    {
++        int slot = g_slot.load();
++        if (slot >= 1)
++            return slot;
++        slot = 1;
++        if (const char *env = std::getenv("PS2X_SAVESTATE_SLOT"))
++            slot = std::atoi(env);
++        else if (std::ifstream in(stateDir() / "slot.txt"); in)
++            in >> slot;
++        slot = slot >= 1 && slot <= kSlots ? slot : 1;
++        g_slot.store(slot);
++        return slot;
++    }
++
++    // "today 18:20", "yesterday 21:05", "8 Dec 19:40": when the slot was saved
++    // (its slotN.txt, else the state file's time), or "" if it is empty.
++    std::string slotWhen(int slot)
++    {
++        std::error_code ec;
++        if (!std::filesystem::exists(statePath(slot), ec))
++            return std::string();
++        std::time_t when = 0;
++        if (std::ifstream in(infoPath(slot)); in)
++        {
++            std::string key;
++            long long value = 0;
++            while (in >> key >> value)
++                if (key == "saved")
++                    when = static_cast<std::time_t>(value);
++        }
++        if (when == 0)
++        {
++            struct stat st{};
++            if (::stat(statePath(slot).c_str(), &st) == 0)
++                when = st.st_mtime;
++        }
++        std::tm at{}, today{};
++        const std::time_t now = std::time(nullptr);
++        localtime_r(&when, &at);
++        localtime_r(&now, &today);
++        char clock[16];
++        std::strftime(clock, sizeof(clock), "%H:%M", &at);
++        const int days = (today.tm_year - at.tm_year) * 366 + (today.tm_yday - at.tm_yday);
++        if (days == 0)
++            return std::string("today ") + clock;
++        if (days == 1)
++            return std::string("yesterday ") + clock;
++        char date[32];
++        std::strftime(date, sizeof(date), "%e %b %H:%M", &at);
++        std::string text = date;
++        return text.substr(text.find_first_not_of(' '));
++    }
++
++    std::string slotLine(int slot)
++    {
++        const std::string when = slotWhen(slot);
++        return "Slot " + std::to_string(slot) + (when.empty() ? std::string(": empty") : ": saved " + when);
 +    }
 +
 +    constexpr uint32_t kStateVersion = 1u;
@@ -22603,7 +22686,7 @@ index 0000000..c045a15
 +    {
 +        if (ps2xMpegPlaying())
 +        {
-+            why = "a movie is playing";
++            why = "a movie is playing (skip it, then press the key again)";
 +            return false;
 +        }
 +        if (!runtime.eeScheduler().canSaveState(why))
@@ -22684,6 +22767,18 @@ index 0000000..c045a15
 +    }
 +}
 +
++// F6: the next slot (1-4, then 1 again), shown with when it was saved.
++void ps2xNextSaveStateSlot()
++{
++    const int slot = currentSlot() % kSlots + 1;
++    g_slot.store(slot);
++    std::error_code ec;
++    std::filesystem::create_directories(stateDir(), ec);
++    if (std::ofstream out(stateDir() / "slot.txt", std::ios::trunc); out)
++        out << slot << "\n";
++    notice(slotLine(slot) + (slotWhen(slot).empty() ? ". F5 saves here." : ". F9 loads it, F5 saves over it."));
++}
++
 +// The window's notice line, if one is showing.
 +bool ps2xSaveStateNotice(std::string &text)
 +{
@@ -22716,7 +22811,8 @@ index 0000000..c045a15
 +    }
 +    g_saveStateRequest.store(0, std::memory_order_release);
 +    g_requestSince = 0.0;
-+    const std::filesystem::path path = statePath();
++    const int slot = currentSlot();
++    const std::filesystem::path path = statePath(slot);
 +    if (request == 1)
 +    {
 +        try
@@ -22725,13 +22821,20 @@ index 0000000..c045a15
 +            const std::vector<uint8_t> bytes = takeState(runtime);
 +            std::error_code ec;
 +            std::filesystem::create_directories(path.parent_path(), ec);
-+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
-+            out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-+            if (!out)
-+                throw ps2x::savestate::Error("savestate: cannot write " + path.string());
++            // Written next to the slot first: a failed write leaves the old state.
++            const std::filesystem::path temp = path.string() + ".new";
++            {
++                std::ofstream out(temp, std::ios::binary | std::ios::trunc);
++                out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
++                if (!out)
++                    throw ps2x::savestate::Error("savestate: cannot write " + temp.string());
++            }
++            std::filesystem::rename(temp, path);
++            if (std::ofstream info(infoPath(slot), std::ios::trunc); info)
++                info << "saved " << static_cast<long long>(std::time(nullptr)) << "\n";
 +            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 +            char text[160];
-+            std::snprintf(text, sizeof(text), "State saved (%.0f MB, %.0f ms). F9 loads it.", bytes.size() / 1048576.0, ms);
++            std::snprintf(text, sizeof(text), "Saved in slot %d (%.0f ms). F9 loads it.", slot, ms);
 +            notice(text);
 +        }
 +        catch (const std::exception &error)
@@ -22746,7 +22849,7 @@ index 0000000..c045a15
 +        std::ifstream in(path, std::ios::binary);
 +        if (!in)
 +        {
-+            notice("No saved state yet (F5 saves one)");
++            notice(slotLine(slot) + ". F5 saves here, F6 picks another slot.");
 +            return;
 +        }
 +        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
@@ -22757,7 +22860,7 @@ index 0000000..c045a15
 +        backup = takeState(runtime);
 +        putState(runtime, bytes);
 +        g_saveStateLoads.fetch_add(1u, std::memory_order_acq_rel);
-+        notice("State loaded");
++        notice("Loaded slot " + std::to_string(slot) + " (saved " + slotWhen(slot) + ")");
 +    }
 +    catch (const std::exception &error)
 +    {
@@ -22769,7 +22872,10 @@ index 0000000..c045a15
 +        catch (const std::exception &)
 +        {
 +        }
-+        notice(std::string("Could not load: ") + error.what());
++        // putState checks every section: a state from another build of the
++        // engine stops there, and the game goes on from where it was.
++        notice("Could not load slot " + std::to_string(slot) + " (" + error.what() +
++               "); the game goes on from where it was");
 +    }
 +}
 diff --git a/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp b/ps2xRuntime/src/lib/ps2_vif1_interpreter.cpp

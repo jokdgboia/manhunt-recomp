@@ -40,8 +40,9 @@ left = LEFT
 right = RIGHT
 
 # Window and emulator keys
-save_state = F5          # save the current moment (in this session)
-load_state = F9          # go back to it
+save_state = F5          # save the current moment in the current slot (kept between sessions)
+load_state = F9          # go back to the moment in the current slot
+save_slot = F6           # pick the slot (1-4); shows when each was saved
 picture = G              # picture: soft (like a TV), smooth, sharp
 fullscreen = F11         # Cmd+F works as well
 switch_resolution = H    # sharp picture <-> the PS2's own resolution
