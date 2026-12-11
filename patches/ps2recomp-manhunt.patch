@@ -5304,10 +5304,10 @@ index 4c3f641..83d17f2 100644
      uint32_t m_hostPresentationHeight = 0;
 diff --git a/ps2xRuntime/include/runtime/gs/gs_hires.h b/ps2xRuntime/include/runtime/gs/gs_hires.h
 new file mode 100644
-index 0000000..1a0df14
+index 0000000..a5c2123
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_hires.h
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,237 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_types.h"
@@ -5537,19 +5537,20 @@ index 0000000..1a0df14
 +    // ("[textures] pack: ..."), so a test run shows what the pack misses.
 +    struct PackCoverage
 +    {
-+        size_t drawn = 0;
++        size_t drawn = 0;       // textures from the game files (all, without files/index.csv)
 +        size_t withPicture = 0;
-+        size_t waited = 0; // first drawn as the original: the picture was still decoding
++        size_t waited = 0;      // first drawn as the original: the picture was still decoding
++        size_t others = 0;      // not in the game files: movie frames, effects the game draws
 +        std::vector<uint64_t> without; // the first 32
 +    };
 +    PackCoverage packCoverage();
 +}
 diff --git a/ps2xRuntime/include/runtime/gs/gs_texture_pack.h b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
 new file mode 100644
-index 0000000..63d6c54
+index 0000000..4e8dda4
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,60 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_hires.h"
@@ -5589,6 +5590,10 @@ index 0000000..63d6c54
 +    // the background before they are drawn, so a level shows them from its
 +    // first frames instead of popping in (at most 1 GB waits decoded).
 +    void noteDiscFile(std::string_view path);
++
++    // Window thread: is this texture in the game's files (files/index.csv)?
++    // 1 yes, 0 no (a movie frame, an effect the game draws itself), -1 no index.
++    int inGameFiles(uint64_t hash);
 +
 +    // Window thread (the one drawing with OpenGL).
 +    // The pack: replace/ has pictures and texture_pack is not "no".
@@ -14368,10 +14373,10 @@ index 0000000..206b826
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
 new file mode 100644
-index 0000000..a91432c
+index 0000000..cb121af
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
-@@ -0,0 +1,2177 @@
+@@ -0,0 +1,2181 @@
 +// Higher-resolution redraw of the recorded GS stream (runtime/gs/gs_hires.h)
 +// with OpenGL, on the thread that owns the window's GL context.
 +//
@@ -14726,7 +14731,7 @@ index 0000000..a91432c
 +
 +    // packCoverage(): textures drawn with the pack shown, with and without a picture.
 +    std::mutex g_packCoverageMutex;
-+    std::unordered_set<uint64_t> g_packWith, g_packWithout, g_packWaited;
++    std::unordered_set<uint64_t> g_packWith, g_packWithout, g_packWaited, g_packOthers;
 +    std::vector<uint64_t> g_packWithoutFirst;
 +
 +    Renderer &renderer()
@@ -15081,8 +15086,11 @@ index 0000000..a91432c
 +        if (!gs_texture_pack::lookup(texture.hash, ready, rgba, width, height))
 +        {
 +            r.hd[texture.hash] = Renderer::HdTexture{0, 1.0f, 1.0f, 0, r.updates}; // none: don't ask again
++            const bool fromFiles = gs_texture_pack::inGameFiles(texture.hash) != 0;
 +            std::lock_guard<std::mutex> lock(g_packCoverageMutex);
-+            if (g_packWithout.insert(texture.hash).second && g_packWithoutFirst.size() < 32u)
++            if (!fromFiles)
++                g_packOthers.insert(texture.hash);
++            else if (g_packWithout.insert(texture.hash).second && g_packWithoutFirst.size() < 32u)
 +                g_packWithoutFirst.push_back(texture.hash);
 +            return nullptr;
 +        }
@@ -16489,6 +16497,7 @@ index 0000000..a91432c
 +        PackCoverage c;
 +        c.withPicture = g_packWith.size();
 +        c.waited = g_packWaited.size();
++        c.others = g_packOthers.size();
 +        size_t without = 0;
 +        for (const uint64_t h : g_packWithout)
 +            without += g_packWith.count(h) ? 0u : 1u; // a picture added later (Y) counts as found
@@ -16551,10 +16560,10 @@ index 0000000..a91432c
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp b/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp
 new file mode 100644
-index 0000000..1c1161c
+index 0000000..853a8e6
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp
-@@ -0,0 +1,618 @@
+@@ -0,0 +1,633 @@
 +// Texture dumps and replacement packs (runtime/gs/gs_texture_pack.h).
 +
 +#include "runtime/gs/gs_texture_pack.h"
@@ -16794,6 +16803,7 @@ index 0000000..1c1161c
 +            // Window thread only: files/index.csv (texture file -> hashes, sizes).
 +            bool fileIndexRead = false;
 +            std::unordered_map<std::string, std::vector<std::pair<uint64_t, uint64_t>>> fileHashes; // hash, bytes at 4x
++            std::unordered_set<uint64_t> fileHashSet; // every texture in the game files
 +            std::string preloadLevel; // LEVELS/<name>/ of the last preload
 +        };
 +
@@ -16934,6 +16944,7 @@ index 0000000..1c1161c
 +                const uint64_t side = std::min<uint64_t>(std::max(w, h) * 4u, 2048u);
 +                const uint64_t bytes = std::max<uint64_t>(side * side * 4u * std::min(w, h) / std::max<uint64_t>(std::max(w, h), 1u), 4096u);
 +                p.fileHashes[discKey(cols[5])].emplace_back(hash, bytes);
++                p.fileHashSet.insert(hash);
 +                ++rows;
 +            }
 +            std::fclose(f);
@@ -17099,8 +17110,21 @@ index 0000000..1c1161c
 +        return pack().generation;
 +    }
 +
++    int inGameFiles(uint64_t hash)
++    {
++        Pack &p = pack();
++        if (!p.fileIndexRead)
++            readFileIndex(p);
++        if (p.fileHashSet.empty())
++            return -1;
++        return p.fileHashSet.count(hash) ? 1 : 0;
++    }
++
 +    void noteDiscFile(std::string_view path)
 +    {
++        static const bool s_preload = envFlag("PS2X_TEXTURE_PRELOAD", true); // 0: decode only when drawn
++        if (!s_preload)
++            return;
 +        std::string key = discKey(path);
 +        if (key.size() < 4u || key.compare(key.size() - 4u, 4u, ".TXD") != 0)
 +            return;
@@ -19190,7 +19214,7 @@ index 0000000..e0a42fa
 +void ps2xRumbleUpdate(bool) {}
 +void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..788825f 100644
+index 45cb9d2..e0fcf6c 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -21833,7 +21857,7 @@ index 45cb9d2..788825f 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2419,32 +4602,513 @@ void PS2Runtime::run()
+@@ -2419,32 +4602,515 @@ void PS2Runtime::run()
                                                 << std::endl);
  
              }
@@ -22031,9 +22055,9 @@ index 45cb9d2..788825f 100644
 +                    {
 +                        s_lastPackLine = now;
 +                        const gs_hires_gl::PackCoverage c = gs_hires_gl::packCoverage();
-+                        if (c.drawn != s_lastDrawn)
++                        if (c.drawn + c.waited != s_lastDrawn)
 +                        {
-+                            s_lastDrawn = c.drawn;
++                            s_lastDrawn = c.drawn + c.waited;
 +                            std::string without;
 +                            for (size_t i = 0; i < c.without.size() && i < 16u; ++i)
 +                            {
@@ -22041,9 +22065,11 @@ index 45cb9d2..788825f 100644
 +                                std::snprintf(hex, sizeof(hex), " %016llx", static_cast<unsigned long long>(c.without[i]));
 +                                without += hex;
 +                            }
-+                            std::cerr << "[textures] pack: " << c.drawn << " different textures drawn, " << c.withPicture
-+                                      << " with a picture (" << c.waited << " first drawn before theirs was decoded)"
-+                                      << (without.empty() ? std::string() : "; without:" + without)
++                            std::cerr << "[textures] pack: " << c.drawn << " textures from the game files drawn, "
++                                      << c.withPicture << " with a picture (" << c.waited
++                                      << " first drawn before theirs was decoded); " << c.others
++                                      << " others (movie frames, effects)"
++                                      << (without.empty() ? std::string() : "; without a picture:" + without)
 +                                      << std::endl;
 +                        }
 +                    }
@@ -22354,7 +22380,7 @@ index 45cb9d2..788825f 100644
  
          if (WindowShouldClose())
          {
-@@ -2455,10 +5119,24 @@ void PS2Runtime::run()
+@@ -2455,10 +5121,24 @@ void PS2Runtime::run()
      }
  
      requestStop();

@@ -1,6 +1,30 @@
 {
  "rows": [
   {
+   "when": "2026-12-11T11:35:00+01:00",
+   "area": "Tools",
+   "change": "README rewritten: what works, what you need, how to build and play, controls and tests, with figures for how it works, the speed-up and the texture pack",
+   "effect": "Someone with their own copy of the game can set it up from the README alone"
+  },
+  {
+   "when": "2026-12-11T11:30:00+01:00",
+   "area": "Textures",
+   "change": "A level's sharper pictures are decoded during its loading screen: the engine now sees which texture file the game reads and prepares that file's pictures, on several threads, the ones on screen first",
+   "effect": "On the Mall route 23 textures still appeared as the original first (15 at the level's start), down from all 143"
+  },
+  {
+   "when": "2026-12-11T11:00:00+01:00",
+   "area": "Tools",
+   "change": "Nine more scripted test runs, one per level your saves reach (from fixed copies of your card backups), each with reference pictures; the texture pack's coverage is in every log",
+   "effect": "Every engine change can be checked in eleven places instead of two: all ran at full speed with no freezes"
+  },
+  {
+   "when": "2026-12-11T10:00:00+01:00",
+   "area": "Textures",
+   "change": "Textures read straight from the game's 161 texture files, decoded with the engine's own graphics-memory code so each gets the same name the engine gives it: 2,395 different textures, each once. 2,344 useless pictures (copies of two damage overlays saved once per transparency step, and screen snapshots) moved out of the pack; the 1,292 textures that had no picture upscaled",
+   "effect": "Every texture of every level has its sharper picture, the scenes you have not reached included; recording textures while playing is no longer needed (switched off in controls.txt)"
+  },
+  {
    "when": "2026-12-11T09:16:00+01:00",
    "area": "Movies",
    "change": "Upscaled movies not kept: you judged them and the style was completely different. The AI model smooths away the grain and camcorder noise that give the movies their rough, filmed look, and invents detail in dark areas",
@@ -488,7 +512,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T08:16:25Z"
+   "value": "2026-12-11T10:25:16Z"
   }
  ]
 }

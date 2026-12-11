@@ -57,22 +57,23 @@ ROUTES = {
                    loose={2000: 0.35, 3000: 1.0, 3300: 1.0, 3700: 1.0, 4000: 1.0}),
 }
 
-# One route per scene start that the player's saves reach (scene 2 has its own
-# above): Load Game, the card, the slot of the save that ends the scene before
-# (the game saves at the end of each scene), the level's movie skipped, the
-# start of the scene, then a walk. The cards are fixed copies of the player's
-# card backups (recomp/cards/tests-*; launch.sh keeps only the ten newest
-# auto-* ones). Scenes 4 and 5: no save left that starts them.
-SCENE_STARTS = {
-    3: ('tests-20261207_110930', 5),
-    6: ('tests-20261207_110930', 2),
-    7: ('tests-20261207_110930', 0),
-    8: ('tests-20261207_191113', 0),
-    9: ('tests-20261208_145635', 3),
-    10: ('tests-20261208_145635', 0),
-    11: ('tests-20261208_180026', 0),
-    12: ('tests-20261209_193910', 0),
-    13: ('tests-20261209_193910', 3),
+# One route per level the player's saves reach (2026-12-11): Load Game, the card,
+# the save's slot, then the level as it loads (the route is named after the level
+# directory the log shows being read). A save is either at a scene's end (the next
+# level starts) or mid-scene (it continues). The cards are fixed copies of the
+# player's card backups (recomp/cards/tests-*; launch.sh keeps only the ten newest
+# auto-* ones). Shots after ~40 s may show the failed-scene screen: the player
+# stands still.
+LEVEL_ROUTES = {
+    'zoo': ('tests-20261207_110930', 0),
+    'scrap2': ('tests-20261207_110930', 2),
+    'dereli': ('tests-20261207_110930', 5),
+    'zoo2': ('tests-20261207_191113', 0),
+    'church': ('tests-20261208_145635', 0),
+    'mall': ('tests-20261208_145635', 3),
+    'pharm': ('tests-20261208_180026', 0),
+    'asylum': ('tests-20261209_193910', 0),
+    'cellbl': ('tests-20261209_193910', 3),
 }
 
 
@@ -89,11 +90,13 @@ def load_slot_presses(slot):
     return f'v880:X,v1150:D,v1180:D,v1220:X,v1350:X{downs},v{load_slot_vsync(slot)}:X'
 
 
-for _scene, (_card, _slot) in SCENE_STARTS.items():
+for _level, (_card, _slot) in LEVEL_ROUTES.items():
     _start = load_slot_vsync(_slot)
-    ROUTES[f'scene{_scene}'] = dict(seconds=130, card=_card, presses=load_slot_presses(_slot),
-                                    shots=[_start - 10] + list(range(_start + 300, 7501, 300)),
-                                    env={'PS2X_SKIP_MOVIES': '1'}, scene_start=True)
+    # Movies stay on: skipping the logo movies brings the main menu up earlier, and
+    # the first press then picked "Play" (the newest save) on every card.
+    ROUTES[f'level-{_level}'] = dict(seconds=150, card=_card, presses=load_slot_presses(_slot),
+                                     shots=[_start - 10] + list(range(_start + 300, 8701, 300)),
+                                     loose={v: 1.0 for v in range(_start + 2700, 8701, 300)})
 
 # Shots are compared as 64x48 thumbnails (grain, scan lines and one-pixel
 # shifts average out); an image counts as changed when over a tenth of the

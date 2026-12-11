@@ -1290,6 +1290,20 @@ level at once: 161 `.TXD` files, 5,593 textures, 2,395 different pictures, in 8 
 - Noise screen on the 1,292 textures new to the pack: 25 candidates, all real surfaces
   by their names (bristles, carpets, gates, gravel, grass, bars); the names in
   `files/index.csv` make this quick.
+- **Prepare a level's pictures during its loading screen.** One loader thread decoding
+  PNGs on demand meant every texture of a new level was first drawn as the original
+  and popped in later. The game reads its level files by sector through the IOP
+  (`sceCdSearchFile` only for movies), so the IOP now reads the disc image's ISO 9660
+  directory once and names the file behind each read; `IopHost::noteDiscFile` reports
+  when reads move to another file, and for a `.TXD` in `files/index.csv` the pack
+  queues that file's pictures. 2-4 decoder threads, textures being drawn go to the
+  front of the queue, unused preloads of the last level are dropped when another
+  level's files are read, at most 1 GB waits decoded. Mall route, same build:
+  without preloading all 143 upscaled textures were first drawn as the originals;
+  with it 23 (8 of them menu pictures decoded right as the menu appeared), 15 of the
+  ~133 at the level's start. `PS2X_TEXTURE_PRELOAD=0` turns it off. The
+  `[textures] pack:` line (every 30 s) counts only textures from the game files
+  (movie frames are textures too: the logo movies alone are ~800).
 
 **Upscaled movies, offline (2026-12-10)** (`tools/movie_upscale.py`): the PSS movies are
 MPEG-2 640x480 at 30 fps (flagged interlaced, progressive in content: ffmpeg `idet`
@@ -1428,6 +1442,21 @@ never used the upscaled files (they were a preview set), so nothing in the runti
   session)`, `the game asks for vibration` and any failure with its error.
 - **Mouse pointer:** raylib's `HideCursor()` hides it only while over the window, which is
   what a player wants in a window too (`hide_mouse = yes`, default).
+- **A test run per level the player's saves reach (2026-12-11)** (`tools/regress.py`,
+  routes `sceneN`): Load Game, the card, the save's slot, then the level's start with
+  its movie skipped. The launcher's card backups (`recomp/cards/auto-*`) are pruned to
+  the ten newest, so routes use fixed copies (`tests-*`). Three things learned on the
+  way: the save list appears ~vsync 1400 with seven saves on the card (later than with
+  three) and only takes a down press every ~60 vsyncs (presses 30 apart from vsync 1450
+  were lost, and every slot loaded the first save); the list is in slot order; a save
+  is either at a scene's end ("complete": loading starts the next scene) or mid-scene
+  ("in progress": it continues that scene), so name routes by the level the log shows
+  being loaded (`[textures] LEVELS/<dir>/... read`), not by the save's title. Take a
+  shot just before the confirming press: it shows which save is highlighted. Standing
+  still, some levels end in the failed-scene screen after ~40 s: shots after that are
+  for looking at only.
+- **zsh: an unmatched glob is an error that stops a `&&` chain** (`rm -f dir/vsync_*.png`
+  with no shots left meant the test run never started). Run such scripts with `bash -c`.
 
 ## 13. Keeping the record in git
 

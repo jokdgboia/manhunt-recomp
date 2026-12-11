@@ -2,57 +2,57 @@
  "rows": [
   {
    "order": 1,
-   "step": "Performance test set",
+   "step": "Textures read from the game's files",
    "status": "done",
-   "detail": "Three routes (opening cutscene, scene 2, your Mall save) measured the same way for every build: frame rate, 3D time per frame on the Mac and on a PS2, CPU, memory, sound gaps.",
-   "task": "Overall performance",
-   "why": "Your request: improve general performance overall, not one part. The 3D vector unit set the limit everywhere: its translated code took 2.16 times the PS2's own time.",
-   "updated": "2026-12-10T17:35:00+01:00"
+   "detail": "A decoder that uses the engine's own graphics-memory code reads all 161 texture files: 5,593 textures, 2,395 different pictures (the same texture in several levels counts once). Every real texture saved while you played comes out with the same name, so nothing is lost.",
+   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
+   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
+   "updated": "2026-12-11T11:35:00+01:00"
   },
   {
    "order": 2,
-   "step": "Faster unpacking of 3D data",
+   "step": "Duplicates moved out",
    "status": "done",
-   "detail": "A tight loop per data format for the common case, checked against the general one (590,000 unpacks equal): 7% less 3D time.",
-   "task": "Overall performance",
-   "why": "Your request: improve general performance overall, not one part. The 3D vector unit set the limit everywhere: its translated code took 2.16 times the PS2's own time.",
-   "updated": "2026-12-10T17:35:00+01:00"
+   "detail": "2,344 of the 3,445 upscaled pictures were copies of two on-screen damage overlays, saved once per transparency step, plus 22 snapshots of screen memory. None can be drawn again: moved to recomp/textures/stale/ (nothing deleted).",
+   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
+   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
+   "updated": "2026-12-11T11:35:00+01:00"
   },
   {
    "order": 3,
-   "step": "Lean flags and known-clean inputs",
+   "step": "Upscale the 1,292 textures that had none",
    "status": "done",
-   "detail": "The game never reads most of the flags the 3D unit computes; they are now computed only where they can be seen, and inputs already known clean skip their checks. Exact: 2.7 million blocks compared equal. 15% less.",
-   "task": "Overall performance",
-   "why": "Your request: improve general performance overall, not one part. The 3D vector unit set the limit everywhere: its translated code took 2.16 times the PS2's own time.",
-   "updated": "2026-12-10T17:35:00+01:00"
+   "detail": "Done in about 20 minutes with the same model and settings as the rest of the pack. 24 more signs got a plain sharp upscale so their words stay as drawn (56 in all). All 2,393 textures in the game's files now have a picture; 2 noise effects stay as drawn.",
+   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
+   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
+   "updated": "2026-12-11T11:35:00+01:00"
   },
   {
    "order": 4,
-   "step": "Build tuned to how the game runs",
+   "step": "Smoother loading of the sharp textures",
    "status": "done",
-   "detail": "A profile-guided build for the M4, from recordings of the three routes: another 11%. In all the 3D work takes 30% less time and the game about 15% less CPU.",
-   "task": "Overall performance",
-   "why": "Your request: improve general performance overall, not one part. The 3D vector unit set the limit everywhere: its translated code took 2.16 times the PS2's own time.",
-   "updated": "2026-12-10T17:35:00+01:00"
+   "detail": "Pictures are decoded on several threads, the ones on screen first, and a level's pictures start decoding when the game reads its texture file during the loading screen. On the Mall route all 143 sharp textures used to appear as the originals first and pop in later; now 23 do, 15 of them at the level's start.",
+   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
+   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
+   "updated": "2026-12-11T11:35:00+01:00"
   },
   {
    "order": 5,
-   "step": "Pictures checked, play copy updated",
+   "step": "Test runs for the later scenes",
    "status": "done",
-   "detail": "The regression routes show the same pictures, no freezes, full speed; your play copy has the new build (engine 3bde99e).",
-   "task": "Overall performance",
-   "why": "Your request: improve general performance overall, not one part. The 3D vector unit set the limit everywhere: its translated code took 2.16 times the PS2's own time.",
-   "updated": "2026-12-10T17:35:00+01:00"
+   "detail": "Nine levels loaded from fixed copies of your card backups, each its own scripted run: all at full speed, no freezes, the right save picked every time. The first try loaded the same save in every run (skipping the logo movies made the menu come up sooner); movies stay on in these runs now.",
+   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
+   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
+   "updated": "2026-12-11T11:35:00+01:00"
   },
   {
    "order": 6,
-   "step": "Confirm in the Mall",
-   "status": "waiting",
-   "detail": "Your save state where it ran at 20 frames a second shows whether those drops are gone.",
-   "task": "Overall performance",
-   "why": "Your request: improve general performance overall, not one part. The 3D vector unit set the limit everywhere: its translated code took 2.16 times the PS2's own time.",
-   "updated": "2026-12-10T17:35:00+01:00"
+   "step": "README: how to run it, with pictures",
+   "status": "done",
+   "detail": "What works, what you need, the build steps, controls and tests, with three figures drawn from the project's own numbers (how it works, the speed-up, the texture pack), each in a light and a dark version.",
+   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
+   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
+   "updated": "2026-12-11T11:35:00+01:00"
   }
  ],
  "meta": [
@@ -68,7 +68,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T08:16:25Z"
+   "value": "2026-12-11T10:25:16Z"
   }
  ]
 }

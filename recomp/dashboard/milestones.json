@@ -138,7 +138,7 @@
    "when": "2026-12-08",
    "before": "34 of 983 two-second stretches of your session ran at 20 frames a second",
    "after": "The 3D work behind them is now 30% cheaper: a heavy frame should take about 23 ms instead of 34, under the 33 ms limit",
-   "needs": "Your save state (F5) at a spot where it ran at 20, to confirm"
+   "needs": "Nothing more from you: your play sessions record the frame rate every 2 seconds, so the next ones will show it"
   },
   {
    "order": 15,
@@ -255,9 +255,9 @@
    "area": "looks",
    "milestone": "Sharper textures",
    "status": "done",
-   "when": "2026-12-07",
+   "when": "2026-12-11",
    "before": "The game's original textures",
-   "after": "3,445 textures upscaled 4 times with Upscayl, drawn in their place (Y switches)",
+   "after": "All 2,393 textures in the game's files upscaled 4 times, read straight from the files (each once), drawn in their place (Y switches)",
    "needs": ""
   },
   {
@@ -374,7 +374,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T08:16:25Z"
+   "value": "2026-12-11T10:25:16Z"
   }
  ]
 }

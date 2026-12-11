@@ -1,39 +1,39 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Overall performance",
-  "why": "Your request: improve general performance overall, not one part. The 3D vector unit set the limit everywhere: its translated code took 2.16 times the PS2's own time.",
-  "updated": "2026-12-10T17:35:00+01:00",
+  "task": "Every texture from the game's files, then smoothness, scene tests and the README",
+  "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
+  "updated": "2026-12-11T11:35:00+01:00",
   "steps": [
    {
-    "step": "Performance test set",
+    "step": "Textures read from the game's files",
     "status": "done",
-    "detail": "Three routes (opening cutscene, scene 2, your Mall save) measured the same way for every build: frame rate, 3D time per frame on the Mac and on a PS2, CPU, memory, sound gaps."
+    "detail": "A decoder that uses the engine's own graphics-memory code reads all 161 texture files: 5,593 textures, 2,395 different pictures (the same texture in several levels counts once). Every real texture saved while you played comes out with the same name, so nothing is lost."
    },
    {
-    "step": "Faster unpacking of 3D data",
+    "step": "Duplicates moved out",
     "status": "done",
-    "detail": "A tight loop per data format for the common case, checked against the general one (590,000 unpacks equal): 7% less 3D time."
+    "detail": "2,344 of the 3,445 upscaled pictures were copies of two on-screen damage overlays, saved once per transparency step, plus 22 snapshots of screen memory. None can be drawn again: moved to recomp/textures/stale/ (nothing deleted)."
    },
    {
-    "step": "Lean flags and known-clean inputs",
+    "step": "Upscale the 1,292 textures that had none",
     "status": "done",
-    "detail": "The game never reads most of the flags the 3D unit computes; they are now computed only where they can be seen, and inputs already known clean skip their checks. Exact: 2.7 million blocks compared equal. 15% less."
+    "detail": "Done in about 20 minutes with the same model and settings as the rest of the pack. 24 more signs got a plain sharp upscale so their words stay as drawn (56 in all). All 2,393 textures in the game's files now have a picture; 2 noise effects stay as drawn."
    },
    {
-    "step": "Build tuned to how the game runs",
+    "step": "Smoother loading of the sharp textures",
     "status": "done",
-    "detail": "A profile-guided build for the M4, from recordings of the three routes: another 11%. In all the 3D work takes 30% less time and the game about 15% less CPU."
+    "detail": "Pictures are decoded on several threads, the ones on screen first, and a level's pictures start decoding when the game reads its texture file during the loading screen. On the Mall route all 143 sharp textures used to appear as the originals first and pop in later; now 23 do, 15 of them at the level's start."
    },
    {
-    "step": "Pictures checked, play copy updated",
+    "step": "Test runs for the later scenes",
     "status": "done",
-    "detail": "The regression routes show the same pictures, no freezes, full speed; your play copy has the new build (engine 3bde99e)."
+    "detail": "Nine levels loaded from fixed copies of your card backups, each its own scripted run: all at full speed, no freezes, the right save picked every time. The first try loaded the same save in every run (skipping the logo movies made the menu come up sooner); movies stay on in these runs now."
    },
    {
-    "step": "Confirm in the Mall",
-    "status": "waiting",
-    "detail": "Your save state where it ran at 20 frames a second shows whether those drops are gone."
+    "step": "README: how to run it, with pictures",
+    "status": "done",
+    "detail": "What works, what you need, the build steps, controls and tests, with three figures drawn from the project's own numbers (how it works, the speed-up, the texture pack), each in a light and a dark version."
    }
   ]
  },
@@ -511,6 +511,30 @@
    "area": "Movies",
    "change": "Upscaled movies not kept: you judged them and the style was completely different. The AI model smooths away the grain and camcorder noise that give the movies their rough, filmed look, and invents detail in dark areas",
    "effect": "The game keeps playing its original movies (it never used the upscaled ones); the upscaled movies are off the list of goals"
+  },
+  {
+   "when": "2026-12-11T10:00:00+01:00",
+   "area": "Textures",
+   "change": "Textures read straight from the game's 161 texture files, decoded with the engine's own graphics-memory code so each gets the same name the engine gives it: 2,395 different textures, each once. 2,344 useless pictures (copies of two damage overlays saved once per transparency step, and screen snapshots) moved out of the pack; the 1,292 textures that had no picture upscaled",
+   "effect": "Every texture of every level has its sharper picture, the scenes you have not reached included; recording textures while playing is no longer needed (switched off in controls.txt)"
+  },
+  {
+   "when": "2026-12-11T11:00:00+01:00",
+   "area": "Tools",
+   "change": "Nine more scripted test runs, one per level your saves reach (from fixed copies of your card backups), each with reference pictures; the texture pack's coverage is in every log",
+   "effect": "Every engine change can be checked in eleven places instead of two: all ran at full speed with no freezes"
+  },
+  {
+   "when": "2026-12-11T11:30:00+01:00",
+   "area": "Textures",
+   "change": "A level's sharper pictures are decoded during its loading screen: the engine now sees which texture file the game reads and prepares that file's pictures, on several threads, the ones on screen first",
+   "effect": "On the Mall route 23 textures still appeared as the original first (15 at the level's start), down from all 143"
+  },
+  {
+   "when": "2026-12-11T11:35:00+01:00",
+   "area": "Tools",
+   "change": "README rewritten: what works, what you need, how to build and play, controls and tests, with figures for how it works, the speed-up and the texture pack",
+   "effect": "Someone with their own copy of the game can set it up from the README alone"
   }
  ],
  "backlog": [
@@ -564,10 +588,9 @@
   },
   {
    "item": "Test the later scenes",
-   "status": "in progress",
+   "status": "done",
    "added": "2026-11-25",
-   "detail": "Only scene 1 has been checked. Card snapshots from the player's progress (tools/card.sh save) let test runs start each later scene directly",
-   "note": "Scene 2 has a test route from the player's save. Later scenes need saves from play (each scene's end save works with Load Game)."
+   "detail": "Done 2026-12-11: scripted runs for the opening, scene 2 and nine levels loaded from your saves (tools/regress.py, routes level-*), with reference pictures."
   },
   {
    "item": "Regression screenshots and automatic card backups",
@@ -747,7 +770,7 @@
    "when": "2026-12-08",
    "before": "34 of 983 two-second stretches of your session ran at 20 frames a second",
    "after": "The 3D work behind them is now 30% cheaper: a heavy frame should take about 23 ms instead of 34, under the 33 ms limit",
-   "needs": "Your save state (F5) at a spot where it ran at 20, to confirm"
+   "needs": "Nothing more from you: your play sessions record the frame rate every 2 seconds, so the next ones will show it"
   },
   {
    "area": "play",
@@ -852,9 +875,9 @@
    "area": "looks",
    "milestone": "Sharper textures",
    "status": "done",
-   "when": "2026-12-07",
+   "when": "2026-12-11",
    "before": "The game's original textures",
-   "after": "3,445 textures upscaled 4 times with Upscayl, drawn in their place (Y switches)",
+   "after": "All 2,393 textures in the game's files upscaled 4 times, read straight from the files (each once), drawn in their place (Y switches)",
    "needs": ""
   },
   {
