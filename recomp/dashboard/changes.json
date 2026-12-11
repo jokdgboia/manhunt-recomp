@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-11T09:16:00+01:00",
+   "area": "Movies",
+   "change": "Upscaled movies not kept: you judged them and the style was completely different. The AI model smooths away the grain and camcorder noise that give the movies their rough, filmed look, and invents detail in dark areas",
+   "effect": "The game keeps playing its original movies (it never used the upscaled ones); the upscaled movies are off the list of goals"
+  },
+  {
    "when": "2026-12-10T17:40:00+01:00",
    "area": "Speed",
    "change": "3D vector unit work 30% cheaper: a fast path for unpacking 3D data, flags computed only where the game can read them, no re-checks of inputs known clean, and a build tuned to recordings of the game (profile-guided, for the M4)",
@@ -482,7 +488,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-10T16:28:41Z"
+   "value": "2026-12-11T08:16:25Z"
   }
  ]
 }

@@ -1276,6 +1276,18 @@ run resumes cleanly) and pauses between batches while the player's game runs (th
 upscaler takes the GPU the game needs). The game keeps no level order in a readable
 file: the program's level-name tables are alphabetical (a disc file list).
 
+**Verdict: not kept (2026-12-11).** The player watched all 21 and rejected them: the
+style had changed completely. Manhunt's movies are rough on purpose: fine grain in
+every dark area, camcorder noise, a filmed-on-tape look. An AI upscaler trained to clean
+photos treats all of that as damage. Side by side on a still: the grain is gone, dark
+walls become flat smooth paint, the noisy scanline texture turns into wavy streaks, and
+blocky night lights become invented "buildings". The one-movie preview did not settle it.
+Lesson for other games: AI upscaling suits clean CG movies, not stylised or deliberately
+degraded footage. Before upscaling a whole set, ask the player about the *style* (not the
+sharpness) on the darkest, noisiest shot at full screen. For rough footage, leave it alone,
+or remove only the compression blocks and scale plainly so the grain stays. The game
+never used the upscaled files (they were a preview set), so nothing in the runtime changed.
+
 ## 12. Working alongside a player
 
 - Test runs and rebuilds while the user plays make the game laggy (two copies share the

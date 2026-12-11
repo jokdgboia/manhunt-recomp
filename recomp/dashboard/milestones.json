@@ -302,16 +302,6 @@
   },
   {
    "order": 31,
-   "area": "looks",
-   "milestone": "Upscaled movies",
-   "status": "in progress",
-   "when": "2026-12-10",
-   "before": "640x480 movies with blocky compression",
-   "after": "All 21 upscaled 4 times, each with a side-by-side comparison (3 GB in recomp/movies_hd), for you to judge",
-   "needs": "Your verdict; then the game could play them in place of the originals"
-  },
-  {
-   "order": 32,
    "area": "mac",
    "milestone": "A Mac app",
    "status": "done",
@@ -321,7 +311,7 @@
    "needs": ""
   },
   {
-   "order": 33,
+   "order": 32,
    "area": "mac",
    "milestone": "Your own keys",
    "status": "done",
@@ -331,7 +321,7 @@
    "needs": ""
   },
   {
-   "order": 34,
+   "order": 33,
    "area": "mac",
    "milestone": "Memory card backups",
    "status": "done",
@@ -341,7 +331,7 @@
    "needs": ""
   },
   {
-   "order": 35,
+   "order": 34,
    "area": "mac",
    "milestone": "Save anywhere (save states)",
    "status": "in progress",
@@ -351,7 +341,7 @@
    "needs": ""
   },
   {
-   "order": 36,
+   "order": 35,
    "area": "mac",
    "milestone": "Tests leave your TV alone",
    "status": "done",
@@ -361,7 +351,7 @@
    "needs": ""
   },
   {
-   "order": 37,
+   "order": 36,
    "area": "mac",
    "milestone": "Mouse pointer out of the way",
    "status": "done",
@@ -384,7 +374,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-10T16:28:41Z"
+   "value": "2026-12-11T08:16:25Z"
   }
  ]
 }

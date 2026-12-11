@@ -505,6 +505,12 @@
    "area": "Movies",
    "change": "All 21 movies upscaled 4 times with the light model, each with a side-by-side comparison video",
    "effect": "3.0 GB in recomp/movies_hd, made in about 3 hours while pausing during tests"
+  },
+  {
+   "when": "2026-12-11T09:16:00+01:00",
+   "area": "Movies",
+   "change": "Upscaled movies not kept: you judged them and the style was completely different. The AI model smooths away the grain and camcorder noise that give the movies their rough, filmed look, and invents detail in dark areas",
+   "effect": "The game keeps playing its original movies (it never used the upscaled ones); the upscaled movies are off the list of goals"
   }
  ],
  "backlog": [
@@ -886,15 +892,6 @@
    "before": "Double tape reels on loading screens; menus started wide for a second",
    "after": "4:3 from the first frame while the 3D world stays 16:9",
    "needs": ""
-  },
-  {
-   "area": "looks",
-   "milestone": "Upscaled movies",
-   "status": "in progress",
-   "when": "2026-12-10",
-   "before": "640x480 movies with blocky compression",
-   "after": "All 21 upscaled 4 times, each with a side-by-side comparison (3 GB in recomp/movies_hd), for you to judge",
-   "needs": "Your verdict; then the game could play them in place of the originals"
   },
   {
    "area": "mac",
