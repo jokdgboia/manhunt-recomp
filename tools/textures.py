@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""Texture packs for the recompiled Manhunt: browse the game's textures, bring in
-higher-resolution versions, check the pipeline.
+"""Texture packs for the recompiled Manhunt: take every texture out of the game's
+files, bring in higher-resolution versions, check the pipeline.
 
-The game saves each texture it draws with to recomp/textures/dump/ when
-controls.txt says "dump_textures = yes" (play normally; every place you visit adds
-its textures). Pictures in recomp/textures/replace/ with the same name (the first 16
-characters, a hash of the texture's pixels) are drawn instead, at any size; Y
-switches the pack on and off while playing (and reads the folder again).
+"extract" decodes every texture in the game's texture dictionaries (the .TXD files
+in recomp/game) the way the engine sees them and saves each once to
+recomp/textures/files/, named by the engine's hash of its pixels, with
+files/index.csv saying which file and texture each comes from. Pictures in
+recomp/textures/replace/ with the same name (the first 16 characters) are drawn
+instead, at any size; Y switches the pack on and off while playing (and reads the
+folder again). Nothing has to be played first: every level is covered at once.
 
-    python3 tools/textures.py status              what is dumped and replaced
-    python3 tools/textures.py sheet [FILE.png]    contact sheet of the dumped textures
+    python3 tools/textures.py extract             every texture in the game's files -> files/
+    python3 tools/textures.py status              what is extracted, dumped and replaced
+    python3 tools/textures.py tidy                move pictures that match no texture in the
+                                                  game's files (changing effects, screen
+                                                  read-backs saved while playing) to stale/
+    python3 tools/textures.py sheet [FILE.png]    contact sheet of the textures
     python3 tools/textures.py import FOLDER       copy upscaled pictures (from an
                                                   upscaler's output folder) into replace/
-    python3 tools/textures.py upscale [--scale N] [--model NAME] [--only-new]
-                                                  run an installed upscaler on dump/
-                                                  and import the results (see below)
+    python3 tools/textures.py upscale [--scale N] [--model NAME] [--only-new] [--dumps]
+                                                  run an installed upscaler on files/
+                                                  (--dumps: also on textures only seen
+                                                  in dump/) and import the results
     python3 tools/textures.py keep HASH [HASH...] # always draw these originals (removes their
                                                   pictures; upscale and import skip them)
     python3 tools/textures.py text                keep text readable: where an upscaled
@@ -27,8 +34,16 @@ switches the pack on and off while playing (and reads the folder again).
     python3 tools/textures.py remove-test-pack
     python3 tools/textures.py readme              write recomp/textures/README.txt
 
-Needs Pillow (python3 -m pip show pillow). The texture folder is game content and
-stays out of git. PS2X_TEXTURE_DIR overrides the folder (as for the game).
+The game can also save each texture it draws with to recomp/textures/dump/
+(controls.txt "dump_textures = yes"). With "extract" that is not needed: the only
+textures the files do not hold are pictures the game changes while it runs (the
+damage overlays, whose transparency changes every frame, and read-backs of the
+screen), which are not worth a picture.
+
+Needs Pillow (python3 -m pip show pillow); "extract" builds tools/txd_textures.cpp
+with clang++ (Xcode command line tools). The texture folder is game content and
+stays out of git. PS2X_TEXTURE_DIR overrides the folder (as for the game),
+PS2X_GAME_DIR the game's files (recomp/game).
 
 "upscale" uses an upscaler that is already installed (it installs nothing): the
 Real-ESRGAN command-line tool (realesrgan-ncnn-vulkan, on the PATH or in
@@ -49,6 +64,9 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDER = os.environ.get('PS2X_TEXTURE_DIR') or os.path.join(ROOT, 'recomp', 'textures')
 DUMP = os.path.join(FOLDER, 'dump')
+FILES = os.path.join(FOLDER, 'files')
+STALE = os.path.join(FOLDER, 'stale')
+GAME_DIR = os.environ.get('PS2X_GAME_DIR') or os.path.join(ROOT, 'recomp', 'game')
 REPLACE = os.path.join(FOLDER, 'replace')
 TEST = os.path.join(REPLACE, '_test')
 KEEP = os.path.join(FOLDER, 'keep_original.txt')
@@ -59,11 +77,16 @@ MAX_SIDE = 2048  # largest picture worth keeping (the game's 4x picture is 2048 
 README = """Texture pack folder for the recompiled Manhunt
 ==============================================
 
-dump/      The game's textures, one PNG per texture (and per palette), saved while
-           playing with "dump_textures = yes" in controls.txt. index.csv lists their
-           sizes. Play through the places you want covered; nothing is saved twice.
+files/     Every texture in the game's files, one PNG each, taken out by
+           "python3 tools/textures.py extract" (no playing needed). index.csv says
+           which file and texture each comes from; a texture used in several levels
+           is saved once.
+dump/      Textures saved while playing with "dump_textures = yes" in controls.txt
+           (not needed any more: files/ has them all).
+stale/     Pictures moved out of replace/ by "tidy": they matched no texture in
+           the game's files (saved from effects that change every frame).
 replace/   Your higher-resolution versions. A picture here is drawn instead of the
-           dumped texture with the same name:
+           texture with the same name:
              - keep the first 16 characters of the name (the hash); anything after
                them is ignored, so "0123456789abcdef_x4.png" works too;
              - any size, same proportions (2x, 4x or 8x the original is typical);
@@ -72,7 +95,7 @@ replace/   Your higher-resolution versions. A picture here is drawn instead of t
            Y in the game switches the pack on and off and reads this folder again,
            so you can drop new pictures in while playing.
 
-Making the pictures: upscale the files in dump/ with any image upscaler (AI
+Making the pictures: upscale the files in files/ with any image upscaler (AI
 upscalers do well on these photographic textures), into a folder of your choice,
 then copy them over with
 
@@ -109,15 +132,41 @@ def need_pillow():
         raise SystemExit('this needs Pillow (python3 -m pip install pillow); nothing was changed')
 
 
-def dumped():
-    if not os.path.isdir(DUMP):
+def pictures_in(folder):
+    if not os.path.isdir(folder):
         return {}
     out = {}
-    for f in os.listdir(DUMP):
+    for f in os.listdir(folder):
         m = NAME.match(f)
         if m and f.lower().endswith('.png'):
-            out[m.group(1).lower()] = os.path.join(DUMP, f)
+            out[m.group(1).lower()] = os.path.join(folder, f)
     return out
+
+
+def dumped():
+    return pictures_in(DUMP)
+
+
+def extracted():
+    """The textures taken out of the game's files (files/), by hash."""
+    return pictures_in(FILES)
+
+
+def originals():
+    """Every original texture known: the game's files first, then play dumps."""
+    out = dumped()
+    out.update(extracted())
+    return out
+
+
+def file_rows():
+    """files/index.csv: one row per texture in a game file (hash, width, height,
+    max_alpha, format, file, name); a hash used in several places has several rows."""
+    path = os.path.join(FILES, 'index.csv')
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        return list(csv.DictReader(f))
 
 
 def replaced():
@@ -162,41 +211,138 @@ def size_of(path):
 
 
 def cmd_status(_args):
-    d, r = dumped(), replaced()
+    d, e, r = dumped(), extracted(), replaced()
     print(f'folder: {FOLDER}')
-    if not d:
-        print('dump/: empty. Set "dump_textures = yes" in controls.txt and play to fill it.')
+    rows = file_rows()
+    if not e:
+        print('files/: empty. "python3 tools/textures.py extract" takes every texture out of the game\'s files.')
     else:
-        total = sum(os.path.getsize(p) for p in d.values())
-        print(f'dump/: {len(d)} textures, {total / 1e6:.1f} MB')
-        rows = index_rows()
+        total = sum(os.path.getsize(p) for p in e.values())
+        print(f'files/: {len(e)} textures ({len(rows)} in {len({row["file"] for row in rows})} game files, '
+              f'the same one used in several places saved once), {total / 1e6:.1f} MB')
         sizes = {}
-        for h in d:
-            row = rows.get(h)
-            key = f"{row['width']}x{row['height']}" if row else '?'
+        for h, row in {row['hash']: row for row in rows}.items():
+            key = f"{row['width']}x{row['height']}"
             sizes[key] = sizes.get(key, 0) + 1
         common = ', '.join(f'{k}: {v}' for k, v in sorted(sizes.items(), key=lambda kv: -kv[1])[:6])
-        print(f'       sizes: {common}')
+        print(f'        sizes: {common}')
+    if d:
+        total = sum(os.path.getsize(p) for p in d.values())
+        print(f'dump/: {len(d)} textures saved while playing, {total / 1e6:.1f} MB'
+              + (f'; {len(set(d) - set(e))} of them are in no game file' if e else ''))
     test = {h for h, p in r.items() if os.sep + '_test' + os.sep in p}
     real = set(r) - test
     print(f'replace/: {len(real)} pictures' + (f' (+ {len(test)} test copies in replace/_test)' if test else ''))
-    if d:
-        covered = len(real & set(d))
-        print(f'covered: {covered} of {len(d)} dumped textures ({100 * covered / len(d):.0f}%)')
-    k = kept()
-    if k:
-        print(f'{len(k)} kept as the original (keep_original.txt)')
-    unknown = real - set(d)
-    if unknown and d:
-        print(f'{len(unknown)} pictures in replace/ match no dumped texture (from places not dumped yet, or renamed?)')
+    k, plain = kept(), text_plain()
+    base = set(e) or set(d)
+    if base:
+        wanted = base - k
+        covered = len(real & wanted)
+        print(f'covered: {covered} of {len(wanted)} {"textures in the game files" if e else "dumped textures"} '
+              f'({100 * covered / max(1, len(wanted)):.0f}%)' + (f'; {len(k)} kept as the original' if k else ''))
+        if plain:
+            print(f'{len(plain & real)} signs upscaled plainly so their text reads as drawn (text_plain.txt)')
+    if e:
+        stray = real - set(e)
+        if stray:
+            print(f'{len(stray)} pictures in replace/ match no texture in the game files '
+                  '(effects that change every frame, screen read-backs): "tidy" moves them to stale/')
+    stale = pictures_in(os.path.join(STALE, 'replace'))
+    if stale:
+        print(f'stale/: {len(stale)} pictures moved out of replace/ ("tidy"); delete the folder if you do not miss them')
+
+
+def txd_tool():
+    """tools/txd_textures.cpp, built with the engine's GS memory code (once, and again
+    when either changes)."""
+    source = os.path.join(ROOT, 'tools', 'txd_textures.cpp')
+    engine = os.path.join(ROOT, 'PS2Recomp', 'ps2xRuntime')
+    memory = os.path.join(engine, 'src', 'lib', 'gs', 'ps2_gs_memory.cpp')
+    binary = os.path.join(FOLDER, '.bin', 'txd_textures')
+    inputs = [source, memory, os.path.join(engine, 'include', 'runtime', 'gs', 'ps2_gs_memory.h')]
+    if not all(os.path.exists(p) for p in inputs):
+        raise SystemExit('the engine sources (PS2Recomp/ps2xRuntime) are needed to decode textures exactly as it does')
+    if not os.path.exists(binary) or os.path.getmtime(binary) < max(os.path.getmtime(p) for p in inputs):
+        compiler = shutil.which('clang++') or shutil.which('c++')
+        if not compiler:
+            raise SystemExit('clang++ (Xcode command line tools) is needed to build the texture decoder')
+        os.makedirs(os.path.dirname(binary), exist_ok=True)
+        cmd = [compiler, '-std=c++20', '-O2', '-w', '-I', os.path.join(engine, 'include'),
+               source, memory, '-lz', '-o', binary]
+        if subprocess.run(cmd).returncode != 0:
+            raise SystemExit('tools/txd_textures.cpp did not build')
+    return binary
+
+
+def cmd_extract(_args):
+    """Every texture in the game's .TXD files -> files/<hash>.png and files/index.csv."""
+    tool = txd_tool()
+    txds = []
+    for base, _, names in os.walk(GAME_DIR):
+        txds += [os.path.join(base, n) for n in names if n.lower().endswith('.txd')]
+    if not txds:
+        raise SystemExit(f'no texture files (.TXD) in {GAME_DIR}: extract the game\'s files first')
+    txds.sort()
+    os.makedirs(FILES, exist_ok=True)
+    result = subprocess.run([tool, FILES, GAME_DIR] + txds, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise SystemExit(result.stderr.strip() or 'the texture decoder failed')
+    formats = {'0': 'CT32', '19': 'T8', '20': 'T4'}
+    rows, problems = [], []
+    for line in result.stdout.splitlines():
+        h, w, hh, psm, alpha, file, name, note = (line.split('\t') + [''] * 8)[:8]
+        if h == '-':
+            problems.append(f'  {file} {name}: {note}')
+            continue
+        rows.append({'hash': h, 'width': w, 'height': hh, 'max_alpha': alpha, 'format': formats.get(psm, psm),
+                     'file': file, 'name': name})
+    with open(os.path.join(FILES, 'index.csv'), 'w', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=['hash', 'width', 'height', 'max_alpha', 'format', 'file', 'name'])
+        writer.writeheader()
+        writer.writerows(rows)
+    # Pictures left from an earlier run that no game file produces now.
+    wanted = {row['hash'] for row in rows}
+    removed = 0
+    for h, p in extracted().items():
+        if h not in wanted:
+            os.remove(p)
+            removed += 1
+    r = replaced()
+    print(f'{len(rows)} textures in {len(txds)} game files: {len(wanted)} different pictures in {FILES}'
+          + (f' ({removed} old ones removed)' if removed else ''))
+    print(f'{len(wanted & set(r))} have an upscaled picture already, {len(wanted - set(r) - kept())} have none yet '
+          '("upscale --only-new" makes them)')
+    if problems:
+        print(f'{len(problems)} not decoded:')
+        print('\n'.join(problems[:20]))
+
+
+def cmd_tidy(_args):
+    """Move replace/ pictures that match no texture in the game's files to stale/."""
+    e = extracted()
+    if not e:
+        raise SystemExit('files/ is empty: run "extract" first (tidy compares replace/ with it)')
+    dest = os.path.join(STALE, 'replace')
+    moved = 0
+    for h, p in replaced().items():
+        if h in e or os.sep + '_test' + os.sep in p:
+            continue
+        os.makedirs(dest, exist_ok=True)
+        shutil.move(p, os.path.join(dest, os.path.basename(p)))
+        moved += 1
+    if moved:
+        print(f'{moved} pictures matched no texture in the game files; moved to {dest}')
+        print('(put them back into replace/ to undo; delete the folder to free the space)')
+    else:
+        print('every picture in replace/ matches a texture in the game files')
 
 
 def cmd_sheet(args):
     need_pillow()
     from PIL import Image, ImageDraw
-    d = dumped()
+    d = originals()
     if not d:
-        raise SystemExit('dump/ is empty')
+        raise SystemExit('no textures: run "python3 tools/textures.py extract" first')
     out = args[0] if args else os.path.join(FOLDER, 'sheet.png')
     cell, cols = 140, 12
     names = sorted(d)
@@ -222,7 +368,7 @@ def cmd_import(args):
     if not args:
         raise SystemExit('usage: textures.py import FOLDER')
     src = args[0]
-    d = dumped()
+    d = originals()
     os.makedirs(REPLACE, exist_ok=True)
     took = skipped = fixed = 0
     keep = kept()
@@ -307,15 +453,17 @@ def cmd_upscale(args):
                 model = preferred
                 break
         model = model or (names[0] if names else None)
-    d = dumped()
+    d = extracted()
+    if '--dumps' in args:
+        d = {**dumped(), **d}
     if not d:
-        raise SystemExit('dump/ is empty: play with "dump_textures = yes" first')
+        raise SystemExit('files/ is empty: run "python3 tools/textures.py extract" first')
     todo = {h: p for h, p in d.items() if h not in kept() and h not in text_plain()}
     if '--only-new' in args:
         have = replaced()
         todo = {h: p for h, p in todo.items() if h not in have}
     if not todo:
-        print('every dumped texture has a picture already')
+        print('every texture has a picture already')
         return
     with tempfile.TemporaryDirectory(prefix='mh_textures_') as work:
         src, out = os.path.join(work, 'in'), os.path.join(work, 'out')
@@ -340,7 +488,7 @@ def cmd_upscale(args):
 def cmd_keep(args):
     if not args:
         raise SystemExit('usage: textures.py keep HASH [HASH...]  (the first characters of the name are enough)')
-    d, r, k = dumped(), replaced(), kept()
+    d, r, k = originals(), replaced(), kept()
     lines = open(KEEP).read().splitlines() if os.path.exists(KEEP) else [
         '# Textures drawn as the original even when replace/ has a picture for them',
         '# (one name per line; tools/textures.py upscale and import skip them).']
@@ -348,7 +496,7 @@ def cmd_keep(args):
         prefix = prefix.lower()
         matches = [h for h in d if h.startswith(prefix)] or ([prefix] if NAME.match(prefix) else [])
         if len(matches) != 1:
-            print(f'{prefix}: {"no" if not matches else "several"} dumped textures match; give more characters')
+            print(f'{prefix}: {"no" if not matches else "several"} textures match; give more characters')
             continue
         h = matches[0]
         if h not in k:
@@ -372,9 +520,9 @@ def cmd_test_pack(args):
     tint = '--tint' in args
     if '--scale' in args:
         scale = int(args[args.index('--scale') + 1])
-    d = dumped()
+    d = originals()
     if not d:
-        raise SystemExit('dump/ is empty: dump some textures first')
+        raise SystemExit('no textures: run "python3 tools/textures.py extract" first')
     os.makedirs(TEST, exist_ok=True)
     for h, path in d.items():
         with Image.open(path) as im:
@@ -401,7 +549,6 @@ def cmd_remove_test_pack(_args):
 
 
 def cmd_readme(_args):
-    os.makedirs(DUMP, exist_ok=True)
     os.makedirs(REPLACE, exist_ok=True)
     with open(os.path.join(FOLDER, 'README.txt'), 'w') as f:
         f.write(README)
@@ -469,7 +616,7 @@ def check_text(hashes):
     tool = ocr_tool()
     if not tool:
         return
-    d, r, k, plain = dumped(), replaced(), kept(), text_plain()
+    d, r, k, plain = originals(), replaced(), kept(), text_plain()
     hashes = [h for h in hashes if h in d and h in r and h not in k and h not in plain]
     if not hashes:
         return
@@ -504,12 +651,12 @@ def check_text(hashes):
 
 
 def cmd_text(_args):
-    d, r = dumped(), replaced()
+    d, r = originals(), replaced()
     check_text(sorted(h for h in d if h in r))
 
 
 COMMANDS = {
-    'status': cmd_status, 'sheet': cmd_sheet, 'import': cmd_import, 'upscale': cmd_upscale, 'test-pack': cmd_test_pack,
+    'status': cmd_status, 'extract': cmd_extract, 'tidy': cmd_tidy, 'sheet': cmd_sheet, 'import': cmd_import, 'upscale': cmd_upscale, 'test-pack': cmd_test_pack,
     'remove-test-pack': cmd_remove_test_pack, 'readme': cmd_readme, 'keep': cmd_keep, 'text': cmd_text,
 }
 

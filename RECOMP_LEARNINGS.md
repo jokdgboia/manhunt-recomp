@@ -1253,6 +1253,44 @@ offset.
   noise first (lag-1 correlation of neighbouring pixels < 0.25): 9 candidates, all real
   textures (grates, gravel, bark, a sign), none like the TV static.
 
+**Take the textures from the game's files, not from play (2026-12-11)**
+(`tools/txd_textures.cpp`, `tools/textures.py extract`). Dumping while playing covers
+only what the player has seen, and it floods the pack: 3,381 of 4,996 dumps were one
+full-screen damage overlay (`FE.TXD` `damageplayer`) whose alpha the game rewrites every
+frame, each step a new content hash; 86 more of `damage16`, 25 were 1024x1024 read-backs
+of screen memory. 2,344 of the 3,445 upscaled pictures were those: never drawn again.
+Decoding the RenderWare texture dictionaries instead gives every texture in every
+level at once: 161 `.TXD` files, 5,593 textures, 2,395 different pictures, in 8 s.
+- **Decode with the engine's own GS memory code, then hash with its function.** The
+  replacement key is a hash of the pixels as the engine decodes them, so any
+  difference (palette order, alpha scale, swizzle) gives another name. The tool links
+  `ps2_gs_memory.cpp` (call `GSMem::InitLookupTables()` first, or every read returns
+  the same texel), uploads each texture into an empty 4 MB GS memory the way the game
+  does, loads the palette as `LoadClutUnlocked` does, reads the picture back as
+  `DecodeHiresTextureUnlocked` does and copies `contentHash` verbatim. Proof: every
+  dump that is a real texture (1,496) has the same name from the files; the 3,500
+  that do not are all the overlays, read-backs and seven other changing textures.
+- **RenderWare PS2 texture natives** (platform `PS2\0`, chunk 0x15): name, mask, then a
+  struct holding a 64-byte raster header (width, height, depth, raster format, TEX0,
+  TEX1, MIPTBP1/2, pixel bytes, palette bytes, GS size, sky mipmap value) and a struct
+  with the data. Raster format 0x20000 = the data carries GIF packets (A+D TRXPOS,
+  TRXREG, TRXDIR, then IMAGE); without it the data is the bare picture (Manhunt's 512x512
+  bonus pictures). BITBLTBUF is not in the packets (the game sets it at upload): infer
+  the transfer format from the sizes. 8-bit pictures go up as 32-bit (half the width and
+  height, buffer width TBW/2), 4-bit ones as 16-bit (same halving); TEX0's TBP0 and CBP
+  are 0 in the file (assigned at load).
+- **Small textures keep their palette in their own pages**: TRXPOS (0,64) under a
+  128x128 8-bit picture, TEX0's CBP pointing there. Writing it there but loading the
+  CLUT from the start of the buffer gave every 8-bit texture up to 128 wide one
+  black picture (783 different pictures instead of 2,395). The palette is the same
+  block-aligned rectangle wherever it sits: write it at the start of its own buffer.
+- **Prune the pack against the files**: `tools/textures.py tidy` moves pictures whose
+  hash no game file produces to `stale/` (reversible). Then dumping while playing is
+  not needed (`dump_textures = no`): it only ever adds changing effects.
+- Noise screen on the 1,292 textures new to the pack: 25 candidates, all real surfaces
+  by their names (bristles, carpets, gates, gravel, grass, bars); the names in
+  `files/index.csv` make this quick.
+
 **Upscaled movies, offline (2026-12-10)** (`tools/movie_upscale.py`): the PSS movies are
 MPEG-2 640x480 at 30 fps (flagged interlaced, progressive in content: ffmpeg `idet`
 says 1397 of 1455 frames progressive: don't deinterlace). ffmpeg decodes the video but
