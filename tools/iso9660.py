@@ -5,6 +5,7 @@ Usage:
   iso9660.py IMAGE list                 list every file with size
   iso9660.py IMAGE cat NAME             print a small file (e.g. /SYSTEM.CNF)
   iso9660.py IMAGE extract NAME OUTDIR  extract one file
+  iso9660.py IMAGE extract-all OUTDIR   extract every file (the game's folder tree)
 """
 import os
 import struct

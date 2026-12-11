@@ -19,7 +19,7 @@ index f8d3e44..580eb0d 100644
  
  target_compile_features(ps2_iop PUBLIC cxx_std_20)
 diff --git a/ps2xIOP/include/ps2x/iop/iop_host.h b/ps2xIOP/include/ps2x/iop/iop_host.h
-index 1eceb08..af705ad 100644
+index 1eceb08..ced17a4 100644
 --- a/ps2xIOP/include/ps2x/iop/iop_host.h
 +++ b/ps2xIOP/include/ps2x/iop/iop_host.h
 @@ -5,8 +5,10 @@
@@ -33,7 +33,20 @@ index 1eceb08..af705ad 100644
  
  namespace ps2x::iop
  {
-@@ -130,6 +132,42 @@ namespace ps2x::iop
+@@ -107,6 +109,12 @@ namespace ps2x::iop
+                                   size_t &bytesRead) = 0;
+         virtual void closeHostFile(uint64_t handle) = 0;
+ 
++        // A disc read began in another file than the previous read: the file's
++        // path on the disc, "LEVELS/MALL/MODELS.TXD". Lets the host get ready
++        // for what the game is loading (the texture pack decodes a level's
++        // pictures during its loading screen). Called on the IOP thread.
++        virtual void noteDiscFile(std::string_view path) { (void)path; }
++
+         virtual int32_t memoryCard(const MemoryCardRequest &request) = 0;
+ 
+         virtual bool hasGuestFunction(uint32_t address) const = 0;
+@@ -130,6 +138,42 @@ namespace ps2x::iop
              return false;
          }
  
@@ -1915,7 +1928,7 @@ index 0000000..af0a946
 +    };
 +}
 diff --git a/ps2xIOP/src/emulator/imports/iop_cdvd.cpp b/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
-index ad58fb4..b3c7aa4 100644
+index ad58fb4..8b9a2a4 100644
 --- a/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
 +++ b/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
 @@ -1,3 +1,5 @@
@@ -1924,7 +1937,15 @@ index ad58fb4..b3c7aa4 100644
  #include "iop_cdvd.h"
  
  #include "../core/iop_cpu.h"
-@@ -18,6 +20,8 @@
+@@ -7,6 +9,7 @@
+ #include "ps2x/iop/ps2_path.h"
+ 
+ #include <algorithm>
++#include <unordered_set>
+ #include <array>
+ #include <cctype>
+ #include <cstring>
+@@ -18,6 +21,8 @@
  #include <utility>
  #include <vector>
  
@@ -1933,7 +1954,7 @@ index ad58fb4..b3c7aa4 100644
  namespace ps2x::iop::detail
  {
      namespace
-@@ -272,6 +276,12 @@ namespace ps2x::iop::detail
+@@ -272,6 +277,12 @@ namespace ps2x::iop::detail
                  cpu.gpr[2] = 0u;
                  return true;
  
@@ -1946,7 +1967,7 @@ index ad58fb4..b3c7aa4 100644
              case 12: // sceCdGetDiskType
                  cpu.gpr[2] = kCdvdTypePs2Dvd;
                  return true;
-@@ -594,13 +604,123 @@ namespace ps2x::iop::detail
+@@ -594,13 +605,123 @@ namespace ps2x::iop::detail
              return &nodes[current];
          }
  
@@ -2071,7 +2092,105 @@ index ad58fb4..b3c7aa4 100644
              if (!node)
                  return false;
  
-@@ -653,17 +773,47 @@ namespace ps2x::iop::detail
+@@ -614,6 +735,97 @@ namespace ps2x::iop::detail
+             return memory.writeRam(resultAddress, result.data(), result.size());
+         }
+ 
++        void buildImageFiles()
++        {
++            imageFilesBuilt = true;
++            if (imageHandle == 0u)
++                return;
++            auto readBytes = [&](uint64_t offset, uint8_t *out, size_t size)
++            {
++                size_t got = 0u;
++                return host.readHostFile(imageHandle, offset, out, size, got) && got == size;
++            };
++            std::array<uint8_t, kSectorSize> pvd{};
++            if (!readBytes(16u * kSectorSize, pvd.data(), pvd.size()) || pvd[0] != 1u ||
++                std::memcmp(pvd.data() + 1u, "CD001", 5u) != 0)
++                return;
++            auto le32 = [](const uint8_t *p)
++            { return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
++                     (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24); };
++            struct Dir { uint32_t lsn, size; std::string prefix; int depth; };
++            std::vector<Dir> todo{{le32(pvd.data() + 156u + 2u), le32(pvd.data() + 156u + 10u), std::string(), 0}};
++            std::unordered_set<uint32_t> seen;
++            while (!todo.empty())
++            {
++                const Dir dir = todo.back();
++                todo.pop_back();
++                if (dir.depth > 16 || dir.size > (4u << 20) || !seen.insert(dir.lsn).second)
++                    continue;
++                std::vector<uint8_t> bytes((dir.size + kSectorSize - 1u) / kSectorSize * kSectorSize);
++                if (bytes.empty() || !readBytes(static_cast<uint64_t>(dir.lsn) * kSectorSize, bytes.data(), bytes.size()))
++                    continue;
++                for (size_t off = 0u; off < dir.size;)
++                {
++                    const uint32_t len = bytes[off];
++                    if (len == 0u)
++                    {
++                        off = (off / kSectorSize + 1u) * kSectorSize; // records do not cross sectors
++                        continue;
++                    }
++                    if (off + len > bytes.size() || len < 34u)
++                        break;
++                    const uint8_t *rec = bytes.data() + off;
++                    const uint32_t nameLen = rec[32];
++                    off += len;
++                    if (nameLen == 0u || 33u + nameLen > len || (nameLen == 1u && rec[33] <= 1u))
++                        continue; // "." and ".."
++                    std::string name(reinterpret_cast<const char *>(rec + 33), nameLen);
++                    const size_t semi = name.find(';');
++                    if (semi != std::string::npos)
++                        name.resize(semi);
++                    if (!name.empty() && name.back() == '.')
++                        name.pop_back();
++                    if (rec[25] & 2u)
++                        todo.push_back(Dir{le32(rec + 2), le32(rec + 10), dir.prefix + name + "/", dir.depth + 1});
++                    else
++                        imageFiles.push_back(DiscFile{le32(rec + 2), (le32(rec + 10) + kSectorSize - 1u) / kSectorSize,
++                                                      dir.prefix + name});
++                }
++            }
++            std::sort(imageFiles.begin(), imageFiles.end(),
++                      [](const DiscFile &a, const DiscFile &b) { return a.lsn < b.lsn; });
++        }
++
++        // Tell the host when reads move to another file (IopHost::noteDiscFile).
++        void noteDiscRead(uint32_t lsn, bool fromImage)
++        {
++            std::string path;
++            if (fromImage)
++            {
++                if (!imageFilesBuilt)
++                    buildImageFiles();
++                auto it = std::upper_bound(imageFiles.begin(), imageFiles.end(), lsn,
++                                           [](uint32_t value, const DiscFile &f) { return value < f.lsn; });
++                if (it == imageFiles.begin())
++                    return;
++                --it;
++                if (lsn >= it->lsn + std::max<uint32_t>(it->sectors, 1u))
++                    return;
++                path = it->path;
++            }
++            else
++            {
++                const IsoNode *node = fileForSector(lsn);
++                if (!node || nodes.empty())
++                    return;
++                path = node->hostPath.lexically_relative(nodes.front().hostPath).generic_string();
++            }
++            if (path.empty() || path == lastDiscFile)
++                return;
++            lastDiscFile = path;
++            host.noteDiscFile(path);
++        }
++
+         IsoNode *fileForSector(uint32_t lsn)
+         {
+             for (IsoNode &node : nodes)
+@@ -653,17 +865,47 @@ namespace ps2x::iop::detail
  
          bool readSectors(uint32_t lsn, uint32_t sectors, uint32_t destination)
          {
@@ -2120,6 +2239,42 @@ index ad58fb4..b3c7aa4 100644
              const size_t byteCount = static_cast<size_t>(byteCount64);
              std::vector<uint8_t> bytes(byteCount, 0u);
  
+@@ -685,6 +927,8 @@ namespace ps2x::iop::detail
+                 }
+             }
+ 
++            if (read)
++                noteDiscRead(lsn, true);
+             if (!read && buildVirtualIso())
+             {
+                 read = true;
+@@ -703,6 +947,8 @@ namespace ps2x::iop::detail
+                 lastError = kCdvdErrorRead;
+                 return false;
+             }
++            if (imagePath.empty())
++                noteDiscRead(lsn, false);
+             lastError = kCdvdErrorNone;
+             return true;
+         }
+@@ -725,6 +971,17 @@ namespace ps2x::iop::detail
+         uint32_t volumeSectors = 0u;
+         std::vector<IsoNode> nodes;
+         std::unordered_map<uint32_t, std::array<uint8_t, kSectorSize>> metadataSectors;
++        // The disc image's files by position (its ISO 9660 directory, read on
++        // the first read), so each read can be named for IopHost::noteDiscFile.
++        struct DiscFile
++        {
++            uint32_t lsn = 0u;
++            uint32_t sectors = 0u;
++            std::string path;
++        };
++        std::vector<DiscFile> imageFiles;
++        bool imageFilesBuilt = false;
++        std::string lastDiscFile;
+     };
+ 
+     IopCdvd::IopCdvd(IopHost &host, IopMemory &memory, IopKernel &kernel)
 diff --git a/ps2xIOP/src/emulator/imports/iop_format.h b/ps2xIOP/src/emulator/imports/iop_format.h
 new file mode 100644
 index 0000000..690370d
@@ -5149,10 +5304,10 @@ index 4c3f641..83d17f2 100644
      uint32_t m_hostPresentationHeight = 0;
 diff --git a/ps2xRuntime/include/runtime/gs/gs_hires.h b/ps2xRuntime/include/runtime/gs/gs_hires.h
 new file mode 100644
-index 0000000..b8c12ed
+index 0000000..1a0df14
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_hires.h
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,236 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_types.h"
@@ -5375,13 +5530,26 @@ index 0000000..b8c12ed
 +        uint64_t frameUploadBytes = 0;
 +    };
 +    const UpdateStats &lastUpdate();
++
++    // Texture pack coverage so far: the different textures drawn in the sharp
++    // picture while the pack was shown, how many had a picture, and the first
++    // ones without. The window loop logs it every 30 s while it grows
++    // ("[textures] pack: ..."), so a test run shows what the pack misses.
++    struct PackCoverage
++    {
++        size_t drawn = 0;
++        size_t withPicture = 0;
++        size_t waited = 0; // first drawn as the original: the picture was still decoding
++        std::vector<uint64_t> without; // the first 32
++    };
++    PackCoverage packCoverage();
 +}
 diff --git a/ps2xRuntime/include/runtime/gs/gs_texture_pack.h b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
 new file mode 100644
-index 0000000..cfbb6a4
+index 0000000..63d6c54
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,56 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_hires.h"
@@ -5389,6 +5557,7 @@ index 0000000..cfbb6a4
 +#include <cstdint>
 +#include <memory>
 +#include <string>
++#include <string_view>
 +#include <vector>
 +
 +// Texture dumps and replacement packs for the GPU redraw (runtime/gs/gs_hires.h).
@@ -5413,6 +5582,13 @@ index 0000000..cfbb6a4
 +    // other one-frame pictures are left out.
 +    bool dumping();
 +    void noteUse(const std::shared_ptr<const gs_hires::Texture> &texture, uint64_t frame);
++
++    // Any thread (the IOP's disc reads): the game began reading this disc file
++    // ("LEVELS/MALL/MODELS.TXD"). For a texture file listed in files/index.csv
++    // (tools/textures.py extract), the pictures of its textures are decoded in
++    // the background before they are drawn, so a level shows them from its
++    // first frames instead of popping in (at most 1 GB waits decoded).
++    void noteDiscFile(std::string_view path);
 +
 +    // Window thread (the one drawing with OpenGL).
 +    // The pack: replace/ has pictures and texture_pack is not "no".
@@ -14192,10 +14368,10 @@ index 0000000..206b826
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
 new file mode 100644
-index 0000000..fd3395d
+index 0000000..a91432c
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
-@@ -0,0 +1,2143 @@
+@@ -0,0 +1,2177 @@
 +// Higher-resolution redraw of the recorded GS stream (runtime/gs/gs_hires.h)
 +// with OpenGL, on the thread that owns the window's GL context.
 +//
@@ -14224,7 +14400,9 @@ index 0000000..fd3395d
 +#include <cstdio>
 +#include <cstdlib>
 +#include <cstring>
++#include <mutex>
 +#include <unordered_map>
++#include <unordered_set>
 +#include <vector>
 +#include <thread>
 +#include <chrono>
@@ -14545,6 +14723,11 @@ index 0000000..fd3395d
 +    };
 +
 +    gs_hires_gl::UpdateStats g_updateStats; // the current / last update()
++
++    // packCoverage(): textures drawn with the pack shown, with and without a picture.
++    std::mutex g_packCoverageMutex;
++    std::unordered_set<uint64_t> g_packWith, g_packWithout, g_packWaited;
++    std::vector<uint64_t> g_packWithoutFirst;
 +
 +    Renderer &renderer()
 +    {
@@ -14898,10 +15081,21 @@ index 0000000..fd3395d
 +        if (!gs_texture_pack::lookup(texture.hash, ready, rgba, width, height))
 +        {
 +            r.hd[texture.hash] = Renderer::HdTexture{0, 1.0f, 1.0f, 0, r.updates}; // none: don't ask again
++            std::lock_guard<std::mutex> lock(g_packCoverageMutex);
++            if (g_packWithout.insert(texture.hash).second && g_packWithoutFirst.size() < 32u)
++                g_packWithoutFirst.push_back(texture.hash);
 +            return nullptr;
 +        }
++        {
++            std::lock_guard<std::mutex> lock(g_packCoverageMutex);
++            g_packWith.insert(texture.hash);
++        }
 +        if (!ready)
++        {
++            std::lock_guard<std::mutex> lock(g_packCoverageMutex);
++            g_packWaited.insert(texture.hash);
 +            return nullptr; // loading
++        }
 +        if (r.hd.size() > 4000u)
 +            for (auto e = r.hd.begin(); e != r.hd.end();)
 +            {
@@ -16289,6 +16483,22 @@ index 0000000..fd3395d
 +        return g_updateStats;
 +    }
 +
++    PackCoverage packCoverage()
++    {
++        std::lock_guard<std::mutex> lock(g_packCoverageMutex);
++        PackCoverage c;
++        c.withPicture = g_packWith.size();
++        c.waited = g_packWaited.size();
++        size_t without = 0;
++        for (const uint64_t h : g_packWithout)
++            without += g_packWith.count(h) ? 0u : 1u; // a picture added later (Y) counts as found
++        c.drawn = c.withPicture + without;
++        for (const uint64_t h : g_packWithoutFirst)
++            if (!g_packWith.count(h))
++                c.without.push_back(h);
++        return c;
++    }
++
 +    bool flatScreen()
 +    {
 +        return flatScreenFrames() != 0u && renderer().flatMode;
@@ -16341,10 +16551,10 @@ index 0000000..fd3395d
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp b/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp
 new file mode 100644
-index 0000000..c04b799
+index 0000000..1c1161c
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp
-@@ -0,0 +1,453 @@
+@@ -0,0 +1,618 @@
 +// Texture dumps and replacement packs (runtime/gs/gs_texture_pack.h).
 +
 +#include "runtime/gs/gs_texture_pack.h"
@@ -16557,6 +16767,7 @@ index 0000000..c04b799
 +            } state = Loading;
 +            std::vector<uint32_t> rgba;
 +            uint32_t width = 0, height = 0;
++            bool preload = false; // asked for by noteDiscFile, not by a draw (yet)
 +        };
 +
 +        struct Pack
@@ -16571,10 +16782,23 @@ index 0000000..c04b799
 +            std::condition_variable wake;
 +            std::deque<std::pair<uint64_t, std::string>> queue;
 +            std::unordered_map<uint64_t, Loaded> loaded;
-+            std::thread thread;
++            std::vector<std::thread> threads;
 +            bool stop = false;
 +            bool started = false;
++            // Level preloads: texture files the game started reading (any thread),
++            // and the pictures decoded for them and not drawn yet.
++            std::deque<std::string> preloadRequests;
++            std::atomic<bool> preloadPending{false};
++            std::unordered_set<uint64_t> preloaded;
++            uint64_t preloadBytes = 0;
++            // Window thread only: files/index.csv (texture file -> hashes, sizes).
++            bool fileIndexRead = false;
++            std::unordered_map<std::string, std::vector<std::pair<uint64_t, uint64_t>>> fileHashes; // hash, bytes at 4x
++            std::string preloadLevel; // LEVELS/<name>/ of the last preload
 +        };
++
++        // Decoded preloads waiting for their first draw: at most this much memory.
++        constexpr uint64_t kPreloadBudget = 1024ull << 20;
 +
 +        Pack &pack()
 +        {
@@ -16626,7 +16850,11 @@ index 0000000..c04b799
 +        void startLoader(Pack &p)
 +        {
 +            p.started = true;
-+            p.thread = std::thread([&p]()
++            // Several decoders: a new level brings hundreds of pictures (PNG
++            // decoding is most of the cost), and the drawn ones go first.
++            const unsigned threads = std::clamp(std::thread::hardware_concurrency() / 3u, 2u, 4u);
++            for (unsigned t = 0; t < threads; ++t)
++            p.threads.emplace_back([&p]()
 +                                   {
 +                for (;;)
 +                {
@@ -16651,10 +16879,133 @@ index 0000000..c04b799
 +                        slot.rgba = std::move(result.rgba);
 +                        slot.width = result.width;
 +                        slot.height = result.height;
++                        if (slot.preload)
++                            p.preloadBytes += slot.rgba.size() * 4u;
 +                    }
 +                    else
 +                        slot.state = Loaded::Failed;
 +                } });
++        }
++
++        std::string discKey(std::string_view path)
++        {
++            std::string key(path);
++            for (char &c : key)
++                c = c == '\\' ? '/' : static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
++            const size_t semi = key.find(';');
++            if (semi != std::string::npos)
++                key.resize(semi);
++            while (!key.empty() && key.front() == '/')
++                key.erase(key.begin());
++            return key;
++        }
++
++        // files/index.csv from tools/textures.py extract: hash,width,height,
++        // max_alpha,format,file,name.
++        void readFileIndex(Pack &p)
++        {
++            p.fileIndexRead = true;
++            const fs::path path = fs::path(folder()) / "files" / "index.csv";
++            FILE *f = std::fopen(path.string().c_str(), "r");
++            if (!f)
++                return;
++            char line[1024];
++            size_t rows = 0;
++            while (std::fgets(line, sizeof(line), f))
++            {
++                std::vector<std::string> cols;
++                std::string cur;
++                for (const char *c = line; *c && *c != '\n' && *c != '\r'; ++c)
++                {
++                    if (*c == ',' && cols.size() < 6u)
++                    {
++                        cols.push_back(cur);
++                        cur.clear();
++                    }
++                    else
++                        cur += *c;
++                }
++                cols.push_back(cur);
++                uint64_t hash = 0;
++                if (cols.size() < 6u || !hashFromName(cols[0], hash))
++                    continue;
++                const uint64_t w = std::strtoull(cols[1].c_str(), nullptr, 10);
++                const uint64_t h = std::strtoull(cols[2].c_str(), nullptr, 10);
++                const uint64_t side = std::min<uint64_t>(std::max(w, h) * 4u, 2048u);
++                const uint64_t bytes = std::max<uint64_t>(side * side * 4u * std::min(w, h) / std::max<uint64_t>(std::max(w, h), 1u), 4096u);
++                p.fileHashes[discKey(cols[5])].emplace_back(hash, bytes);
++                ++rows;
++            }
++            std::fclose(f);
++            if (rows)
++                std::fprintf(stderr, "[textures] %zu textures in %zu game files known (files/index.csv): levels are preloaded\n",
++                             rows, p.fileHashes.size());
++        }
++
++        // Window thread: queue the pictures of the texture files the game began reading.
++        void processPreloads(Pack &p)
++        {
++            if (!p.preloadPending.exchange(false))
++                return;
++            std::deque<std::string> requests;
++            {
++                std::lock_guard<std::mutex> lock(p.mutex);
++                requests.swap(p.preloadRequests);
++            }
++            if (!p.fileIndexRead)
++                readFileIndex(p);
++            for (const std::string &file : requests)
++            {
++                const auto it = p.fileHashes.find(file);
++                if (it == p.fileHashes.end())
++                    continue;
++                std::lock_guard<std::mutex> lock(p.mutex);
++                if (file.rfind("LEVELS/", 0) == 0)
++                {
++                    const std::string level = file.substr(0, file.find('/', 7u) + 1u);
++                    if (level != p.preloadLevel)
++                    {
++                        // Another level: pictures decoded for the last one and never drawn go.
++                        for (auto h = p.preloaded.begin(); h != p.preloaded.end();)
++                        {
++                            const auto l = p.loaded.find(*h);
++                            if (l != p.loaded.end() && l->second.state == Loaded::Ready && l->second.preload)
++                            {
++                                p.preloadBytes -= std::min<uint64_t>(p.preloadBytes, l->second.rgba.size() * 4u);
++                                p.loaded.erase(l);
++                                h = p.preloaded.erase(h);
++                            }
++                            else
++                                ++h;
++                        }
++                        p.preloadLevel = level;
++                    }
++                }
++                if (!p.started)
++                    startLoader(p);
++                size_t queued = 0;
++                uint64_t planned = p.preloadBytes;
++                for (const auto &[hash, bytes] : it->second)
++                {
++                    const auto picture = p.index.find(hash);
++                    if (picture == p.index.end() || p.loaded.count(hash))
++                        continue;
++                    if (planned + bytes > kPreloadBudget)
++                        break;
++                    planned += bytes;
++                    Loaded &slot = p.loaded[hash];
++                    slot.state = Loaded::Loading;
++                    slot.preload = true;
++                    p.preloaded.insert(hash);
++                    p.queue.emplace_back(hash, picture->second);
++                    ++queued;
++                }
++                if (queued)
++                {
++                    p.wake.notify_all();
++                    std::fprintf(stderr, "[textures] %s read: decoding %zu of its pictures ahead\n", file.c_str(), queued);
++                }
++            }
 +        }
 +    }
 +
@@ -16737,6 +17088,8 @@ index 0000000..c04b799
 +            ++p.generation;
 +            std::lock_guard<std::mutex> lock(p.mutex);
 +            p.loaded.clear();
++            p.preloaded.clear();
++            p.preloadBytes = 0;
 +        }
 +        p.shown = on && !p.index.empty() ? 1 : 0;
 +    }
@@ -16746,12 +17099,28 @@ index 0000000..c04b799
 +        return pack().generation;
 +    }
 +
++    void noteDiscFile(std::string_view path)
++    {
++        std::string key = discKey(path);
++        if (key.size() < 4u || key.compare(key.size() - 4u, 4u, ".TXD") != 0)
++            return;
++        Pack &p = pack();
++        std::lock_guard<std::mutex> lock(p.mutex);
++        if (!p.preloadRequests.empty() && p.preloadRequests.back() == key)
++            return;
++        if (p.preloadRequests.size() >= 32u)
++            p.preloadRequests.pop_front();
++        p.preloadRequests.push_back(std::move(key));
++        p.preloadPending.store(true);
++    }
++
 +    bool lookup(uint64_t hash, bool &ready, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height)
 +    {
 +        ready = false;
 +        if (!shown())
 +            return false;
 +        Pack &p = pack();
++        processPreloads(p);
 +        const auto file = p.index.find(hash);
 +        if (file == p.index.end())
 +            return false;
@@ -16762,7 +17131,7 @@ index 0000000..c04b799
 +            if (!p.started)
 +                startLoader(p);
 +            p.loaded[hash].state = Loaded::Loading;
-+            p.queue.emplace_back(hash, file->second);
++            p.queue.emplace_front(hash, file->second); // drawn now: before any preloads
 +            p.wake.notify_one();
 +            return true;
 +        }
@@ -16770,6 +17139,11 @@ index 0000000..c04b799
 +            return true;
 +        if (it->second.state == Loaded::Failed)
 +            return false;
++        if (it->second.preload)
++        {
++            p.preloadBytes -= std::min<uint64_t>(p.preloadBytes, it->second.rgba.size() * 4u);
++            p.preloaded.erase(hash);
++        }
 +        rgba = std::move(it->second.rgba);
 +        width = it->second.width;
 +        height = it->second.height;
@@ -16794,8 +17168,9 @@ index 0000000..c04b799
 +            p.stop = true;
 +        }
 +        p.wake.notify_all();
-+        if (p.thread.joinable())
-+            p.thread.join();
++        for (std::thread &t : p.threads)
++            if (t.joinable())
++                t.join();
 +    }
 +}
 diff --git a/ps2xRuntime/src/lib/gs/ps2_gif_arbiter.cpp b/ps2xRuntime/src/lib/gs/ps2_gif_arbiter.cpp
@@ -16858,7 +17233,7 @@ index c0507c7..14f51f2 100644
          }
      }
 diff --git a/ps2xRuntime/src/lib/ps2_iop_host.cpp b/ps2xRuntime/src/lib/ps2_iop_host.cpp
-index 8d46e03..560a81a 100644
+index 8d46e03..581c2e9 100644
 --- a/ps2xRuntime/src/lib/ps2_iop_host.cpp
 +++ b/ps2xRuntime/src/lib/ps2_iop_host.cpp
 @@ -1,3 +1,5 @@
@@ -16867,7 +17242,15 @@ index 8d46e03..560a81a 100644
  #include "ps2_iop_host.h"
  
  #include "ps2_runtime.h"
-@@ -236,7 +238,8 @@ uint32_t PS2IopHostAdapter::allocateIopHandle(ps2x::iop::IopHandleKind kind)
+@@ -6,6 +8,7 @@
+ #include "runtime/ps2_memory.h"
+ #include "Kernel/Stubs/MemoryCard.h"
+ #include "Kernel/Syscalls/Common.h"
++#include "runtime/gs/gs_texture_pack.h"
+ 
+ #include <algorithm>
+ #include <cstring>
+@@ -236,7 +239,8 @@ uint32_t PS2IopHostAdapter::allocateIopHandle(ps2x::iop::IopHandleKind kind)
  
  uint32_t PS2IopHostAdapter::allocateGuest(uint32_t size, uint32_t alignment)
  {
@@ -16877,7 +17260,20 @@ index 8d46e03..560a81a 100644
  }
  
  void PS2IopHostAdapter::freeGuest(uint32_t address)
-@@ -503,6 +506,32 @@ bool PS2IopHostAdapter::invokeGuestFunction(uint64_t callToken,
+@@ -386,6 +390,12 @@ bool PS2IopHostAdapter::readHostFile(uint64_t handle,
+     return true;
+ }
+ 
++void PS2IopHostAdapter::noteDiscFile(std::string_view path)
++{
++    // A level's texture file: its pack pictures are decoded during the loading screen.
++    gs_texture_pack::noteDiscFile(path);
++}
++
+ void PS2IopHostAdapter::closeHostFile(uint64_t handle)
+ {
+     std::FILE *stream = nullptr;
+@@ -503,6 +513,32 @@ bool PS2IopHostAdapter::invokeGuestFunction(uint64_t callToken,
      return false;
  }
  
@@ -16911,10 +17307,18 @@ index 8d46e03..560a81a 100644
                                         const void *packet,
                                         size_t packetSize)
 diff --git a/ps2xRuntime/src/lib/ps2_iop_host.h b/ps2xRuntime/src/lib/ps2_iop_host.h
-index 89d8576..bebf554 100644
+index 89d8576..278c89c 100644
 --- a/ps2xRuntime/src/lib/ps2_iop_host.h
 +++ b/ps2xRuntime/src/lib/ps2_iop_host.h
-@@ -83,6 +83,14 @@ public:
+@@ -71,6 +71,7 @@ public:
+                       size_t size,
+                       size_t &bytesRead) override;
+     void closeHostFile(uint64_t handle) override;
++    void noteDiscFile(std::string_view path) override;
+ 
+     int32_t memoryCard(const ps2x::iop::MemoryCardRequest &request) override;
+ 
+@@ -83,6 +84,14 @@ public:
                               uint32_t a3,
                               uint32_t *resultAddress) override;
      bool sendSifCommand(uint32_t commandId, const void *packet, size_t packetSize) override;
@@ -18786,7 +19190,7 @@ index 0000000..e0a42fa
 +void ps2xRumbleUpdate(bool) {}
 +void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..a04006a 100644
+index 45cb9d2..788825f 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -19606,7 +20010,8 @@ index 45cb9d2..a04006a 100644
 +                          << " all4MB=" << nonzero(0u, 0x400000u) << std::endl;
 +            }
 +        }
-+    }
+     }
+-    else if (s_hasUploadedFrame)
 +    bool needsLatch = false;
 +    static QueuedFrame s_queued;
 +    const bool fromPresenter = g_presenterRunning.load(std::memory_order_acquire);
@@ -19625,8 +20030,7 @@ index 45cb9d2..a04006a 100644
 +            s_lastPresentationTick = currentTick;
 +            s_hasLatchedInitialFrame = true;
 +        }
-     }
--    else if (s_hasUploadedFrame)
++    }
 +    if (!needsLatch && s_hasUploadedFrame)
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
@@ -20249,10 +20653,24 @@ index 45cb9d2..a04006a 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1342,6 +2503,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1340,18 +2501,123 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+     {
+         requestStop();
      }
- }
- 
+-}
+-
+-bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+-                                     R5900Context *ctx,
+-                                     uint32_t targetPc,
+-                                     uint32_t sourcePc,
+-                                     uint32_t fallthroughPc,
+-                                     GuestBranchKind kind,
+-                                     const char *debugName)
+-{
+-    ctx->pc = targetPc;
+-    const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
++}
++
 +double ps2xHostSeconds(); // ps2_pad.cpp: seconds since the runner started
 +
 +// Counts every time generated code starts unwinding to the scheduler: a
@@ -20261,13 +20679,17 @@ index 45cb9d2..a04006a 100644
 +// a call: if it moved, the callee did not return, it is being suspended.
 +uint64_t g_eeGuestUnwinds = 0u;
 +
- bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
-                                      R5900Context *ctx,
-                                      uint32_t targetPc,
-@@ -1353,6 +2522,103 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
-     ctx->pc = targetPc;
-     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
- 
++bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
++                                     R5900Context *ctx,
++                                     uint32_t targetPc,
++                                     uint32_t sourcePc,
++                                     uint32_t fallthroughPc,
++                                     GuestBranchKind kind,
++                                     const char *debugName)
++{
++    ctx->pc = targetPc;
++    const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
++
 +    // PS2X_CALLPROFILE=START:SECONDS counts guest calls (target, and the most
 +    // frequent caller of each) during that window of host time after boot,
 +    // then prints the 120 most called functions. Diagnostic only.
@@ -20364,10 +20786,9 @@ index 45cb9d2..a04006a 100644
 +            }
 +        }
 +    }
-+
+ 
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
-     // this charge bounds straight-line call chains that have no local loop.
 @@ -1369,6 +2635,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
@@ -21412,7 +21833,7 @@ index 45cb9d2..a04006a 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2419,32 +4602,488 @@ void PS2Runtime::run()
+@@ -2419,32 +4602,513 @@ void PS2Runtime::run()
                                                 << std::endl);
  
              }
@@ -21602,6 +22023,31 @@ index 45cb9d2..a04006a 100644
 +                          << "M level=" << std::setprecision(0)
 +                          << (peak ? 20.0 * std::log10(static_cast<double>(peak) / 32767.0) : -99.0) << "dB quiet="
 +                          << quietFrames / 48u << "ms" << std::defaultfloat << std::endl;
++                // [textures]: what the texture pack covers, every 30 s while it grows.
++                {
++                    static double s_lastPackLine = 0.0;
++                    static size_t s_lastDrawn = 0u;
++                    if (now - s_lastPackLine >= 30.0)
++                    {
++                        s_lastPackLine = now;
++                        const gs_hires_gl::PackCoverage c = gs_hires_gl::packCoverage();
++                        if (c.drawn != s_lastDrawn)
++                        {
++                            s_lastDrawn = c.drawn;
++                            std::string without;
++                            for (size_t i = 0; i < c.without.size() && i < 16u; ++i)
++                            {
++                                char hex[20];
++                                std::snprintf(hex, sizeof(hex), " %016llx", static_cast<unsigned long long>(c.without[i]));
++                                without += hex;
++                            }
++                            std::cerr << "[textures] pack: " << c.drawn << " different textures drawn, " << c.withPicture
++                                      << " with a picture (" << c.waited << " first drawn before theirs was decoded)"
++                                      << (without.empty() ? std::string() : "; without:" + without)
++                                      << std::endl;
++                        }
++                    }
++                }
 +                // A hitch: full speed but few game frames and little 3D work (the
 +                // game busy elsewhere, e.g. Manhunt's execution camera search).
 +                // Profile the guest calls for 3 s, at most four times a session.
@@ -21908,7 +22354,7 @@ index 45cb9d2..a04006a 100644
  
          if (WindowShouldClose())
          {
-@@ -2455,10 +5094,24 @@ void PS2Runtime::run()
+@@ -2455,10 +5119,24 @@ void PS2Runtime::run()
      }
  
      requestStop();

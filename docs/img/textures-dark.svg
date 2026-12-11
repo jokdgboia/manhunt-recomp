@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="270" viewBox="0 0 880 270" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">Texture pack before and after reading the textures from the game files</title><desc id="d">Collected while playing: 1101 real textures and 2344 copies of changing effects. Read from the game's files: all 2393 textures.</desc>
+<rect x="0.5" y="0.5" width="879" height="269" rx="12" fill="#1a1a19" stroke="rgba(255,255,255,0.10)"/>
+<text x="32.0" y="42.0" fill="#f0efec" font-size="17" font-weight="600" text-anchor="start">Texture pack: upscaled pictures that can be drawn</text>
+<text x="32.0" y="66.0" fill="#c3c2b7" font-size="13" font-weight="400" text-anchor="start">The game's 161 texture files hold 2,395 different textures; 2 noise effects are kept as drawn</text>
+<rect x="32" y="90" width="12" height="12" rx="3" fill="#3987e5"/>
+<text x="50.0" y="100.0" fill="#c3c2b7" font-size="13" font-weight="400" text-anchor="start">Real textures</text>
+<rect x="167" y="90" width="12" height="12" rx="3" fill="#898781"/>
+<text x="185.0" y="100.0" fill="#c3c2b7" font-size="13" font-weight="400" text-anchor="start">Copies of changing effects (never drawn again)</text>
+<text x="206.0" y="146.0" fill="#f0efec" font-size="13" font-weight="500" text-anchor="end">Collected while playing</text>
+<path d="M220.0,130.0 h152.6 a0.0,0.0 0 0 1 0.0,0.0 v22.0 a0.0,0.0 0 0 1 -0.0,0.0 h-152.6 z" fill="#3987e5"/>
+<path d="M374.6,130.0 h319.0 a4.0,4.0 0 0 1 4.0,4.0 v14.0 a4.0,4.0 0 0 1 -4.0,4.0 h-319.0 z" fill="#898781"/>
+<text x="228.0" y="145.0" fill="#ffffff" font-size="12" font-weight="600" text-anchor="start">1,101</text>
+<text x="382.6" y="145.0" fill="#ffffff" font-size="12" font-weight="600" text-anchor="start">2,344</text>
+<text x="705.6" y="145.0" fill="#c3c2b7" font-size="12" font-weight="400" text-anchor="start">46% of the game</text>
+<text x="206.0" y="202.0" fill="#f0efec" font-size="13" font-weight="500" text-anchor="end">Read from the game's files</text>
+<path d="M220.0,186.0 h327.8 a4.0,4.0 0 0 1 4.0,4.0 v14.0 a4.0,4.0 0 0 1 -4.0,4.0 h-327.8 z" fill="#3987e5"/>
+<text x="228.0" y="201.0" fill="#ffffff" font-size="12" font-weight="600" text-anchor="start">2,393</text>
+<text x="559.8" y="201.0" fill="#f0efec" font-size="12" font-weight="600" text-anchor="start">every texture, each once</text>
+<line x1="220" y1="120" x2="220" y2="228" stroke="#383835"/>
+<text x="220.0" y="246.0" fill="#898781" font-size="12" font-weight="400" text-anchor="middle">0</text>
+<text x="358.6" y="246.0" fill="#898781" font-size="12" font-weight="400" text-anchor="middle">1,000</text>
+<text x="497.3" y="246.0" fill="#898781" font-size="12" font-weight="400" text-anchor="middle">2,000</text>
+<text x="635.9" y="246.0" fill="#898781" font-size="12" font-weight="400" text-anchor="middle">3,000</text>
+<text x="774.5" y="246.0" fill="#898781" font-size="12" font-weight="400" text-anchor="middle">4,000</text>
+</svg>

@@ -57,6 +57,44 @@ ROUTES = {
                    loose={2000: 0.35, 3000: 1.0, 3300: 1.0, 3700: 1.0, 4000: 1.0}),
 }
 
+# One route per scene start that the player's saves reach (scene 2 has its own
+# above): Load Game, the card, the slot of the save that ends the scene before
+# (the game saves at the end of each scene), the level's movie skipped, the
+# start of the scene, then a walk. The cards are fixed copies of the player's
+# card backups (recomp/cards/tests-*; launch.sh keeps only the ten newest
+# auto-* ones). Scenes 4 and 5: no save left that starts them.
+SCENE_STARTS = {
+    3: ('tests-20261207_110930', 5),
+    6: ('tests-20261207_110930', 2),
+    7: ('tests-20261207_110930', 0),
+    8: ('tests-20261207_191113', 0),
+    9: ('tests-20261208_145635', 3),
+    10: ('tests-20261208_145635', 0),
+    11: ('tests-20261208_180026', 0),
+    12: ('tests-20261209_193910', 0),
+    13: ('tests-20261209_193910', 3),
+}
+
+
+def load_slot_vsync(slot):
+    """When load_slot_presses() confirms the slot (a shot just before shows the highlight)."""
+    return 1600 + 60 * slot + 90
+
+
+def load_slot_presses(slot):
+    """Main menu: Load Game, Load Game (the card), down to save slot `slot`, load it.
+    The list of saves shows up around vsync 1400 with seven saves on the card, and
+    takes one down press per 60 vsyncs (30 apart, some were lost)."""
+    downs = ''.join(f',v{1600 + 60 * i}:D' for i in range(slot))
+    return f'v880:X,v1150:D,v1180:D,v1220:X,v1350:X{downs},v{load_slot_vsync(slot)}:X'
+
+
+for _scene, (_card, _slot) in SCENE_STARTS.items():
+    _start = load_slot_vsync(_slot)
+    ROUTES[f'scene{_scene}'] = dict(seconds=130, card=_card, presses=load_slot_presses(_slot),
+                                    shots=[_start - 10] + list(range(_start + 300, 7501, 300)),
+                                    env={'PS2X_SKIP_MOVIES': '1'}, scene_start=True)
+
 # Shots are compared as 64x48 thumbnails (grain, scan lines and one-pixel
 # shifts average out); an image counts as changed when over a tenth of the
 # thumbnail differs by more than THUMB_LEVEL.
@@ -89,6 +127,7 @@ def run_route(name, route):
                 'PS2X_AUTOPRESS': route['presses'], 'PS2X_PAD_TRACE': '1',
                 # The shots are the PS2-sized picture: keep the CPU drawing it.
                 'PS2X_GPU_ONLY': '0'})
+    env.update(route.get('env', {}))
     for attempt in range(3):
         subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'run_boot.py'),
                         str(route['seconds']), log], env=env, check=False,
