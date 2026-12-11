@@ -1481,6 +1481,12 @@ never used the upscaled files (they were a preview set), so nothing in the runti
   page of the last scene played; down reaches the page tabs, left/right switch pages, up
   enters a page on its bottom-left scene, presses 60 vsyncs apart. Choosing a scene runs
   its intro (an in-engine cutscene, or the level's movie) and then the level.
+- **Frame rates from regression runs are low by design**: they keep the CPU drawing
+  the PS2-sized picture for their screenshots (`PS2X_GPU_ONLY=0`), so the Mall's
+  start made ~45 game frames per 2 s there and 60 in `tools/perf.py` (route
+  `mallstart`: 3D 11.4 ms a frame against the PS2's 7.3). Judge speed with perf.py, and
+  only speed, sound gaps and freezes with regress.py. Memory at that spot: ~4.1 GB, of
+  which level preloading is ~0.2 GB; most is the 4x texture pictures on the GPU.
 
 ## 13. Keeping the record in git
 

@@ -48,6 +48,11 @@ ROUTES = {
                    window=(30, 80)),
     'mall': dict(seconds=70, card='scene2', presses='', window=(28, 64), skip_movies=True,
                  state='mall', state_at=16),
+    # The Mall's start from the player's mid-scene save (regress.py level-mall): the
+    # game made ~45 frames per 2 s there (2026-12-11).
+    'mallstart': dict(seconds=100, card='tests-20261208_145635',
+                      presses='v880:X,v1150:D,v1180:D,v1220:X,v1350:X,v1600:D,v1660:D,v1720:D,v1870:X',
+                      window=(45, 95)),
 }
 
 
