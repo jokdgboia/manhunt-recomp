@@ -52,8 +52,8 @@
   {
    "order": 8,
    "item": "Save anywhere (save states)",
-   "status": "prototype",
-   "detail": "Save and resume at any moment, and attach the exact moment to a bug report. Plan: save at a vsync when all game threads are parked (main memory, CPU and thread contexts, vector units, graphics memory and renderer state, I/O processor memory, threads and timers, sound chip, disc position, card handles); refuse during movies and loading; load by restarting and restoring. Large: start with a gameplay-only prototype",
+   "status": "done",
+   "detail": "Done 2026-12-11: four slots kept between sessions (F6 picks, F5 saves, F9 loads), each with when it was saved; checked across sessions with the same pictures after loading.",
    "added": "2026-11-25"
   },
   {
@@ -133,7 +133,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T10:25:16Z"
+   "value": "2026-12-11T11:37:51Z"
   }
  ]
 }

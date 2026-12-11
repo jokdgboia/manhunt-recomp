@@ -1,6 +1,18 @@
 {
  "rows": [
   {
+   "when": "2026-12-11T12:40:00+01:00",
+   "area": "Saves",
+   "change": "Save states have four slots kept between sessions: F6 picks one and shows when it was saved, F5 saves, F9 loads; your existing state is slot 1",
+   "effect": "Save anywhere and come back to it another day; checked across sessions (same pictures after loading)"
+  },
+  {
+   "when": "2026-12-11T12:20:00+01:00",
+   "area": "Tools",
+   "change": "A test card with all 20 scenes unlocked (made from a copy of your card backup) and a test run per scene through the main menu's Select Scene",
+   "effect": "The 8 scenes you have not reached were all tested: they load and play at full speed with no sound gaps in play; your own saves are untouched"
+  },
+  {
    "when": "2026-12-11T11:35:00+01:00",
    "area": "Tools",
    "change": "README rewritten: what works, what you need, how to build and play, controls and tests, with figures for how it works, the speed-up and the texture pack",
@@ -512,7 +524,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T10:25:16Z"
+   "value": "2026-12-11T11:37:51Z"
   }
  ]
 }

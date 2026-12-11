@@ -2,57 +2,39 @@
  "rows": [
   {
    "order": 1,
-   "step": "Textures read from the game's files",
+   "step": "Where the game keeps unlocked scenes",
    "status": "done",
-   "detail": "A decoder that uses the engine's own graphics-memory code reads all 161 texture files: 5,593 textures, 2,395 different pictures (the same texture in several levels counts once). Every real texture saved while you played comes out with the same name, so nothing is lost.",
-   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
-   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
-   "updated": "2026-12-11T11:35:00+01:00"
+   "detail": "Each save holds one record per scene with a 'completed' flag and the star rating, and no checksum. Found by searching 32 of your saves for the star ratings the Select Scene menu showed.",
+   "task": "Test the scenes ahead, and save states with slots",
+   "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
+   "updated": "2026-12-11T12:45:00+01:00"
   },
   {
    "order": 2,
-   "step": "Duplicates moved out",
+   "step": "A test card with every scene unlocked",
    "status": "done",
-   "detail": "2,344 of the 3,445 upscaled pictures were copies of two on-screen damage overlays, saved once per transparency step, plus 22 snapshots of screen memory. None can be drawn again: moved to recomp/textures/stale/ (nothing deleted).",
-   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
-   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
-   "updated": "2026-12-11T11:35:00+01:00"
+   "detail": "tools/card_unlock.py copies a card backup and marks all 20 scenes completed in the copy; your own card and saves are never touched.",
+   "task": "Test the scenes ahead, and save states with slots",
+   "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
+   "updated": "2026-12-11T12:45:00+01:00"
   },
   {
    "order": 3,
-   "step": "Upscale the 1,292 textures that had none",
+   "step": "A test run for every scene",
    "status": "done",
-   "detail": "Done in about 20 minutes with the same model and settings as the rest of the pack. 24 more signs got a plain sharp upscale so their words stay as drawn (56 in all). All 2,393 textures in the game's files now have a picture; 2 noise effects stay as drawn.",
-   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
-   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
-   "updated": "2026-12-11T11:35:00+01:00"
+   "detail": "20 runs through the main menu's Select Scene. The 8 scenes you have not reached all load and play at full speed with no sound gaps in play; the only slow moments are while their intro movies load. Their pictures are kept as references.",
+   "task": "Test the scenes ahead, and save states with slots",
+   "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
+   "updated": "2026-12-11T12:45:00+01:00"
   },
   {
    "order": 4,
-   "step": "Smoother loading of the sharp textures",
+   "step": "Save states: four slots kept between sessions",
    "status": "done",
-   "detail": "Pictures are decoded on several threads, the ones on screen first, and a level's pictures start decoding when the game reads its texture file during the loading screen. On the Mall route all 143 sharp textures used to appear as the originals first and pop in later; now 23 do, 15 of them at the level's start.",
-   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
-   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
-   "updated": "2026-12-11T11:35:00+01:00"
-  },
-  {
-   "order": 5,
-   "step": "Test runs for the later scenes",
-   "status": "done",
-   "detail": "Nine levels loaded from fixed copies of your card backups, each its own scripted run: all at full speed, no freezes, the right save picked every time. The first try loaded the same save in every run (skipping the logo movies made the menu come up sooner); movies stay on in these runs now.",
-   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
-   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
-   "updated": "2026-12-11T11:35:00+01:00"
-  },
-  {
-   "order": 6,
-   "step": "README: how to run it, with pictures",
-   "status": "done",
-   "detail": "What works, what you need, the build steps, controls and tests, with three figures drawn from the project's own numbers (how it works, the speed-up, the texture pack), each in a light and a dark version.",
-   "task": "Every texture from the game's files, then smoothness, scene tests and the README",
-   "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
-   "updated": "2026-12-11T11:35:00+01:00"
+   "detail": "F6 picks a slot and shows when it was saved; F5 saves, F9 loads. Your save state from 9 Dec is slot 1, untouched. Tested across sessions: a state saved in one run and loaded in a fresh one continues with the same pictures, and yours loads and runs at 30 fps.",
+   "task": "Test the scenes ahead, and save states with slots",
+   "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
+   "updated": "2026-12-11T12:45:00+01:00"
   }
  ],
  "meta": [
@@ -68,7 +50,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T10:25:16Z"
+   "value": "2026-12-11T11:37:51Z"
   }
  ]
 }

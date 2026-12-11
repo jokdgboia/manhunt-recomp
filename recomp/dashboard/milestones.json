@@ -334,10 +334,10 @@
    "order": 34,
    "area": "mac",
    "milestone": "Save anywhere (save states)",
-   "status": "in progress",
-   "when": "2026-11-26",
+   "status": "done",
+   "when": "2026-12-11",
    "before": "Only the game's own save points",
-   "after": "F5 saves the exact moment, F9 goes back to it: a prototype that has served for bug reports",
+   "after": "Four slots kept between sessions: F6 picks one, F5 saves, F9 loads; a state that does not fit the build is refused and the game goes on",
    "needs": ""
   },
   {
@@ -359,6 +359,16 @@
    "before": "The pointer sat over the picture",
    "after": "Hidden while it rests over the game",
    "needs": ""
+  },
+  {
+   "order": 37,
+   "area": "play",
+   "milestone": "Every scene tested",
+   "status": "done",
+   "when": "2026-12-11",
+   "before": "Test runs reached the opening and scene 2",
+   "after": "A scripted run for each of the 20 scenes (and nine levels from your saves): the 8 you have not reached play at full speed",
+   "needs": ""
   }
  ],
  "meta": [
@@ -374,7 +384,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T10:25:16Z"
+   "value": "2026-12-11T11:37:51Z"
   }
  ]
 }

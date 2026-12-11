@@ -1,39 +1,29 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Every texture from the game's files, then smoothness, scene tests and the README",
-  "why": "Your requests today: take the textures straight from the game's files instead of collecting them while you play (all of them, no duplicates); then smoother play and test runs for the later scenes; and a clear README with pictures.",
-  "updated": "2026-12-11T11:35:00+01:00",
+  "task": "Test the scenes ahead, and save states with slots",
+  "why": "Your requests this afternoon: test the 8 scenes you have not reached yet, and finish the save states, without touching your own saves.",
+  "updated": "2026-12-11T12:45:00+01:00",
   "steps": [
    {
-    "step": "Textures read from the game's files",
+    "step": "Where the game keeps unlocked scenes",
     "status": "done",
-    "detail": "A decoder that uses the engine's own graphics-memory code reads all 161 texture files: 5,593 textures, 2,395 different pictures (the same texture in several levels counts once). Every real texture saved while you played comes out with the same name, so nothing is lost."
+    "detail": "Each save holds one record per scene with a 'completed' flag and the star rating, and no checksum. Found by searching 32 of your saves for the star ratings the Select Scene menu showed."
    },
    {
-    "step": "Duplicates moved out",
+    "step": "A test card with every scene unlocked",
     "status": "done",
-    "detail": "2,344 of the 3,445 upscaled pictures were copies of two on-screen damage overlays, saved once per transparency step, plus 22 snapshots of screen memory. None can be drawn again: moved to recomp/textures/stale/ (nothing deleted)."
+    "detail": "tools/card_unlock.py copies a card backup and marks all 20 scenes completed in the copy; your own card and saves are never touched."
    },
    {
-    "step": "Upscale the 1,292 textures that had none",
+    "step": "A test run for every scene",
     "status": "done",
-    "detail": "Done in about 20 minutes with the same model and settings as the rest of the pack. 24 more signs got a plain sharp upscale so their words stay as drawn (56 in all). All 2,393 textures in the game's files now have a picture; 2 noise effects stay as drawn."
+    "detail": "20 runs through the main menu's Select Scene. The 8 scenes you have not reached all load and play at full speed with no sound gaps in play; the only slow moments are while their intro movies load. Their pictures are kept as references."
    },
    {
-    "step": "Smoother loading of the sharp textures",
+    "step": "Save states: four slots kept between sessions",
     "status": "done",
-    "detail": "Pictures are decoded on several threads, the ones on screen first, and a level's pictures start decoding when the game reads its texture file during the loading screen. On the Mall route all 143 sharp textures used to appear as the originals first and pop in later; now 23 do, 15 of them at the level's start."
-   },
-   {
-    "step": "Test runs for the later scenes",
-    "status": "done",
-    "detail": "Nine levels loaded from fixed copies of your card backups, each its own scripted run: all at full speed, no freezes, the right save picked every time. The first try loaded the same save in every run (skipping the logo movies made the menu come up sooner); movies stay on in these runs now."
-   },
-   {
-    "step": "README: how to run it, with pictures",
-    "status": "done",
-    "detail": "What works, what you need, the build steps, controls and tests, with three figures drawn from the project's own numbers (how it works, the speed-up, the texture pack), each in a light and a dark version."
+    "detail": "F6 picks a slot and shows when it was saved; F5 saves, F9 loads. Your save state from 9 Dec is slot 1, untouched. Tested across sessions: a state saved in one run and loaded in a fresh one continues with the same pictures, and yours loads and runs at 30 fps."
    }
   ]
  },
@@ -535,6 +525,18 @@
    "area": "Tools",
    "change": "README rewritten: what works, what you need, how to build and play, controls and tests, with figures for how it works, the speed-up and the texture pack",
    "effect": "Someone with their own copy of the game can set it up from the README alone"
+  },
+  {
+   "when": "2026-12-11T12:20:00+01:00",
+   "area": "Tools",
+   "change": "A test card with all 20 scenes unlocked (made from a copy of your card backup) and a test run per scene through the main menu's Select Scene",
+   "effect": "The 8 scenes you have not reached were all tested: they load and play at full speed with no sound gaps in play; your own saves are untouched"
+  },
+  {
+   "when": "2026-12-11T12:40:00+01:00",
+   "area": "Saves",
+   "change": "Save states have four slots kept between sessions: F6 picks one and shows when it was saved, F5 saves, F9 loads; your existing state is slot 1",
+   "effect": "Save anywhere and come back to it another day; checked across sessions (same pictures after loading)"
   }
  ],
  "backlog": [
@@ -582,9 +584,9 @@
   },
   {
    "item": "Save anywhere (save states)",
-   "status": "prototype",
+   "status": "done",
    "added": "2026-11-25",
-   "detail": "Save and resume at any moment, and attach the exact moment to a bug report. Plan: save at a vsync when all game threads are parked (main memory, CPU and thread contexts, vector units, graphics memory and renderer state, I/O processor memory, threads and timers, sound chip, disc position, card handles); refuse during movies and loading; load by restarting and restoring. Large: start with a gameplay-only prototype"
+   "detail": "Done 2026-12-11: four slots kept between sessions (F6 picks, F5 saves, F9 loads), each with when it was saved; checked across sessions with the same pictures after loading."
   },
   {
    "item": "Test the later scenes",
@@ -946,10 +948,10 @@
   {
    "area": "mac",
    "milestone": "Save anywhere (save states)",
-   "status": "in progress",
-   "when": "2026-11-26",
+   "status": "done",
+   "when": "2026-12-11",
    "before": "Only the game's own save points",
-   "after": "F5 saves the exact moment, F9 goes back to it: a prototype that has served for bug reports",
+   "after": "Four slots kept between sessions: F6 picks one, F5 saves, F9 loads; a state that does not fit the build is refused and the game goes on",
    "needs": ""
   },
   {
@@ -968,6 +970,15 @@
    "when": "2026-11-28",
    "before": "The pointer sat over the picture",
    "after": "Hidden while it rests over the game",
+   "needs": ""
+  },
+  {
+   "area": "play",
+   "milestone": "Every scene tested",
+   "status": "done",
+   "when": "2026-12-11",
+   "before": "Test runs reached the opening and scene 2",
+   "after": "A scripted run for each of the 20 scenes (and nine levels from your saves): the 8 you have not reached play at full speed",
    "needs": ""
   }
  ],
