@@ -227,7 +227,7 @@
    "status": "in progress",
    "when": "2026-11-25",
    "before": "Only scene 1 checked (Nov 25)",
-   "after": "Played through scene 11; now in scene 12 of 20",
+   "after": "Played through scene 14; now in scene 15 of 20",
    "needs": "Your play: each new scene can bring something to fix"
   },
   {
@@ -369,6 +369,16 @@
    "before": "Test runs reached the opening and scene 2",
    "after": "A scripted run for each of the 20 scenes (and nine levels from your saves): the 8 you have not reached play at full speed",
    "needs": ""
+  },
+  {
+   "order": 38,
+   "area": "looks",
+   "milestone": "Blood splats as on the PS2",
+   "status": "done",
+   "when": "2026-12-12",
+   "before": "Big red triangles in some room corners, in the sharp picture only",
+   "after": "Only the splats themselves, as in the PS2's own picture",
+   "needs": ""
   }
  ],
  "meta": [
@@ -384,7 +394,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T14:41:27Z"
+   "value": "2026-12-12T22:49:29Z"
   }
  ]
 }

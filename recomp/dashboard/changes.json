@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-12T23:35:00+01:00",
+   "area": "Looks",
+   "change": "Blood splats on walls no longer turn into big red triangles in the sharp picture: where a splat lands far off, the picture now reads its clear edge, as the PS2 does, instead of a blurred average of the whole splat",
+   "effect": "The three spots you saved (slots 2-4) look like the PS2 picture; the splats themselves are unchanged"
+  },
+  {
    "when": "2026-12-11T15:40:00+01:00",
    "area": "Gameplay",
    "change": "The game's clock no longer turns negative after a long movie and level load: the CPU counter it reads holds at its top value instead of wrapping",
@@ -530,7 +536,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-11T14:41:27Z"
+   "value": "2026-12-12T22:49:29Z"
   }
  ]
 }

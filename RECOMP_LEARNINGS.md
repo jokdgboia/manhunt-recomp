@@ -292,6 +292,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Lamp glows (and their light beams) vanish after a small move in the scaled picture only; the PS2-sized picture keeps them | depth compared more finely than the GS does: the visibility square and the bulb are within one Z step (section 11c, "Depth in whole steps") |
 | Lamp haze or glows flicker on and off while walking in the scaled picture, too bright when on; the PS2-sized picture holds them steady and softer | a region averaged by repeated bilinear halvings degenerates into point samples at a scale (section 11c, "Halvings only average on the PS2's grid") |
 | A 2D element appears twice in widescreen (e.g. a tape's reels on a loading screen), one at each width | the screen draws its picture once and redraws only what moves; per-frame narrowing put the moving part elsewhere than in the first frame (section 11c, "Flat screens at 4:3") |
+| Big translucent flat-coloured triangles (red here) in the corners of rooms in the scaled picture only; the PS2-sized picture is clean | a mipmapped texture in CLAMP mode whose coordinates run far outside the picture (projected decals): the smallest level averages the picture. Outside, sample the full-size level (section 11c, "Clamped textures") |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -400,8 +401,13 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   stub function table (see `ps2xTest/src/test_function_table.cpp`).
   Recipe that found the "wrong microcode" bug: FINDWORD the address of a code packet →
   a global holding it → WRITEWATCH that global → the function that decides uploads.
-- **GS:** `PS2X_PROBE=x,y,secs` (which primitives cover a pixel and their state),
-  `PS2X_TEXDUMP=psm,secs` (BMPs of textures as sampled), `PS2X_TBPTRACE`,
+- **GS:** `PS2X_PROBE=x,y,secs[,n]` (which primitives cover a pixel, their state, and
+  the pixel after each), `PS2X_HIRES_PROBE=x,y,secs[,n]` (the GPU side: the draw runs
+  over that pixel, their texture, the scaled pixel before and after; `PS2X_HIRES_PROBE_TYPE=3`
+  keeps one primitive type; each texture saved once as `hprobe_tex_<hash>_<w>x<h>.rgba`).
+  Scaled-picture glitch: is it the game or the redraw? Compare `vsync_N.png` (CPU, with
+  `PS2X_GPU_ONLY=0`) with `window_N.png` (`PS2X_SHOT_WINDOW=1`) from the same run.
+  Also `PS2X_TEXDUMP=psm,secs` (BMPs of textures as sampled), `PS2X_TBPTRACE`,
   `PS2X_UPLOADPROBE=lo,hi`, `PS2X_GIFSTATS`, `PS2X_PATH3TRACE`, `PS2X_GS_ASYNC=0`,
   `PS2X_ASPECT=raw` (no 4:3 correction).
 - **VU1:** `PS2X_VU1STATS` (pairs/cycles/stall%/budget hits every 2 s), `PS2X_VU1OPSTATS`
@@ -1222,6 +1228,29 @@ are magnified, so the visible gain is on distant fine patterns (fences, grates) 
 motion; no cost. Manhunt adds new film grain every frame: compare filters on averaged
 frames of a still scene (16 window shots), not on single shots.
 
+**Clamped textures read their edge outside the picture, not an average (2026-12-12).**
+The player saw giant translucent red triangles in the corners of rooms (prison, then
+the next level). Manhunt projects blood splats onto the world: each splat redraws the
+wall and floor triangles under it with a 32x32 splat picture (8-bit, CLAMP, blended,
+Z read-only) and texture coordinates from a projection. Where a wall is nearly parallel
+to the projection they run far outside the picture (to ±3000 texels); the GS clamps them
+to the picture's border, which is clear, so nothing shows. The GPU redraw sampled with
+`textureGrad` and the derivatives of the *unclamped* coordinate: dozens of texels per
+pixel picked the smallest mip level (1x1: the whole splat averaged, red and partly
+opaque), and clamping a coordinate changes nothing at that level. About 100 splats over
+one wall triangle painted it red. Fix (shader `fetchTexel`): along a clamping axis take
+the derivatives from the clamped coordinate, and where a clamping axis is outside the
+picture sample the full-size level (zero derivatives); repeating axes keep the unwrapped
+derivatives. Found by: save states in front of the spots (clones loaded in tests); the
+PS2-sized CPU picture (`PS2X_GPU_ONLY=0`, `vsync_*.png`) against the window
+(`PS2X_SHOT_WINDOW=1`) at the same vsync (only the window had it); `PS2X_PROBE` on a
+pixel inside a triangle (it now prints the pixel after each primitive): the splat draws
+left the CPU pixel's colour alone; `PS2X_HIRES_PROBE` on the same pixel: the same runs
+darkened it on the GPU; then the texel recomputed by hand from the probed STQ and the
+dumped picture: every splat clamped to its clear border. **Trap:** switching off the
+texture pack, or smooth textures, one at a time changed nothing, because pack pictures
+are always mipmapped; only with both off did the triangles go, which pointed at mip levels.
+
 **Texture packs** (`gs_texture_pack`, `tools/textures.py`): each decoded texture gets a
 fixed content hash of its RGBA8 pixels and size, which names the dumped PNG and the
 replacement. Stable across runs (two runs of the scene 2 route dumped the same 173
@@ -1386,6 +1415,12 @@ never used the upscaled files (they were a preview set), so nothing in the runti
   two days and four engine builds before loaded as slot 1 and ran at 30 fps. Loading
   is refused while a movie plays (the message says to skip it and press again);
   `PS2X_SAVESTATE_SLOT=N` picks the slot in tests.
+  **Bug reports come with states (2026-12-12):** the player saved slots in front of a
+  visual glitch. Test from clones (`cp -c`, copy-on-write: no space, the player's files
+  can't change) in a scratch `PS2X_SAVESTATE_DIR`, with a copy of the card and the
+  player's `controls.txt` as `PS2X_KEYMAP` (their resolution, pack and filter); load at
+  25 s and shoot at the slot's vsync + 130.. (the `[run:tick]` line before "Saved in
+  slot N" in the session log gives it). The glitch was on screen in the first shot.
 - **The PS2 look on a big monitor.** On a TV the picture was soft; scaled 4-5x the raw
   frame shows every stair-step, and the GS's own edge antialiasing (AA1) is not used by
   Manhunt (count it before emulating it). A small blur while scaling (four bilinear taps
