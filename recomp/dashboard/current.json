@@ -2,30 +2,48 @@
  "rows": [
   {
    "order": 1,
-   "step": "Compare 4x, 5x and 6x as your TV shows them",
+   "step": "Read your session",
    "status": "done",
-   "detail": "Your slots 2 and 4, scaled to 3840x2160 the way the window does. 5x shows 15-24% more fine detail than 4x (thin lines, the HUD numbers), visible up close; 6x adds nothing over 5x. The big step is from the PS2 picture to 4x (about twice the detail).",
-   "task": "README screenshots, and how much 5x adds",
-   "why": "You asked whether 5x is noticeably better than 4x, and for screenshots in the README that show the features, like the sharper picture.",
-   "updated": "2026-12-13T11:56:00+01:00"
+   "detail": "46 minutes at 5x. The drops were in the train yard (12:25-12:33) and the estate (12:40-12:48): the game itself fell to 17-27 frames a second, waiting for the sharp picture to be drawn.",
+   "task": "Drops at 5x in the train yard and the estate",
+   "why": "You played a few more levels at 5x, had terrible drops, and saved slots 1-3 at the spots.",
+   "updated": "2026-12-13T18:05:00+01:00"
   },
   {
    "order": 2,
-   "step": "Capture the same moment four ways",
+   "step": "Load your save states",
    "status": "done",
-   "detail": "A test route of the yellow-walled street, as the app shows it at 4x, at the PS2's own resolution, with the game's own textures and in 4:3, plus the Mall for the opening picture. Copies of the test cards; your saves untouched.",
-   "task": "README screenshots, and how much 5x adds",
-   "why": "You asked whether 5x is noticeably better than 4x, and for screenshots in the README that show the features, like the sharper picture.",
-   "updated": "2026-12-13T11:56:00+01:00"
+   "detail": "From copies. Slot 1, the rainy yard, dropped to 18 frames a second at 5x and never at 4x; slots 2 and 3 held 30 standing still. Your states are untouched.",
+   "task": "Drops at 5x in the train yard and the estate",
+   "why": "You played a few more levels at 5x, had terrible drops, and saved slots 1-3 at the spots.",
+   "updated": "2026-12-13T18:05:00+01:00"
   },
   {
    "order": 3,
-   "step": "Put them in the README",
+   "step": "Find where the GPU time goes",
    "status": "done",
-   "detail": "An opening picture and one side-by-side each for the sharp picture, widescreen and the texture pack (four JPEGs, 0.9 MB). tools/readme_shots.py takes them again.",
-   "task": "README screenshots, and how much 5x adds",
-   "why": "You asked whether 5x is noticeably better than 4x, and for screenshots in the README that show the features, like the sharper picture.",
-   "updated": "2026-12-13T11:56:00+01:00"
+   "detail": "Not the lamp effects' copies (measured: 0.03 ms each). The shader wrote every pixel's depth itself, to compare depths in whole steps as the PS2 does, and that stops the GPU from skipping pixels hidden behind others: every layer of rain, train and ground was fully drawn.",
+   "task": "Drops at 5x in the train yard and the estate",
+   "why": "You played a few more levels at 5x, had terrible drops, and saved slots 1-3 at the spots.",
+   "updated": "2026-12-13T18:05:00+01:00"
+  },
+  {
+   "order": 4,
+   "step": "Fix and check",
+   "status": "done",
+   "detail": "16-bit depth buffers now do the whole steps in hardware, draws without cut-outs use a simpler shader, and two waits for the GPU in the window are gone. Rainy yard at 5x: GPU 77% -> 51%. Pictures unchanged (Mall, zoo and opening compared).",
+   "task": "Drops at 5x in the train yard and the estate",
+   "why": "You played a few more levels at 5x, had terrible drops, and saved slots 1-3 at the spots.",
+   "updated": "2026-12-13T18:05:00+01:00"
+  },
+  {
+   "order": 5,
+   "step": "Update your game",
+   "status": "done",
+   "detail": "Your play copy has the fix (engine ec56c3d); 5x has room to spare now in all three spots.",
+   "task": "Drops at 5x in the train yard and the estate",
+   "why": "You played a few more levels at 5x, had terrible drops, and saved slots 1-3 at the spots.",
+   "updated": "2026-12-13T18:05:00+01:00"
   }
  ],
  "meta": [
@@ -41,7 +59,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-13T10:56:08Z"
+   "value": "2026-12-13T17:04:51Z"
   }
  ]
 }

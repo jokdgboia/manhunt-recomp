@@ -293,6 +293,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Lamp haze or glows flicker on and off while walking in the scaled picture, too bright when on; the PS2-sized picture holds them steady and softer | a region averaged by repeated bilinear halvings degenerates into point samples at a scale (section 11c, "Halvings only average on the PS2's grid") |
 | A 2D element appears twice in widescreen (e.g. a tape's reels on a loading screen), one at each width | the screen draws its picture once and redraws only what moves; per-frame narrowing put the moving part elsewhere than in the first frame (section 11c, "Flat screens at 4:3") |
 | Big translucent flat-coloured triangles (red here) in the corners of rooms in the scaled picture only; the PS2-sized picture is clean | a mipmapped texture in CLAMP mode whose coordinates run far outside the picture (projected decals): the smallest level averages the picture. Outside, sample the full-size level (section 11c, "Clamped textures") |
+| The game itself slows (fewer `gameframes`, `[perf] hdwait` near the window) at higher scales in busy scenes, the GPU timer 75-80% busy | GPU waits in the window loop (texture updates, blits) and pixels shaded behind others: a shader that writes depth or may discard turns off hidden-surface removal (section 11c, "Drops at 5x") |
 | Something "broke" after a change | A/B with every new switch off **at the same game time (vsync)**, not wall-clock |
 
 ---
@@ -351,7 +352,10 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   `PS2X_HIRES_AHEAD=N` (frames the redraw may fall behind before the game waits;
   default 1, 0 = never wait), `PS2X_HIRES_ZQUANT=0` (exact float depth instead of whole
   Z steps), `PS2X_HIRES_COPY=blit` (region copies by blits), `PS2X_HIRES_TEST_DELAY_MS=N`
-  (tests: N ms more redraw per frame). Window shots (`PS2X_SHOT_WINDOW=1`) are read at
+  (tests: N ms more redraw per frame), `PS2X_HIRES_PASS_TRACE=seconds` (the draw targets
+  of one redraw pass in order, with runs and primitives; `PS2X_HIRES_STATS` also counts
+  target switches). At start the log says how 16-bit Z is done (`[hires] 16-bit Z in whole
+  steps: ...`). Window shots (`PS2X_SHOT_WINDOW=1`) are read at
   once and encoded on a thread (encoding stalled the window 0.3-0.5 s, and the game
   now waits for the window).
 - **Frame composition:** `PS2X_FRAMEDUMP=seconds` lists every draw of ~3 frames from then
@@ -1199,6 +1203,44 @@ apart, separable) and cropped at TV pixels. Mean gradient as a fine-detail measu
 crops: 4x has 1.9-2.4 times the PS2 picture's, 5x 15-24% more than 4x (thin lines and HUD
 digits a little crisper, visible up close), 6x within ±4% of 5x. Compare looks at the
 display's own pixels, not in a window shot: the test window (2560x1440) hides most of it.
+(These GPU numbers are from before the hidden-surface fix below.)
+
+**Drops at 5x: the GPU shaded every hidden pixel (2026-12-13).** The player played the
+train yard and the estate at 5x and had "terrible drops": in their session log the game
+itself fell to 17-27 frames a second while `[perf] hdwait` (the GS worker waiting for the
+window) reached 1.5-1.8 s per 2 s, and `[slowloop]` put the window's time in `frame`
+(15-50 ms). From their save states (cloned): the rainy yard at 5x 72-83% GPU busy with
+bursts to 100% and an 18 fps dip, at 4x 42-57%. Three things, found in this order:
+- **Two waits for the GPU in the window loop.** The window updated the PS2-sized picture's
+  texture every pass although GPU-only mode never shows it (`gs_hires::gpuOnly()`): the
+  update waited for the queued redraw, then the GPU sat idle while the next one was built.
+  And image uploads into frame buffers were blits (a blit commits and waits on macOS); now
+  drawn with the copy shader (`uOffset`/`uDivide`, nearest). Fewer bursts, same busy share.
+- **A wrong theory, caught by measuring.** The pass trace (`PS2X_HIRES_PASS_TRACE`) showed
+  ~18 region copies a frame (lamp visibility chains) on the 2560x2560 scene buffer, ~50
+  target switches a frame, and a full-surface store and load per switch looked like ~85
+  GB/s. But forcing 721 more copies per 2 s (`PS2X_HIRES_FEEDBACK_GROUPS=0`) added 19 ms of
+  GPU time: 0.03 ms a copy. Apple's GPU handles these breaks cheaply; drop the idea.
+- **The cause: `gl_FragDepth` in the shader.** The GS's whole Z steps (lamp fix, below) were
+  done by writing `gl_FragDepth` in every draw, even as a no-op. On Apple's tile GPUs a
+  shader that writes depth (or may `discard`) turns off hidden-surface removal: every
+  covered pixel is shaded, so the cost grew with the scale. Experiment: without the write
+  75% -> 53% GPU, without the discards as well 44%. Fix: 16-bit depth buffers do the steps
+  in hardware. `checkDepth16` draws at known depths into a 1x1 target at start: depths
+  within one step must compare equal (the GPU converts before the test) and the stored
+  value tells rounding from truncation; the M4 rounds, so the vertex depth is shifted by
+  -0.49 steps (round(z - 0.49) = floor(z + 0.01), what the shader did), with
+  `GL_DEPTH_CLAMP` so the shift cannot clip a primitive at the far end. A surface's depth
+  becomes 16-bit at its first draw with 16-bit Z (`useDepth16`); anything unexpected keeps
+  the shader write. Draws without an alpha test use a twin program without `discard`
+  (its uniforms must sit at the same locations, checked at start; GLSL 330 rejects `const`
+  initialised from uniforms, which is how the first twin failed to build).
+Results, same spots at 5x: GPU 77% -> 51%, 40% -> 31%, 63% -> 41%, the yard at 30 frames;
+6x: opening cutscene 83% -> 72%, Mall start 96% -> 90% (still near the limit there).
+Window shots unchanged on the Mall, zoo and opening routes (scene 2 drifted: a one-frame
+difference during its load moves the scripted walk). Lessons: on a tile GPU never write
+depth in the common shader, emulate integer depth with a matching depth format; keep
+`discard` out of draws that do not need it; and time the suspect before redesigning it.
 
 **README screenshots (2026-12-13).** `tools/readme_shots.py capture` plays regression
 routes with window shots (`PS2X_SHOT_WINDOW`, the picture as the app shows it) at fixed

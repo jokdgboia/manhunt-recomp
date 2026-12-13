@@ -132,6 +132,13 @@
    "status": "done",
    "detail": "Asked for after the README revamp, which had only drawn figures. Four pictures from the test routes; no menus, subtitles or gore.",
    "added": "2026-12-13"
+  },
+  {
+   "order": 20,
+   "item": "Drops at 5x in the train yard and the estate",
+   "status": "done",
+   "detail": "You saved slots 1-3 at the spots. The GPU drew every hidden pixel (a depth write in the shader); fixed 2026-12-13.",
+   "added": "2026-12-13"
   }
  ],
  "meta": [
@@ -147,7 +154,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-13T10:56:08Z"
+   "value": "2026-12-13T17:04:51Z"
   }
  ]
 }

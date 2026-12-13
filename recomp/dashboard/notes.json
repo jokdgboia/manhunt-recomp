@@ -1,24 +1,34 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "README screenshots, and how much 5x adds",
-  "why": "You asked whether 5x is noticeably better than 4x, and for screenshots in the README that show the features, like the sharper picture.",
-  "updated": "2026-12-13T11:56:00+01:00",
+  "task": "Drops at 5x in the train yard and the estate",
+  "why": "You played a few more levels at 5x, had terrible drops, and saved slots 1-3 at the spots.",
+  "updated": "2026-12-13T18:05:00+01:00",
   "steps": [
    {
-    "step": "Compare 4x, 5x and 6x as your TV shows them",
+    "step": "Read your session",
     "status": "done",
-    "detail": "Your slots 2 and 4, scaled to 3840x2160 the way the window does. 5x shows 15-24% more fine detail than 4x (thin lines, the HUD numbers), visible up close; 6x adds nothing over 5x. The big step is from the PS2 picture to 4x (about twice the detail)."
+    "detail": "46 minutes at 5x. The drops were in the train yard (12:25-12:33) and the estate (12:40-12:48): the game itself fell to 17-27 frames a second, waiting for the sharp picture to be drawn."
    },
    {
-    "step": "Capture the same moment four ways",
+    "step": "Load your save states",
     "status": "done",
-    "detail": "A test route of the yellow-walled street, as the app shows it at 4x, at the PS2's own resolution, with the game's own textures and in 4:3, plus the Mall for the opening picture. Copies of the test cards; your saves untouched."
+    "detail": "From copies. Slot 1, the rainy yard, dropped to 18 frames a second at 5x and never at 4x; slots 2 and 3 held 30 standing still. Your states are untouched."
    },
    {
-    "step": "Put them in the README",
+    "step": "Find where the GPU time goes",
     "status": "done",
-    "detail": "An opening picture and one side-by-side each for the sharp picture, widescreen and the texture pack (four JPEGs, 0.9 MB). tools/readme_shots.py takes them again."
+    "detail": "Not the lamp effects' copies (measured: 0.03 ms each). The shader wrote every pixel's depth itself, to compare depths in whole steps as the PS2 does, and that stops the GPU from skipping pixels hidden behind others: every layer of rain, train and ground was fully drawn."
+   },
+   {
+    "step": "Fix and check",
+    "status": "done",
+    "detail": "16-bit depth buffers now do the whole steps in hardware, draws without cut-outs use a simpler shader, and two waits for the GPU in the window are gone. Rainy yard at 5x: GPU 77% -> 51%. Pictures unchanged (Mall, zoo and opening compared)."
+   },
+   {
+    "step": "Update your game",
+    "status": "done",
+    "detail": "Your play copy has the fix (engine ec56c3d); 5x has room to spare now in all three spots."
    }
   ]
  },
@@ -550,6 +560,12 @@
    "area": "README",
    "change": "Screenshots in the README: the game running, and side-by-side pictures of the sharp picture, widescreen and the texture pack; the resolution note says 5 is the most an M4 keeps smooth",
    "effect": "Visitors see what the project does before building it"
+  },
+  {
+   "when": "2026-12-13T18:00:00+01:00",
+   "area": "Speed",
+   "change": "The sharp picture no longer draws pixels hidden behind others: depth in the PS2's whole steps comes from 16-bit depth buffers instead of the shader, draws without cut-outs use a shader without discard, and the window no longer waits for the GPU twice a frame",
+   "effect": "About a third less GPU time at 5x (rainy train yard 77% -> 51%); 5x holds 30 frames a second where it dropped to 18"
   }
  ],
  "backlog": [
@@ -669,6 +685,12 @@
    "status": "done",
    "added": "2026-12-13",
    "detail": "Asked for after the README revamp, which had only drawn figures. Four pictures from the test routes; no menus, subtitles or gore."
+  },
+  {
+   "item": "Drops at 5x in the train yard and the estate",
+   "status": "done",
+   "added": "2026-12-13",
+   "detail": "You saved slots 1-3 at the spots. The GPU drew every hidden pixel (a depth write in the shader); fixed 2026-12-13."
   }
  ],
  "milestones": [
@@ -1012,6 +1034,15 @@
    "when": "2026-12-12",
    "before": "Big red triangles in some room corners, in the sharp picture only",
    "after": "Only the splats themselves, as in the PS2's own picture",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Sharp picture at 5x without drops",
+   "status": "done",
+   "when": "2026-12-13",
+   "before": "At 5x the rainy train yard and the estate dropped to 17-27 frames a second",
+   "after": "The GPU at 31-51% in those spots at 5x; 30 frames a second",
    "needs": ""
   }
  ],

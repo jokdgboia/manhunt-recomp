@@ -53,7 +53,7 @@ The full record (what was fixed, how, and what to reuse for the next game) is in
   PS2's (4 by default), with the game's glows, blur and depth effects kept. **G**
   cycles soft, smooth and sharp scaling; **H** switches to the PS2's own resolution.
   On an M4 Mac mini, 5 is the highest that stays smooth in the busiest rooms (6 keeps
-  full speed, but the picture stutters there); on a 4K TV, 5 looks almost the same as 6.
+  full speed, but the picture can stutter there); on a 4K TV, 5 looks almost the same as 6.
 
   ![The same moment at the PS2's own resolution and redrawn at 4 times: the blurred, jagged gate bars and shirt print come out sharp](docs/img/resolution.jpg)
 

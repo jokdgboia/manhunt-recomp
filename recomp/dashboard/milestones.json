@@ -227,7 +227,7 @@
    "status": "in progress",
    "when": "2026-11-25",
    "before": "Only scene 1 checked (Nov 25)",
-   "after": "Played through scene 14; now in scene 15 of 20",
+   "after": "Played through scene 17; now in scene 18 of 20",
    "needs": "Your play: each new scene can bring something to fix"
   },
   {
@@ -379,6 +379,16 @@
    "before": "Big red triangles in some room corners, in the sharp picture only",
    "after": "Only the splats themselves, as in the PS2's own picture",
    "needs": ""
+  },
+  {
+   "order": 39,
+   "area": "speed",
+   "milestone": "Sharp picture at 5x without drops",
+   "status": "done",
+   "when": "2026-12-13",
+   "before": "At 5x the rainy train yard and the estate dropped to 17-27 frames a second",
+   "after": "The GPU at 31-51% in those spots at 5x; 30 frames a second",
+   "needs": ""
   }
  ],
  "meta": [
@@ -394,7 +404,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-12T22:49:29Z"
+   "value": "2026-12-13T17:04:51Z"
   }
  ]
 }
