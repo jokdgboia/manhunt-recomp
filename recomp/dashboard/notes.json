@@ -1,34 +1,24 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Red triangles in the corners of rooms",
-  "why": "You saw big red triangles in a few spots of the same level and saved slots 2, 3 and 4 in front of them.",
-  "updated": "2026-12-12T23:49:00+01:00",
+  "task": "How smooth is the sharpest picture (6x)?",
+  "why": "You switched to resolution 6 and asked whether the game runs well there.",
+  "updated": "2026-12-13T02:29:00+01:00",
   "steps": [
    {
-    "step": "Load your three save states",
+    "step": "Read your 6x session",
     "status": "done",
-    "detail": "Loaded from copies, with your settings (4x, texture pack, smooth textures); your states and card are untouched. Slot 2 (the prison corridor) shows a big red triangle in the corner by the body; slots 3 and 4 show fainter ones on the tiles and the floor."
+    "detail": "Your 40 s at 6x after loading slot 1 kept full speed (30 frames a second), but the window paused for 50-70 ms 16 times. Your 4x evening (50 minutes) had 4 such pauses, all while loading."
    },
    {
-    "step": "The game's or ours?",
+    "step": "Play the two heaviest stretches at 4x, 5x and 6x",
     "status": "done",
-    "detail": "Ours: the PS2-sized picture of the same moment has no triangle, only the sharp 4x picture does."
+    "detail": "The opening cutscene and the start of the Mall, with the GPU time of every frame recorded (a frame has 33 ms). 6x: the GPU busy 81-91% of the time, frames up to 61-64 ms, the picture stutters (11 and 31 pauses). 5x: 59-74%, at most 29 ms, no pauses. 4x: 37-49%."
    },
    {
-    "step": "Find the draw",
+    "step": "Recommend a setting",
     "status": "done",
-    "detail": "The game paints blood splats onto walls by drawing each wall triangle again with a small splat picture. Where the splat lands far off, the PS2 reads the clear edge of the picture; our sharp picture read its most blurred version instead (the whole splat averaged: red), over the whole wall triangle, about 100 times."
-   },
-   {
-    "step": "Fix and check",
-    "status": "done",
-    "detail": "The sharp picture now reads the clear edge there, as the PS2 does. All three spots look like the PS2 picture again; the splats themselves are unchanged."
-   },
-   {
-    "step": "Compare other levels before and after",
-    "status": "done",
-    "detail": "The opening alley, the Mall and the Asylum, played with the old and the new build at your settings: the same pictures (the only differences are the camcorder static and a guard's torch, which change in every run) and the same speed (100%, every frame shown)."
+    "detail": "resolution = 5: as smooth as 4x on these stretches and, on a 4K TV in widescreen, nearly as sharp as 6x (2560 of the TV's 3840 columns against 3072; both have more rows than the TV)."
    }
   ]
  },

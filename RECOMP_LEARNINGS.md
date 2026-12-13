@@ -1172,6 +1172,27 @@ draw runs, ms, longest pass) and the GPU time of the replays (timer queries). `[
 lines now also give copy ms, frames, draws and the widescreen ms of the slow pass, so a
 player's log names the expensive part.
 
+**What each scale costs (2026-12-13, Mac mini M4).** The player set `resolution = 6`;
+their session kept full speed but its log had 16 window passes over 50 ms in 40 s (their
+4x evening: 4 in 50 minutes, all loading). Measured with `PS2X_HIRES=N PS2X_HIRES_STATS=1
+tools/perf.py run cutscene mall mallstart` (the GPU timer queries' busy share of the
+window, and the longest replay pass; a 30 fps frame has 33 ms):
+
+| scale (picture) | opening cutscene | Mall start | passes over 50 ms |
+|---|---|---|---|
+| 4x (2048x1792) | 37% busy, longest 27 ms | 49%, 19 ms | 1 / 0 |
+| 5x (2560x2240) | 59%, 29 ms | 74%, 27 ms | 0 / 0 |
+| 6x (3072x2688) | 81%, 61 ms | 91%, 64 ms | 11 / 31 |
+
+At 6x the GPU is saturated in busy rooms: game speed and sound hold (the game never waits
+for the window), but the picture stutters. The wait shows in `[slowloop]` as `frame`
+(the upload of the small CPU picture blocks behind the queued GPU work) and `present`, not
+in `redraw` (the CPU side, 10-20 ms). GPU time grew about with the pixel count (x2.25 from
+4x to 6x, measured x1.9-2.2). On a 4K TV in widescreen the 512-wide picture is stretched to
+3840 columns, so 6x still gains a little horizontally (3072 vs 2560 at 5x) while both have
+more rows than the TV's 2160: 5x is the sweet spot here. Lesson: a scale setting is a GPU
+budget; measure the busy share on the heaviest stretch before offering the top value.
+
 **Flat screens at 4:3 (2026-12-07 evening): a tape with two reels.** The player's
 screenshot of the "Strapped for Cash" title card showed two reel hubs in the tape's
 window (the PS2 shows one). Title cards, loading screens and menus draw the whole picture
