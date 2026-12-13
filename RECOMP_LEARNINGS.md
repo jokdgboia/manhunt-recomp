@@ -1192,6 +1192,22 @@ in `redraw` (the CPU side, 10-20 ms). GPU time grew about with the pixel count (
 3840 columns, so 6x still gains a little horizontally (3072 vs 2560 at 5x) while both have
 more rows than the TV's 2160: 5x is the sweet spot here. Lesson: a scale setting is a GPU
 budget; measure the busy share on the heaviest stretch before offering the top value.
+What the eye gets (measured the next morning): the raw scaled pictures (`PS2X_HIRES_DUMP`, the shown
+buffer picked by matching the CPU shot) of two of the player's save-state spots, scaled to
+3840x2160 the way the window does it (soft mode: four bilinear taps half a source pixel
+apart, separable) and cropped at TV pixels. Mean gradient as a fine-detail measure, four
+crops: 4x has 1.9-2.4 times the PS2 picture's, 5x 15-24% more than 4x (thin lines and HUD
+digits a little crisper, visible up close), 6x within ±4% of 5x. Compare looks at the
+display's own pixels, not in a window shot: the test window (2560x1440) hides most of it.
+
+**README screenshots (2026-12-13).** `tools/readme_shots.py capture` plays regression
+routes with window shots (`PS2X_SHOT_WINDOW`, the picture as the app shows it) at fixed
+vsyncs, once per setting: default, `PS2X_HIRES=1` (the PS2's own resolution), the texture
+pack off (a copy of controls.txt as `PS2X_KEYMAP`), `PS2X_MANHUNT_WIDESCREEN=0` (4:3). The
+routes are deterministic, so the same vsync gives the same moment in every run and the
+pairs line up exactly; `compose` crops them side by side into `docs/img/*.jpg` (JPEG 88,
+4:4:4, about 0.9 MB for four). Pick bright, still moments without menus, subtitles or gore
+from the routes' reference shots; a contact sheet of every route's shots makes that quick.
 
 **Flat screens at 4:3 (2026-12-07 evening): a tape with two reels.** The player's
 screenshot of the "Strapped for Cash" title card showed two reel hubs in the tape's

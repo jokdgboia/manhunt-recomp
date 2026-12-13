@@ -125,6 +125,13 @@
    "status": "done",
    "detail": "Seen in the prison level and the next one; you saved slots 2-4 in front of them. Our sharp picture only: blood splats painted onto walls read a blurred average of the splat picture where the PS2 reads its clear edge. Fixed 2026-12-12.",
    "added": "2026-12-12"
+  },
+  {
+   "order": 19,
+   "item": "Screenshots of the features in the README",
+   "status": "done",
+   "detail": "Asked for after the README revamp, which had only drawn figures. Four pictures from the test routes; no menus, subtitles or gore.",
+   "added": "2026-12-13"
   }
  ],
  "meta": [
@@ -140,7 +147,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-12T22:49:29Z"
+   "value": "2026-12-13T10:56:08Z"
   }
  ]
 }

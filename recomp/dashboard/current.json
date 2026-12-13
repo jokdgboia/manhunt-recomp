@@ -2,30 +2,30 @@
  "rows": [
   {
    "order": 1,
-   "step": "Read your 6x session",
+   "step": "Compare 4x, 5x and 6x as your TV shows them",
    "status": "done",
-   "detail": "Your 40 s at 6x after loading slot 1 kept full speed (30 frames a second), but the window paused for 50-70 ms 16 times. Your 4x evening (50 minutes) had 4 such pauses, all while loading.",
-   "task": "How smooth is the sharpest picture (6x)?",
-   "why": "You switched to resolution 6 and asked whether the game runs well there.",
-   "updated": "2026-12-13T02:29:00+01:00"
+   "detail": "Your slots 2 and 4, scaled to 3840x2160 the way the window does. 5x shows 15-24% more fine detail than 4x (thin lines, the HUD numbers), visible up close; 6x adds nothing over 5x. The big step is from the PS2 picture to 4x (about twice the detail).",
+   "task": "README screenshots, and how much 5x adds",
+   "why": "You asked whether 5x is noticeably better than 4x, and for screenshots in the README that show the features, like the sharper picture.",
+   "updated": "2026-12-13T11:56:00+01:00"
   },
   {
    "order": 2,
-   "step": "Play the two heaviest stretches at 4x, 5x and 6x",
+   "step": "Capture the same moment four ways",
    "status": "done",
-   "detail": "The opening cutscene and the start of the Mall, with the GPU time of every frame recorded (a frame has 33 ms). 6x: the GPU busy 81-91% of the time, frames up to 61-64 ms, the picture stutters (11 and 31 pauses). 5x: 59-74%, at most 29 ms, no pauses. 4x: 37-49%.",
-   "task": "How smooth is the sharpest picture (6x)?",
-   "why": "You switched to resolution 6 and asked whether the game runs well there.",
-   "updated": "2026-12-13T02:29:00+01:00"
+   "detail": "A test route of the yellow-walled street, as the app shows it at 4x, at the PS2's own resolution, with the game's own textures and in 4:3, plus the Mall for the opening picture. Copies of the test cards; your saves untouched.",
+   "task": "README screenshots, and how much 5x adds",
+   "why": "You asked whether 5x is noticeably better than 4x, and for screenshots in the README that show the features, like the sharper picture.",
+   "updated": "2026-12-13T11:56:00+01:00"
   },
   {
    "order": 3,
-   "step": "Recommend a setting",
+   "step": "Put them in the README",
    "status": "done",
-   "detail": "resolution = 5: as smooth as 4x on these stretches and, on a 4K TV in widescreen, nearly as sharp as 6x (2560 of the TV's 3840 columns against 3072; both have more rows than the TV).",
-   "task": "How smooth is the sharpest picture (6x)?",
-   "why": "You switched to resolution 6 and asked whether the game runs well there.",
-   "updated": "2026-12-13T02:29:00+01:00"
+   "detail": "An opening picture and one side-by-side each for the sharp picture, widescreen and the texture pack (four JPEGs, 0.9 MB). tools/readme_shots.py takes them again.",
+   "task": "README screenshots, and how much 5x adds",
+   "why": "You asked whether 5x is noticeably better than 4x, and for screenshots in the README that show the features, like the sharper picture.",
+   "updated": "2026-12-13T11:56:00+01:00"
   }
  ],
  "meta": [
@@ -41,7 +41,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-13T01:29:16Z"
+   "value": "2026-12-13T10:56:08Z"
   }
  ]
 }
