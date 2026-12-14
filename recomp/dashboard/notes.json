@@ -1,34 +1,34 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Drops at 5x in the train yard and the estate",
-  "why": "You played a few more levels at 5x, had terrible drops, and saved slots 1-3 at the spots.",
-  "updated": "2026-12-13T18:05:00+01:00",
+  "task": "Bonus Features: a grey screen instead of the art",
+  "why": "You finished the game and asked whether something should happen in Bonus Features.",
+  "updated": "2026-12-15T00:20:00+01:00",
   "steps": [
    {
-    "step": "Read your session",
+    "step": "Read your last session",
     "status": "done",
-    "detail": "46 minutes at 5x. The drops were in the train yard (12:25-12:33) and the estate (12:40-12:48): the game itself fell to 17-27 frames a second, waiting for the sharp picture to be drawn."
+    "detail": "The mansion, the attic fight and the ending in 39 minutes at 5x: 30 frames a second throughout (two 2-second dips to 27). Then the main menu and Bonus Features."
    },
    {
-    "step": "Load your save states",
+    "step": "What the menu should do",
     "status": "done",
-    "detail": "From copies. Slot 1, the rainy yard, dropped to 18 frames a second at 5x and never at 4x; slots 2 and 3 held 30 standing still. Your states are untouched."
+    "detail": "One item per scene; 3 stars in a scene unlock its concept-art picture. Your save unlocks eight: scenes 8, 13-17, 19 and 20."
    },
    {
-    "step": "Find where the GPU time goes",
+    "step": "Reproduce it",
     "status": "done",
-    "detail": "Not the lamp effects' copies (measured: 0.03 ms each). The shader wrote every pixel's depth itself, to compare depths in whole steps as the PS2 does, and that stops the GPU from skipping pixels hidden behind others: every layer of rain, train and ground was fully drawn."
+    "detail": "With a copy of your card: choosing an unlocked picture gave a flat grey screen, every pixel the same."
+   },
+   {
+    "step": "Find the cause",
+    "status": "done",
+    "detail": "Each picture is a 1 MB texture; the game's texture cache in GS memory holds 960 KB. It could never be uploaded, so the picture's frame was drawn without it: its grey tint. Five level maps have the same size."
    },
    {
     "step": "Fix and check",
     "status": "done",
-    "detail": "16-bit depth buffers now do the whole steps in hardware, draws without cut-outs use a simpler shader, and two waits for the GPU in the window are gone. Rainy yard at 5x: GPU 77% -> 51%. Pictures unchanged (Mall, zoo and opening compared)."
-   },
-   {
-    "step": "Update your game",
-    "status": "done",
-    "detail": "Your play copy has the fix (engine ec56c3d); 5x has room to spare now in all three spots."
+    "detail": "Such textures are turned into 16-bit colour (full size, 512 KB) when the game first looks them up; the 4x pack art still applies. The art shows; the opening and Mall test routes are unchanged."
    }
   ]
  },
@@ -572,6 +572,12 @@
    "area": "Textures",
    "change": "textures.py import: pictures not named after one of the game's textures are left out and reported (a pack made for an emulator could never be drawn); signs whose picture it replaces are checked again for changed words",
    "effect": "Bringing in another pack can no longer copy pictures that never show, or bring back garbled signs"
+  },
+  {
+   "when": "2026-12-15T00:20:00+01:00",
+   "area": "Menus",
+   "change": "Textures bigger than the game's texture cache (the 20 Bonus Features pictures, five level maps: 512x512, 1 MB) are turned into 16-bit colour when the game looks them up, at full size; the texture pack keeps their 4x art",
+   "effect": "An unlocked bonus shows its concept art instead of a grey screen"
   }
  ],
  "backlog": [
@@ -697,6 +703,12 @@
    "status": "done",
    "added": "2026-12-13",
    "detail": "You saved slots 1-3 at the spots. The GPU drew every hidden pixel (a depth write in the shader); fixed 2026-12-13."
+  },
+  {
+   "item": "Bonus Features showed a grey screen",
+   "status": "done",
+   "added": "2026-12-15",
+   "detail": "Unlocked pictures (1 MB textures) never fitted the 960 KB texture cache; drawn in 16-bit colour since 2026-12-15."
   }
  ],
  "milestones": [
@@ -901,11 +913,11 @@
   {
    "area": "play",
    "milestone": "The whole story played on the Mac",
-   "status": "in progress",
-   "when": "2026-11-25",
+   "status": "done",
+   "when": "2026-12-14",
    "before": "Only scene 1 checked (Nov 25)",
-   "after": "Played through scene {played}; now in scene {current} of 20",
-   "needs": "Your play: each new scene can bring something to fix"
+   "after": "Played from start to finish: all 20 scenes, the ending and the credits",
+   "needs": ""
   },
   {
    "area": "looks",

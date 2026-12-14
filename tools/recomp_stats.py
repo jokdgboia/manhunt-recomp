@@ -347,23 +347,28 @@ def gxt_titles(path):
     return titles
 
 
-def furthest_scene():
-    """The furthest story scene (1-20) among the player's saves: each save starts
-    with the scene's title in UTF-16 at byte 16."""
+def scene_progress():
+    """(the furthest story scene (1-20) among the player's saves, the scenes completed
+    in any of them): each save starts with its scene's title in UTF-16 at byte 16 and
+    keeps a 176-byte record per scene from byte 228 whose first word is 1 once the
+    scene is completed (tools/card_unlock.py)."""
     titles = gxt_titles(p('recomp', 'game', 'GLOBAL', 'GAME.GXT'))
-    best = 0
+    best, completed = 0, set()
     for save in glob.glob(p('recomp', 'game', 'mc0', '*', 'MANHUNT*.SAV')):
         with open(save, 'rb') as f:
-            raw = f.read(112)[16:112]
-        title = raw.decode('utf-16-le', 'ignore').split('\0')[0].strip().upper()
+            data = f.read()
+        title = data[16:112].decode('utf-16-le', 'ignore').split('\0')[0].strip().upper()
         for i in range(1, 21):
             if titles.get(i) == title:
                 best = max(best, i)
-    return best
+        if len(data) >= 228 + 176 * 20:
+            completed |= {j + 1 for j in range(20) if int.from_bytes(data[228 + 176 * j:232 + 176 * j], 'little') == 1}
+    return best, completed
 
 
-scene_now = furthest_scene()
-scene_rows = ([{'scene': i, 'status': 'played' if i < scene_now else 'current' if i == scene_now else 'ahead'}
+scene_now, scenes_completed = scene_progress()
+scene_rows = ([{'scene': i, 'status': 'played' if i < scene_now or i in scenes_completed
+                else 'current' if i == scene_now else 'ahead'}
                for i in range(1, 21)] if scene_now else [])
 milestone_rows = [{'order': i + 1, 'area': m['area'], 'milestone': m['milestone'], 'status': m['status'],
                    'when': m.get('when', ''),

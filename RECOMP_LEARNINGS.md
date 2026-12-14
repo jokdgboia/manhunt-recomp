@@ -270,6 +270,7 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | 3D black, HUD visible, no crash | NaN in matrices: a single FPU instruction (SQRT.S here). Peek the camera matrix with `PS2X_PEEK` |
 | Rainbow / noise textures | PATH3 mask ordering (texture uploads vs geometry) |
 | White sheet / missing textures | the game's texture cache or VRAM allocator starving (RenderWare raster locks) |
+| A picture screen is one flat colour (every pixel the same) | a textured quad drawn untextured: the colour is its vertex tint. The texture is bigger than the texture cache, or not resident (section 8, bonus pictures) |
 | Game runs at a fraction of real time but GS thread idle | VU1 interpreter / EE scheduler; profile (section 6) |
 | Clock-dependent logic too slow/fast | COP0 perf counter, spinning-thread time charging |
 | Some scenes slow, game thread waiting in `gsAsyncSync`, GS worker ~100% busy | GS-bound: `PS2X_GSLOAD=1`, then parallelize (section 6) |
@@ -675,6 +676,26 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
   starved it. Fix (game override): give the effects target (512×448×32, raster
   `0x9bdb68`) a fake lock entry on a private allocation and point it at VRAM directly.
 - Video mode 76 = 512×448×32 interlaced, reserving FBP 0–111.
+- **The texture cache holds 960 KB** (pages 392–511; `0x526c00` +0x18 start, +0x1c size,
+  in GS words). A 512×512×32 texture needs 1 MB, so it can never be uploaded and is drawn
+  untextured. That hit the 20 Bonus Features pictures (`GLOBAL/PICS/BONUS/BPICn_E.TXD`)
+  and five level maps (`PICMAP.TXD`, never loaded in play). Choosing an unlocked bonus
+  showed a flat grey screen: the viewer (`0x36d8b0`) loads the file with `0x10bc40`, and
+  `0x36dad0` draws it full screen tinted 180,180,180 (the grey). Fix (game override,
+  2026-12-15): when RenderWare looks such a texture up by name
+  (`RwTexDictionaryFindNamedTexture`, `0x42b778`, before its first draw), convert it in
+  place to PSMCT16 (the same 512×512, 512 KB): raster depth/stride/format, TEX0.PSM and
+  the extension's sizes (+0x28 bytes, +0x30 GS words). `gs_texture_pack::addAlias` keeps
+  the 4x pack picture of the file's 32-bit texture for the converted one.
+- **Hooking a function that waits on I/O:** a wrapper that calls the original and then
+  works on its result silently does nothing when the original waits (disc reads, RPC).
+  The scheduler unwinds the host stack (`EeDispatcherTransfer`) and resumes inside the
+  original, which then returns straight to its caller. Hook a function that does not
+  wait (a lookup), or do the work before calling the original.
+- **Testing a fix on a save state first:** a state file's main memory is raw from byte
+  0x20 (the EMEM section). Patching RAM in a copy (here the raster fields and pixels)
+  and loading it with `PS2X_SAVESTATE_AT=load:25` showed the picture before any engine
+  code was written.
 - RenderWare's VU1 "uploaded code" tracker is the global at gp-0x5224 (`0x548a4c`):
   each pipeline compares it with its code packet (a `RET` chain of `MPG`s) and adds a
   `CALL` tag only when different. A dropped part of a chain therefore leaves every

@@ -21,7 +21,7 @@ code, and Mac code stands in for the PS2's graphics, sound and input/output chip
 
 | | |
 |---|---|
-| **Story** | Played on the Mac up to scene 12 of 20 so far; scripted test runs cover the opening, scene 2 and nine more levels loaded from real saves |
+| **Story** | Played on the Mac from start to finish, all 20 scenes and the ending; scripted test runs cover every scene |
 | **Speed** | A steady 30 frames per second (the game's own rate) on an M4 Mac mini, using about 1.1 to 1.3 CPU cores |
 | **Picture** | Redrawn on the GPU at 2 to 6 times the PS2's resolution (smooth up to 5 on an M4 Mac mini), true 16:9 widescreen |
 | **Textures** | All 2,395 textures of the game upscaled 4 times, switchable while playing |
