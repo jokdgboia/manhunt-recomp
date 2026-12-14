@@ -16,8 +16,11 @@ folder again). Nothing has to be played first: every level is covered at once.
                                                   game's files (changing effects, screen
                                                   read-backs saved while playing) to stale/
     python3 tools/textures.py sheet [FILE.png]    contact sheet of the textures
-    python3 tools/textures.py import FOLDER       copy upscaled pictures (from an
-                                                  upscaler's output folder) into replace/
+    python3 tools/textures.py import FOLDER [--no-text-check]
+                                                  copy upscaled pictures (an upscaler's
+                                                  output folder, another pack) into
+                                                  replace/, over those with the same
+                                                  names; then the text check on them
     python3 tools/textures.py upscale [--scale N] [--model NAME] [--only-new] [--dumps]
                                                   run an installed upscaler on files/
                                                   (--dumps: also on textures only seen
@@ -102,7 +105,13 @@ then copy them over with
     python3 tools/textures.py import <that folder>
 
 which matches the names, checks the proportions and reports what it took
-(it also puts transparency back if the upscaler dropped it). With an upscaler
+(it also puts transparency back if the upscaler dropped it, and gives signs
+whose words the upscaler changed a plain sharp upscale, see "text"). The same
+brings in a pack made by someone else from these files. Pictures not named after
+a texture of the game are left out: a pack made for an emulator (PCSX2) names
+its pictures by that emulator's own hash. The new pictures take the place of
+those in replace/ with the same names: to keep the pack you have, copy replace/
+first. With an upscaler
 installed (the Upscayl app, or Real-ESRGAN's command-line tool),
 
     python3 tools/textures.py upscale --only-new
@@ -362,20 +371,27 @@ def cmd_sheet(args):
     print(f'{len(names)} textures -> {out}')
 
 
-def cmd_import(args):
+def import_folder(src):
+    """Copy the pictures in src (subfolders too) into replace/ as PNG: those whose
+    names start with the name of one of the game's textures. Returns the names taken."""
     need_pillow()
     from PIL import Image
-    if not args:
-        raise SystemExit('usage: textures.py import FOLDER')
-    src = args[0]
+    if not os.path.isdir(src):
+        raise SystemExit(f'{src}: no such folder')
     d = originals()
     os.makedirs(REPLACE, exist_ok=True)
-    took = skipped = fixed = 0
+    took, unknown = [], []
+    skipped = fixed = 0
     keep = kept()
     for base, _, files in os.walk(src):
         for f in sorted(files):
+            if not f.lower().endswith(('.png', '.webp', '.tif', '.tiff', '.jpg', '.jpeg')):
+                continue
             m = NAME.match(f)
-            if not m or not f.lower().endswith(('.png', '.webp', '.tif', '.tiff', '.jpg', '.jpeg')):
+            if not m or (d and m.group(1).lower() not in d):
+                # Not one of the game's textures: a pack for another program (an
+                # emulator names its pictures by its own hash) could never be drawn.
+                unknown.append(f)
                 continue
             h = m.group(1).lower()
             if h in keep:
@@ -408,10 +424,40 @@ def cmd_import(args):
                         im.putalpha(oa.resize(im.size, Image.LANCZOS))
                         fixed += 1
                 im.save(out)
-                took += 1
-    print(f'{took} pictures copied into {REPLACE}' + (f', {skipped} skipped' if skipped else '') +
+                took.append(h)
+    if unknown:
+        print(f'{len(unknown)} pictures left out: their names are not the names of the game\'s textures '
+              f'(e.g. {", ".join(unknown[:3])})')
+        print('  The names have to start with a texture\'s name from recomp/textures/files/ (16 characters).'
+              '\n  A pack made for an emulator (PCSX2) names its pictures by that emulator\'s own hash.')
+    if not took:
+        print(f'Nothing was copied into {REPLACE}.')
+        return took
+    if not d:
+        print('files/ is empty, so the names could not be checked: '
+              '"python3 tools/textures.py extract" takes the textures out of the game\'s files.')
+    # Signs given a plain upscale earlier (text_plain.txt) now have the new pack's
+    # picture: off the list, so the text check looks at them again.
+    plain = text_plain() & set(took)
+    if plain:
+        lines = [l for l in open(TEXT_PLAIN).read().splitlines()
+                 if l.startswith('#') or not l.strip() or l.split()[0].lower() not in plain]
+        open(TEXT_PLAIN, 'w').write('\n'.join(lines) + '\n')
+    print(f'{len(took)} pictures copied into {REPLACE}' + (f', {skipped} skipped' if skipped else '') +
           (f'; transparency taken from the original for {fixed}' if fixed else ''))
     print('In the game, press Y twice (off, on) to read the folder again, or restart it.')
+    return took
+
+
+def cmd_import(args):
+    folders = [a for a in args if not a.startswith('--')]
+    if len(folders) != 1:
+        raise SystemExit('usage: textures.py import FOLDER [--no-text-check]')
+    took = import_folder(folders[0])
+    # Signs: AI upscalers invent letters in small text. --no-text-check takes the
+    # pack's pictures as they are (a pack whose signs were drawn by hand).
+    if took and '--no-text-check' not in args:
+        check_text(sorted(took))
 
 
 def find_upscaler():
@@ -480,7 +526,7 @@ def cmd_upscale(args):
         result = subprocess.run(cmd)
         if result.returncode != 0:
             raise SystemExit(f'the upscaler stopped with code {result.returncode}; nothing was imported')
-        cmd_import([out])
+        import_folder(out)
     # Signs: the upscaler invents letters in small text. Check what was just made.
     check_text(sorted(todo))
 

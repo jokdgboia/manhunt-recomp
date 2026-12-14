@@ -566,6 +566,12 @@
    "area": "Speed",
    "change": "The sharp picture no longer draws pixels hidden behind others: depth in the PS2's whole steps comes from 16-bit depth buffers instead of the shader, draws without cut-outs use a shader without discard, and the window no longer waits for the GPU twice a frame",
    "effect": "About a third less GPU time at 5x (rainy train yard 77% -> 51%); 5x holds 30 frames a second where it dropped to 18"
+  },
+  {
+   "when": "2026-12-14T20:40:00+01:00",
+   "area": "Textures",
+   "change": "textures.py import: pictures not named after one of the game's textures are left out and reported (a pack made for an emulator could never be drawn); signs whose picture it replaces are checked again for changed words",
+   "effect": "Bringing in another pack can no longer copy pictures that never show, or bring back garbled signs"
   }
  ],
  "backlog": [

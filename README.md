@@ -161,7 +161,10 @@ python3 tools/textures.py extract
 python3 tools/textures.py upscale --only-new
 ```
 
-`python3 tools/textures.py status` shows what is covered.
+`python3 tools/textures.py status` shows what is covered. A pack made another way
+from `recomp/textures/files/` (another upscaler or model, or by hand) goes in with
+`python3 tools/textures.py import FOLDER` as long as each picture keeps its texture's
+name; its pictures take the place of those with the same names.
 
 ## Controls
 
