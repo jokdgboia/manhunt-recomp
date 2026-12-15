@@ -23,7 +23,7 @@ code, and Mac code stands in for the PS2's graphics, sound and input/output chip
 |---|---|
 | **Story** | Played on the Mac from start to finish, all 20 scenes and the ending; scripted test runs cover every scene |
 | **Speed** | A steady 30 frames per second (the game's own rate) on an M4 Mac mini, using about 1.1 to 1.3 CPU cores |
-| **Picture** | Redrawn on the GPU at 2 to 6 times the PS2's resolution (smooth up to 5 on an M4 Mac mini), true 16:9 widescreen |
+| **Picture** | Redrawn on the GPU at 2 to 6 times the PS2's resolution (smooth at all of them on an M4 Mac mini), true 16:9 widescreen |
 | **Textures** | All 2,395 textures of the game upscaled 4 times, switchable while playing |
 | **Sound and movies** | Music, effects, speech and every movie with its sound |
 | **Mac app** | Double-click to play, keyboard or game controller (with vibration), fullscreen, four save-state slots |
@@ -52,8 +52,8 @@ The full record (what was fixed, how, and what to reuse for the next game) is in
 - **Sharp picture.** Every frame is redrawn on the GPU 2 to 6 times as sharp as the
   PS2's (4 by default), with the game's glows, blur and depth effects kept. **G**
   cycles soft, smooth and sharp scaling; **H** switches to the PS2's own resolution.
-  On an M4 Mac mini, 5 is the highest that stays smooth in the busiest rooms (6 keeps
-  full speed, but the picture can stutter there); on a 4K TV, 5 looks almost the same as 6.
+  On an M4 Mac mini even 6 stays smooth in the busiest rooms measured; on a 4K TV,
+  5 looks almost the same as 6.
 
   ![The same moment at the PS2's own resolution and redrawn at 4 times: the blurred, jagged gate bars and shirt print come out sharp](docs/img/resolution.jpg)
 
@@ -66,7 +66,8 @@ The full record (what was fixed, how, and what to reuse for the next game) is in
   decoded exactly as the engine sees it, and upscaled 4 times. Signs whose words an
   AI upscaler would garble get a plain sharp upscale instead. **Y** switches between
   them and the originals; **T** switches smooth texture filtering (mipmaps and 16x
-  anisotropic) on and off. A level's pictures are prepared during its loading screen.
+  anisotropic) on and off. A level's pictures are prepared during its loading screen,
+  so its textures are sharp from the first frame.
 
   ![A brick wall with the game's own textures and with the upscaled texture pack: bricks and mortar come out sharper](docs/img/textures.jpg)
 

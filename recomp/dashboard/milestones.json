@@ -389,6 +389,16 @@
    "before": "At 5x the rainy train yard and the estate dropped to 17-27 frames a second",
    "after": "The GPU at 31-51% in those spots at 5x; 30 frames a second",
    "needs": ""
+  },
+  {
+   "order": 40,
+   "area": "speed",
+   "milestone": "Sharp picture at 6x without stutter",
+   "status": "done",
+   "when": "2026-12-15",
+   "before": "At 6x the Mall start had 143 window passes over 20 ms in 65 s",
+   "after": "None; new frames 33-37 ms apart there and in your three heavy save-state spots",
+   "needs": ""
   }
  ],
  "meta": [
@@ -404,7 +414,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-14T23:20:41Z"
+   "value": "2026-12-15T11:08:45Z"
   }
  ]
 }

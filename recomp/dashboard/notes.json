@@ -1,34 +1,39 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Bonus Features: a grey screen instead of the art",
-  "why": "You finished the game and asked whether something should happen in Bonus Features.",
-  "updated": "2026-12-15T00:20:00+01:00",
+  "task": "Pop-in, window freezes and a smooth 6x",
+  "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
+  "updated": "2026-12-15T12:08:00+01:00",
   "steps": [
    {
-    "step": "Read your last session",
+    "step": "Measure pop-in",
     "status": "done",
-    "detail": "The mansion, the attic fight and the ending in 39 minutes at 5x: 30 frames a second throughout (two 2-second dips to 27). Then the main menu and Bonus Features."
+    "detail": "At the Mall start 120 of the 143 textures with a picture were first drawn blurry, for up to 1.8 s: most waited for an upload limit, not for decoding."
    },
    {
-    "step": "What the menu should do",
+    "step": "Fix pop-in",
     "status": "done",
-    "detail": "One item per scene; 3 stars in a scene unlock its concept-art picture. Your save unlocks eight: scenes 8, 13-17, 19 and 20."
+    "detail": "A level's pictures are decoded from its loading screen on and put on the GPU before their first draw. Now 3-6 switch, in under 0.1 s."
    },
    {
-    "step": "Reproduce it",
+    "step": "Find the freezes",
     "status": "done",
-    "detail": "With a copy of your card: choosing an unlocked picture gave a flat grey screen, every pixel the same."
+    "detail": "Old textures deleted ~2000 at once after long movies (185 ms), and mip levels made by the GPU driver on the window thread (10-16 ms for a big picture)."
    },
    {
-    "step": "Find the cause",
+    "step": "Fix the freezes",
     "status": "done",
-    "detail": "Each picture is a 1 MB texture; the game's texture cache in GS memory holds 960 KB. It could never be uploaded, so the picture's frame was drawn without it: its grey tint. Five level maps have the same size."
+    "detail": "At most 32 deletions a frame; mip levels made by the decoders and copied in at once (~1.5 ms). No window freeze over 50 ms in the test runs."
    },
    {
-    "step": "Fix and check",
+    "step": "Make 6x smooth",
     "status": "done",
-    "detail": "Such textures are turned into 16-bit colour (full size, 512 KB) when the game first looks them up; the 4x pack art still applies. The art shows; the opening and Mall test routes are unchanged."
+    "detail": "Your display runs at ~100-120 Hz, so the window painted each game frame 3-4 times at 4K. It now repaints only when the picture changes: no slow window pass at 6x, frames 33-37 ms apart in the busiest spots."
+   },
+   {
+    "step": "Check nothing changed",
+    "status": "done",
+    "detail": "Five test routes match their reference pictures, the sharp picture matches the previous build, and the sound and speed held."
    }
   ]
  },
@@ -578,6 +583,24 @@
    "area": "Menus",
    "change": "Textures bigger than the game's texture cache (the 20 Bonus Features pictures, five level maps: 512x512, 1 MB) are turned into 16-bit colour when the game looks them up, at full size; the texture pack keeps their 4x art",
    "effect": "An unlocked bonus shows its concept art instead of a grey screen"
+  },
+  {
+   "when": "2026-12-15T12:08:00+01:00",
+   "area": "Textures",
+   "change": "A level's upscaled pictures are decoded from its loading screen on (seconds earlier), by 5 decoders below the game's priority, and put on the GPU in spare time before their first draw",
+   "effect": "Textures are sharp from a level's first frame: at the Mall start 3-6 switch in under 0.1 s, against 120 switching for up to 1.8 s"
+  },
+  {
+   "when": "2026-12-15T12:08:00+01:00",
+   "area": "Speed",
+   "change": "Mip levels are made by the decoders and copied to the GPU at once; old GPU textures are deleted at most 32 a frame",
+   "effect": "No more 0.1-0.2 s window freezes after long movies or when big pictures arrive"
+  },
+  {
+   "when": "2026-12-15T12:08:00+01:00",
+   "area": "Picture",
+   "change": "The window repaints only when the picture on screen changes (or for a notice, the F1 panel, a resize), not 3-4 times per game frame on a 100-120 Hz display",
+   "effect": "6x is smooth in the busiest spots measured: no slow window pass, new frames 33-37 ms apart"
   }
  ],
  "backlog": [
@@ -709,6 +732,12 @@
    "status": "done",
    "added": "2026-12-15",
    "detail": "Unlocked pictures (1 MB textures) never fitted the 960 KB texture cache; drawn in 16-bit colour since 2026-12-15."
+  },
+  {
+   "item": "Texture pop-in, short window freezes, 6x judder",
+   "status": "done",
+   "added": "2026-12-15",
+   "detail": "Measured and fixed 2026-12-15 (pictures prepared ahead, uploads and deletions spread, repaints only on changes)."
   }
  ],
  "milestones": [
@@ -1061,6 +1090,15 @@
    "when": "2026-12-13",
    "before": "At 5x the rainy train yard and the estate dropped to 17-27 frames a second",
    "after": "The GPU at 31-51% in those spots at 5x; 30 frames a second",
+   "needs": ""
+  },
+  {
+   "area": "speed",
+   "milestone": "Sharp picture at 6x without stutter",
+   "status": "done",
+   "when": "2026-12-15",
+   "before": "At 6x the Mall start had 143 window passes over 20 ms in 65 s",
+   "after": "None; new frames 33-37 ms apart there and in your three heavy save-state spots",
    "needs": ""
   }
  ],

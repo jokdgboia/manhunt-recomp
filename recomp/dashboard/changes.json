@@ -1,6 +1,24 @@
 {
  "rows": [
   {
+   "when": "2026-12-15T12:08:00+01:00",
+   "area": "Textures",
+   "change": "A level's upscaled pictures are decoded from its loading screen on (seconds earlier), by 5 decoders below the game's priority, and put on the GPU in spare time before their first draw",
+   "effect": "Textures are sharp from a level's first frame: at the Mall start 3-6 switch in under 0.1 s, against 120 switching for up to 1.8 s"
+  },
+  {
+   "when": "2026-12-15T12:08:00+01:00",
+   "area": "Speed",
+   "change": "Mip levels are made by the decoders and copied to the GPU at once; old GPU textures are deleted at most 32 a frame",
+   "effect": "No more 0.1-0.2 s window freezes after long movies or when big pictures arrive"
+  },
+  {
+   "when": "2026-12-15T12:08:00+01:00",
+   "area": "Picture",
+   "change": "The window repaints only when the picture on screen changes (or for a notice, the F1 panel, a resize), not 3-4 times per game frame on a 100-120 Hz display",
+   "effect": "6x is smooth in the busiest spots measured: no slow window pass, new frames 33-37 ms apart"
+  },
+  {
    "when": "2026-12-15T00:20:00+01:00",
    "area": "Menus",
    "change": "Textures bigger than the game's texture cache (the 20 Bonus Features pictures, five level maps: 512x512, 1 MB) are turned into 16-bit colour when the game looks them up, at full size; the texture pack keeps their 4x art",
@@ -560,7 +578,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-14T23:20:41Z"
+   "value": "2026-12-15T11:08:45Z"
   }
  ]
 }

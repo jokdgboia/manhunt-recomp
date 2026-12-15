@@ -146,6 +146,13 @@
    "status": "done",
    "detail": "Unlocked pictures (1 MB textures) never fitted the 960 KB texture cache; drawn in 16-bit colour since 2026-12-15.",
    "added": "2026-12-15"
+  },
+  {
+   "order": 22,
+   "item": "Texture pop-in, short window freezes, 6x judder",
+   "status": "done",
+   "detail": "Measured and fixed 2026-12-15 (pictures prepared ahead, uploads and deletions spread, repaints only on changes).",
+   "added": "2026-12-15"
   }
  ],
  "meta": [
@@ -161,7 +168,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-14T23:20:41Z"
+   "value": "2026-12-15T11:08:45Z"
   }
  ]
 }

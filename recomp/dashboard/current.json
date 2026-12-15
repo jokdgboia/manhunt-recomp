@@ -2,48 +2,57 @@
  "rows": [
   {
    "order": 1,
-   "step": "Read your last session",
+   "step": "Measure pop-in",
    "status": "done",
-   "detail": "The mansion, the attic fight and the ending in 39 minutes at 5x: 30 frames a second throughout (two 2-second dips to 27). Then the main menu and Bonus Features.",
-   "task": "Bonus Features: a grey screen instead of the art",
-   "why": "You finished the game and asked whether something should happen in Bonus Features.",
-   "updated": "2026-12-15T00:20:00+01:00"
+   "detail": "At the Mall start 120 of the 143 textures with a picture were first drawn blurry, for up to 1.8 s: most waited for an upload limit, not for decoding.",
+   "task": "Pop-in, window freezes and a smooth 6x",
+   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
+   "updated": "2026-12-15T12:08:00+01:00"
   },
   {
    "order": 2,
-   "step": "What the menu should do",
+   "step": "Fix pop-in",
    "status": "done",
-   "detail": "One item per scene; 3 stars in a scene unlock its concept-art picture. Your save unlocks eight: scenes 8, 13-17, 19 and 20.",
-   "task": "Bonus Features: a grey screen instead of the art",
-   "why": "You finished the game and asked whether something should happen in Bonus Features.",
-   "updated": "2026-12-15T00:20:00+01:00"
+   "detail": "A level's pictures are decoded from its loading screen on and put on the GPU before their first draw. Now 3-6 switch, in under 0.1 s.",
+   "task": "Pop-in, window freezes and a smooth 6x",
+   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
+   "updated": "2026-12-15T12:08:00+01:00"
   },
   {
    "order": 3,
-   "step": "Reproduce it",
+   "step": "Find the freezes",
    "status": "done",
-   "detail": "With a copy of your card: choosing an unlocked picture gave a flat grey screen, every pixel the same.",
-   "task": "Bonus Features: a grey screen instead of the art",
-   "why": "You finished the game and asked whether something should happen in Bonus Features.",
-   "updated": "2026-12-15T00:20:00+01:00"
+   "detail": "Old textures deleted ~2000 at once after long movies (185 ms), and mip levels made by the GPU driver on the window thread (10-16 ms for a big picture).",
+   "task": "Pop-in, window freezes and a smooth 6x",
+   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
+   "updated": "2026-12-15T12:08:00+01:00"
   },
   {
    "order": 4,
-   "step": "Find the cause",
+   "step": "Fix the freezes",
    "status": "done",
-   "detail": "Each picture is a 1 MB texture; the game's texture cache in GS memory holds 960 KB. It could never be uploaded, so the picture's frame was drawn without it: its grey tint. Five level maps have the same size.",
-   "task": "Bonus Features: a grey screen instead of the art",
-   "why": "You finished the game and asked whether something should happen in Bonus Features.",
-   "updated": "2026-12-15T00:20:00+01:00"
+   "detail": "At most 32 deletions a frame; mip levels made by the decoders and copied in at once (~1.5 ms). No window freeze over 50 ms in the test runs.",
+   "task": "Pop-in, window freezes and a smooth 6x",
+   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
+   "updated": "2026-12-15T12:08:00+01:00"
   },
   {
    "order": 5,
-   "step": "Fix and check",
+   "step": "Make 6x smooth",
    "status": "done",
-   "detail": "Such textures are turned into 16-bit colour (full size, 512 KB) when the game first looks them up; the 4x pack art still applies. The art shows; the opening and Mall test routes are unchanged.",
-   "task": "Bonus Features: a grey screen instead of the art",
-   "why": "You finished the game and asked whether something should happen in Bonus Features.",
-   "updated": "2026-12-15T00:20:00+01:00"
+   "detail": "Your display runs at ~100-120 Hz, so the window painted each game frame 3-4 times at 4K. It now repaints only when the picture changes: no slow window pass at 6x, frames 33-37 ms apart in the busiest spots.",
+   "task": "Pop-in, window freezes and a smooth 6x",
+   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
+   "updated": "2026-12-15T12:08:00+01:00"
+  },
+  {
+   "order": 6,
+   "step": "Check nothing changed",
+   "status": "done",
+   "detail": "Five test routes match their reference pictures, the sharp picture matches the previous build, and the sound and speed held.",
+   "task": "Pop-in, window freezes and a smooth 6x",
+   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
+   "updated": "2026-12-15T12:08:00+01:00"
   }
  ],
  "meta": [
@@ -59,7 +68,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-14T23:20:41Z"
+   "value": "2026-12-15T11:08:45Z"
   }
  ]
 }

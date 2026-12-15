@@ -271,6 +271,9 @@ Symptom of MMI bugs: "garbage/exploded 3D geometry" while menus and 2D are fine
 | Rainbow / noise textures | PATH3 mask ordering (texture uploads vs geometry) |
 | White sheet / missing textures | the game's texture cache or VRAM allocator starving (RenderWare raster locks) |
 | A picture screen is one flat colour (every pixel the same) | a textured quad drawn untextured: the colour is its vertex tint. The texture is bigger than the texture cache, or not resident (section 8, bonus pictures) |
+| Replacement textures turn sharp a moment after a level appears | pictures decoded or uploaded too late: count textures drawn without their picture; decode from the loading screen on, upload before the first draw (2026-12-15 paragraph in section 11c) |
+| The window freezes ~0.2 s now and then, more after long movies | bulk GL texture deletions (~0.08 ms each) or `glGenerateMipmap` on big textures: time them in `[slowloop]` |
+| Judder at a high scale although frames all arrive | the window repainting unchanged pictures on a 100-120 Hz display; repaint only when the shown picture changes |
 | Game runs at a fraction of real time but GS thread idle | VU1 interpreter / EE scheduler; profile (section 6) |
 | Clock-dependent logic too slow/fast | COP0 perf counter, spinning-thread time charging |
 | Some scenes slow, game thread waiting in `gsAsyncSync`, GS worker ~100% busy | GS-bound: `PS2X_GSLOAD=1`, then parallelize (section 6) |
@@ -1262,6 +1265,44 @@ Window shots unchanged on the Mall, zoo and opening routes (scene 2 drifted: a o
 difference during its load moves the scripted walk). Lessons: on a tile GPU never write
 depth in the common shader, emulate integer depth with a matching depth format; keep
 `discard` out of draws that do not need it; and time the suspect before redesigning it.
+
+**Pop-in, window stalls and smooth 6x (2026-12-15).** Three things the logs showed after
+the story was finished: textures turning sharp a moment after a level appeared, rare
+0.2 s window freezes, and 6x judder in the busiest rooms. Measured first, each with its
+own counter (all in the session log now):
+- *Pop-in*: `[textures] pack` counts textures drawn as the original although their
+  picture exists, and the longest wait. At the Mall start 120 of 143 popped, up to 1.8 s.
+  Only 22 were still decoding: the rest waited for the 8 MB-a-frame upload budget, since
+  pictures went on the GPU only at their first draw. Fixes: decode a level's pictures
+  from its loading picture (`LEVELS/X/PICLOAD.TXD` is read ~4 s before SCENE1/MODELS),
+  put decoded pictures on the GPU in spare window time before their first draw, 5
+  decoders at utility QoS (7 at default QoS cut the title music for ~10 ms). Now 3-6
+  pop, under 0.1 s. macOS's ImageIO decodes PNG only ~25% faster than stb_image: not worth it.
+- *GL on macOS is slow where you would not expect it*: `glGenerateMipmap` costs the CPU
+  10-16 ms for a 2048x2048 picture; giving `glTexImage2D` the levels one by one makes the
+  driver reallocate (11-12 ms); allocating every level first (`glTexImage2D` with null,
+  `GL_TEXTURE_MAX_LEVEL`) and filling them with `glTexSubImage2D` takes ~1.5 ms. Make the
+  levels on the CPU (a 2x2 average, 16-bit lanes in one 64-bit add) on the decoder
+  threads. Deleting a GL texture costs ~0.08 ms: the texture cache's sweep dropped ~2000
+  at once after long movies (the 185 ms freezes); now at most 32 a frame. And attaching a
+  depth buffer to a target that already has work stalls the driver (lazy depth buffers
+  made the Mall's first frame 55 ms: reverted).
+- *6x judder was the window, not the redraw*: at 6x the Mall start had 143 window passes
+  over 20 ms in 65 s. GPU time by render target and draw kind (`PS2X_HIRES_GPU_TARGETS`,
+  `PS2X_HIRES_GPU_CATEGORIES`) showed no single culprit: page 0 is the game's 3D scene
+  buffer (8,800 primitives an update), then the camcorder composite into the display
+  buffers. Pass breaks are cheap (the snapshot target's passes 0.05 ms each). The real
+  waste: the player's display runs at ~100-120 Hz (192 window passes per 2 s in play), so
+  each 30 fps game frame was painted 3-4 times at 4K. The window now repaints only when the
+  shown picture changes (a flip, or a draw into the shown buffer; not every replayed
+  stream: a game frame comes in several), or for a notice, the F1 panel, a shot or a resize,
+  at least 4 times a second. Since then: no window pass over 20 ms at 6x, new pictures
+  33-37 ms apart (`[present]`), the player's three heavy spots too.
+- *Measuring without a GPU profiler* (no Xcode): GL timer queries over a whole update
+  include the GPU's idle gaps (a fixed ~30 ms "longest pass" at any scale); split them by
+  target or draw kind. The IORegistry's GPU utilization reads mostly 0 or 100: useless.
+  With the display asleep, vsync does not pace test runs (the loop runs to 240 Hz), and
+  `PS2X_VSYNC=0`'s software 60 Hz is too uneven to judge stutter: count late frames instead.
 
 **README screenshots (2026-12-13).** `tools/readme_shots.py capture` plays regression
 routes with window shots (`PS2X_SHOT_WINDOW`, the picture as the app shows it) at fixed

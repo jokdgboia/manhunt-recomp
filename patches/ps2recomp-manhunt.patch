@@ -4539,10 +4539,32 @@ index 0000000..43b4146
 +         // Here CORE.Window.render.width/height should be used instead of CORE.Window.screen.width/height to center the window correctly when the high dpi flag is enabled.
 +         int posX = monitorX + (monitorWidth - (int)CORE.Window.render.width)/2;
 diff --git a/ps2xRuntime/include/ps2_debug_panel.h b/ps2xRuntime/include/ps2_debug_panel.h
-index b9933d5..dae37ad 100644
+index b9933d5..da500c9 100644
 --- a/ps2xRuntime/include/ps2_debug_panel.h
 +++ b/ps2xRuntime/include/ps2_debug_panel.h
-@@ -16,7 +16,7 @@ public:
+@@ -3,6 +3,10 @@
+ 
+ class PS2Runtime;
+ 
++// The debug panel (F1) is open: the window repaints every pass while it is.
++bool ps2xDebugPanelVisible();
++void ps2xSetDebugPanelVisible(bool visible);
++
+ class PS2DebugPanel
+ {
+ public:
+@@ -11,12 +15,16 @@ public:
+     void draw(PS2Runtime &runtime);
+ 
+     bool isVisible() const { return m_visible; }
+-    void setVisible(bool visible) { m_visible = visible; }
+-    void toggleVisible() { m_visible = !m_visible; }
++    void setVisible(bool visible)
++    {
++        m_visible = visible;
++        ps2xSetDebugPanelVisible(visible);
++    }
++    void toggleVisible() { setVisible(!m_visible); }
  
  private:
      bool m_initialized = false;
@@ -5304,10 +5326,10 @@ index 4c3f641..83d17f2 100644
      uint32_t m_hostPresentationHeight = 0;
 diff --git a/ps2xRuntime/include/runtime/gs/gs_hires.h b/ps2xRuntime/include/runtime/gs/gs_hires.h
 new file mode 100644
-index 0000000..a5c2123
+index 0000000..f65d1f5
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_hires.h
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,251 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_types.h"
@@ -5470,6 +5492,9 @@ index 0000000..a5c2123
 +
 +    // The content hash of decoded pixels. Fixed: texture packs are named by it.
 +    uint64_t contentHash(uint32_t width, uint32_t height, const uint32_t *rgba, size_t count);
++    // The mip levels below a width x height RGBA8 picture: 2x2 averages (as
++    // glGenerateMipmap makes them) down to 1x1, each level after the previous.
++    void mipLevelsBelow(const uint32_t *level0, uint32_t width, uint32_t height, std::vector<uint32_t> &out);
 +
 +    Recorder &recorder();
 +
@@ -5496,6 +5521,9 @@ index 0000000..a5c2123
 +    // Replays everything recorded so far. Returns false if the GPU path is
 +    // unavailable (then present the PS2-sized picture).
 +    bool update();
++    // Counts changes of the shown picture (a flip, or a draw into the shown
++    // buffer): the window presents when it moved.
++    uint64_t pictureGeneration();
 +    // The scaled copy of the shown frame buffer (as of the last replayed
 +    // display change): texture id, its size in PS2 pixels, the scale and the
 +    // display origin. False if there is none yet.
@@ -5528,6 +5556,12 @@ index 0000000..a5c2123
 +        uint64_t newTextureBytes = 0;
 +        uint64_t packBytes = 0;
 +        uint64_t frameUploadBytes = 0;
++        // CPU time of the window thread's uploads and allocations in this pass.
++        double newTextureMs = 0.0, mipmapMs = 0.0, packMs = 0.0;
++        uint32_t newSurfaces = 0; // render targets created (colour + depth at the scale)
++        double surfaceMs = 0.0;
++        uint32_t droppedTextures = 0; // textures deleted from the GPU (not drawn with for a while)
++        double dropMs = 0.0;
 +    };
 +    const UpdateStats &lastUpdate();
 +
@@ -5541,16 +5575,18 @@ index 0000000..a5c2123
 +        size_t withPicture = 0;
 +        size_t waited = 0;      // first drawn as the original: the picture was still decoding
 +        size_t others = 0;      // not in the game files: movie frames, effects the game draws
++        size_t popped = 0;      // drawn as the original while their picture existed, then switched
++        uint32_t longestWaitMs = 0; // the longest of those waits
 +        std::vector<uint64_t> without; // the first 32
 +    };
 +    PackCoverage packCoverage();
 +}
 diff --git a/ps2xRuntime/include/runtime/gs/gs_texture_pack.h b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
 new file mode 100644
-index 0000000..b73d8e8
+index 0000000..17ca109
 --- /dev/null
 +++ b/ps2xRuntime/include/runtime/gs/gs_texture_pack.h
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,79 @@
 +#pragma once
 +
 +#include "runtime/gs/gs_hires.h"
@@ -5596,6 +5632,10 @@ index 0000000..b73d8e8
 +    // the texture drawn (drawnHash) takes the pictures of the file's (fileHash).
 +    void addAlias(uint64_t drawnHash, uint64_t fileHash);
 +
++    // Window thread: does the pack (shown) have a picture for this texture?
++    // Nothing is loaded.
++    bool hasPicture(uint64_t hash);
++
 +    // Window thread: is this texture in the game's files (files/index.csv)?
 +    // 1 yes, 0 no (a movie frame, an effect the game draws itself), -1 no index.
 +    int inGameFiles(uint64_t hash);
@@ -5611,8 +5651,18 @@ index 0000000..b73d8e8
 +    uint64_t generation();
 +    // A replacement for this content hash? False: none. True and !ready: it is
 +    // being loaded in the background (ask again later). True and ready: the
-+    // pixels (RGBA8 with the GS's alpha, 0x80 = opaque), handed over once.
-+    bool lookup(uint64_t hash, bool &ready, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height);
++    // pixels (RGBA8 with the GS's alpha, 0x80 = opaque), handed over once:
++    // width x height, then each mip level below it down to 1x1 (2x2 averages),
++    // and the lowest alpha of the picture.
++    bool lookup(uint64_t hash, bool &ready, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height,
++                uint8_t &minAlpha);
++    // A picture decoded ahead for a level (noteDiscFile) and not drawn yet, handed
++    // over once (as lookup does), with its texture's own size: the renderer puts
++    // it on the GPU in spare time, before the texture's first draw. False: none.
++    bool takeReadyPicture(uint64_t &hash, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height,
++                          uint8_t &minAlpha, uint32_t &textureWidth, uint32_t &textureHeight);
++    // The hash whose pictures a drawn texture takes (addAlias), else the same.
++    uint64_t fileHash(uint64_t drawnHash);
 +
 +    void shutdown();
 +}
@@ -14076,10 +14126,10 @@ index 9281d5f..766df87 100644
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires.cpp b/ps2xRuntime/src/lib/gs/gs_hires.cpp
 new file mode 100644
-index 0000000..206b826
+index 0000000..78b95bc
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires.cpp
-@@ -0,0 +1,325 @@
+@@ -0,0 +1,370 @@
 +#include "runtime/gs/gs_hires.h"
 +
 +#include <algorithm>
@@ -14248,6 +14298,51 @@ index 0000000..206b826
 +        m_displays.fetch_add(1u, std::memory_order_relaxed);
 +    }
 +
++    namespace
++    {
++        // RGBA8 lanes spread to 16 bits each, so four texels add up without carries.
++        inline uint64_t spreadTexel(uint32_t v)
++        {
++            return (static_cast<uint64_t>(v) & 0x00FF00FFull) | ((static_cast<uint64_t>(v) & 0xFF00FF00ull) << 24);
++        }
++    }
++
++    void mipLevelsBelow(const uint32_t *level0, uint32_t width, uint32_t height, std::vector<uint32_t> &out)
++    {
++        out.clear();
++        size_t total = 0;
++        for (uint32_t w = width, h = height; w > 1u || h > 1u;)
++        {
++            w = std::max(1u, w / 2u);
++            h = std::max(1u, h / 2u);
++            total += static_cast<size_t>(w) * h;
++        }
++        out.resize(total);
++        const uint32_t *src = level0;
++        uint32_t *dst = out.data();
++        for (uint32_t w = width, h = height; w > 1u || h > 1u;)
++        {
++            const uint32_t nw = std::max(1u, w / 2u), nh = std::max(1u, h / 2u);
++            for (uint32_t y = 0; y < nh; ++y)
++            {
++                const uint32_t *row0 = src + static_cast<size_t>(std::min(2u * y, h - 1u)) * w;
++                const uint32_t *row1 = src + static_cast<size_t>(std::min(2u * y + 1u, h - 1u)) * w;
++                for (uint32_t x = 0; x < nw; ++x)
++                {
++                    const uint32_t x0 = std::min(2u * x, w - 1u), x1 = std::min(2u * x + 1u, w - 1u);
++                    const uint64_t sum = spreadTexel(row0[x0]) + spreadTexel(row0[x1]) + spreadTexel(row1[x0]) +
++                                         spreadTexel(row1[x1]) + 0x0002000200020002ull;
++                    dst[static_cast<size_t>(y) * nw + x] =
++                        static_cast<uint32_t>((sum >> 2) & 0x00FF00FFull) | static_cast<uint32_t>((sum >> 26) & 0xFF00FF00ull);
++                }
++            }
++            src = dst;
++            dst += static_cast<size_t>(nw) * nh;
++            w = nw;
++            h = nh;
++        }
++    }
++
 +    uint64_t contentHash(uint32_t width, uint32_t height, const uint32_t *rgba, size_t count)
 +    {
 +        // Never change this: dumped textures and replacement packs are named
@@ -14407,10 +14502,10 @@ index 0000000..206b826
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
 new file mode 100644
-index 0000000..53aba5e
+index 0000000..70733c4
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_hires_gl.cpp
-@@ -0,0 +1,2724 @@
+@@ -0,0 +1,3055 @@
 +// Higher-resolution redraw of the recorded GS stream (runtime/gs/gs_hires.h)
 +// with OpenGL, on the thread that owns the window's GL context.
 +//
@@ -14733,8 +14828,11 @@ index 0000000..53aba5e
 +            float scaleX = 1.0f, scaleY = 1.0f; // picture size / texture size
 +            uint8_t minAlpha = 0;
 +            uint64_t lastUse = 0;
++            bool drawn = false; // counted in the coverage (a picture put on the GPU ahead is not, until drawn)
 +        };
-+        std::unordered_map<uint64_t, HdTexture> hd;
++        std::unordered_map<uint64_t, HdTexture> hd; // by the file's hash (gs_texture_pack::fileHash)
++        uint64_t hdAhead = 0; // pictures put on the GPU before their first draw
++        uint64_t lastPictureSweep = ~0ull;
 +        uint64_t hdGeneration = 0;
 +        uint64_t hdUploaded = 0;
 +        // Bytes of pack pictures still to upload this window update (a new
@@ -14774,6 +14872,18 @@ index 0000000..53aba5e
 +        // ~0.03 ms of GPU time at 5x), but worth counting where a scene is slow.
 +        GLuint lastDrawFbo = 0xFFFFFFFFu;
 +        uint64_t statTargetSwitches = 0;
++        // PS2X_HIRES_GPU_TARGETS=1 (with PS2X_HIRES_STATS): GPU time per render
++        // target, a timer query from each switch to the next, every 2 s.
++        struct TargetQuery
++        {
++            GLuint query = 0;
++            uint64_t key = 0; // the fbo, or with PS2X_HIRES_GPU_CATEGORIES fbo << 16 | the kind of draw
++            bool busy = false;
++        };
++        std::vector<TargetQuery> targetQueries;
++        int activeTargetQuery = -1;
++        uint64_t currentCategory = ~0ull;
++        std::unordered_map<uint64_t, std::pair<double, uint32_t>> targetGpu; // key -> ms, passes
 +        // PS2X_HIRES_PASS_TRACE=seconds: the targets of one update() pass in
 +        // order, with the draw runs and primitives each got (bindDraw, drawRun).
 +        bool tracePass = false;
@@ -14804,8 +14914,35 @@ index 0000000..53aba5e
 +    gs_hires_gl::UpdateStats g_updateStats; // the current / last update()
 +
 +    // packCoverage(): textures drawn with the pack shown, with and without a picture.
++    // Counts changes of the picture on screen: a flip to another buffer, or a
++    // draw into the shown one (window thread; drawn streams into other buffers
++    // do not change what the window shows).
++    uint64_t g_pictureGeneration = 0;
 +    std::mutex g_packCoverageMutex;
 +    std::unordered_set<uint64_t> g_packWith, g_packWithout, g_packWaited, g_packOthers;
++    // Textures drawn as the original while their picture exists (still decoding,
++    // or waiting for the frame's upload budget): when that first happened, how
++    // many there were once the picture came, and the longest wait (a visible pop).
++    std::unordered_map<uint64_t, double> g_packWaitStart; // window thread
++    size_t g_packPopped = 0;
++    double g_packLongestWait = 0.0;
++
++    void notePackWait(uint64_t hash)
++    {
++        g_packWaitStart.emplace(hash, ps2xHostSeconds());
++    }
++
++    void notePackShown(uint64_t hash)
++    {
++        const auto it = g_packWaitStart.find(hash);
++        if (it == g_packWaitStart.end())
++            return;
++        const double waited = ps2xHostSeconds() - it->second;
++        g_packWaitStart.erase(it);
++        std::lock_guard<std::mutex> lock(g_packCoverageMutex);
++        ++g_packPopped;
++        g_packLongestWait = std::max(g_packLongestWait, waited);
++    }
 +    std::vector<uint64_t> g_packWithoutFirst;
 +
 +    Renderer &renderer()
@@ -14816,6 +14953,65 @@ index 0000000..53aba5e
 +
 +    // Binds the frame buffer to draw into (GL_FRAMEBUFFER or GL_DRAW_FRAMEBUFFER),
 +    // counting changes of it for PS2X_HIRES_STATS.
++    bool gpuTargetsOn()
++    {
++        static const bool s_on = std::getenv("PS2X_HIRES_GPU_TARGETS") != nullptr && std::getenv("PS2X_HIRES_STATS") != nullptr;
++        return s_on;
++    }
++
++    void endTargetQuery(Renderer &r)
++    {
++        if (r.activeTargetQuery < 0)
++            return;
++        glEndQuery(GL_TIME_ELAPSED);
++        r.activeTargetQuery = -1;
++    }
++
++    bool gpuCategoriesOn()
++    {
++        static const bool s_on = gpuTargetsOn() && std::getenv("PS2X_HIRES_GPU_CATEGORIES") != nullptr;
++        return s_on;
++    }
++
++    void beginTargetQuery(Renderer &r, uint64_t key)
++    {
++        if (r.targetQueries.empty())
++        {
++            r.targetQueries.resize(4096);
++            for (auto &q : r.targetQueries)
++                glGenQueries(1, &q.query);
++        }
++        for (size_t k = 0; k < r.targetQueries.size(); ++k)
++            if (!r.targetQueries[k].busy)
++            {
++                r.targetQueries[k].busy = true;
++                r.targetQueries[k].key = key;
++                glBeginQuery(GL_TIME_ELAPSED, r.targetQueries[k].query);
++                r.activeTargetQuery = static_cast<int>(k);
++                return;
++            }
++    }
++
++    void collectTargetQueries(Renderer &r)
++    {
++        for (size_t k = 0; k < r.targetQueries.size(); ++k)
++        {
++            Renderer::TargetQuery &q = r.targetQueries[k];
++            if (!q.busy || static_cast<int>(k) == r.activeTargetQuery)
++                continue;
++            GLuint available = 0;
++            glGetQueryObjectuiv(q.query, GL_QUERY_RESULT_AVAILABLE, &available);
++            if (!available)
++                continue;
++            GLuint64 ns = 0;
++            glGetQueryObjectui64v(q.query, GL_QUERY_RESULT, &ns);
++            auto &entry = r.targetGpu[q.key];
++            entry.first += static_cast<double>(ns) / 1e6;
++            ++entry.second;
++            q.busy = false;
++        }
++    }
++
 +    void bindDraw(Renderer &r, GLenum which, GLuint fbo)
 +    {
 +        glBindFramebuffer(which, fbo);
@@ -14823,6 +15019,12 @@ index 0000000..53aba5e
 +        {
 +            r.lastDrawFbo = fbo;
 +            ++r.statTargetSwitches;
++            if (gpuTargetsOn())
++            {
++                endTargetQuery(r);
++                beginTargetQuery(r, gpuCategoriesOn() ? (static_cast<uint64_t>(fbo) << 16 | 0xFFFFu) : fbo);
++                r.currentCategory = ~0ull;
++            }
 +            if (r.tracePass)
 +                r.passTrace.push_back(Renderer::TraceStep{fbo, 0u, 0u});
 +        }
@@ -15332,6 +15534,16 @@ index 0000000..53aba5e
 +        Surface &s = r.surfaces[fbp];
 +        if (s.fbo != 0 && s.width == width)
 +            return s;
++        const double createStart = ps2xHostSeconds();
++        struct Timed
++        {
++            double start;
++            ~Timed()
++            {
++                ++g_updateStats.newSurfaces;
++                g_updateStats.surfaceMs += (ps2xHostSeconds() - start) * 1000.0;
++            }
++        } timed{createStart};
 +        if (s.fbo != 0)
 +        {
 +            glDeleteFramebuffers(1, &s.fbo);
@@ -15350,6 +15562,8 @@ index 0000000..53aba5e
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
 +        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
++        // Depth with the target (attaching one later, at the first draw that
++        // needs it, made the driver stall: 55 ms at the Mall's first frame).
 +        glGenTextures(1, &s.depth);
 +        glBindTexture(GL_TEXTURE_2D, s.depth);
 +        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT32F, w, h, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
@@ -15374,6 +15588,52 @@ index 0000000..53aba5e
 +        return s;
 +    }
 +
++    // A texture's storage for all its mip levels down to 1x1, allocated at once;
++    // the levels are then filled with fillLevels. Giving glTexImage2D the pixels
++    // level after level made the driver reallocate: 11-12 ms for a 2048x2048
++    // picture against ~1.5 ms this way (and glGenerateMipmap took 8-16 ms).
++    void allocateLevels(uint32_t width, uint32_t height)
++    {
++        GLint level = 0;
++        for (uint32_t w = width, h = height;; ++level)
++        {
++            glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA8, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, GL_RGBA,
++                         GL_UNSIGNED_BYTE, nullptr);
++            if (w == 1u && h == 1u)
++                break;
++            w = std::max(1u, w / 2u);
++            h = std::max(1u, h / 2u);
++        }
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, level);
++    }
++
++    // Copies levels from `first` on (as many as `count` texels hold, each level
++    // after the previous) into the bound texture made by allocateLevels.
++    void fillLevels(const uint32_t *data, size_t count, uint32_t width, uint32_t height, GLint first)
++    {
++        uint32_t w = width, h = height;
++        for (GLint level = 0; level < first; ++level)
++        {
++            w = std::max(1u, w / 2u);
++            h = std::max(1u, h / 2u);
++        }
++        size_t offset = 0;
++        for (GLint level = first;; ++level)
++        {
++            const size_t texels = static_cast<size_t>(w) * h;
++            if (offset + texels > count)
++                break;
++            glTexSubImage2D(GL_TEXTURE_2D, level, 0, 0, static_cast<GLsizei>(w), static_cast<GLsizei>(h), GL_RGBA,
++                            GL_UNSIGNED_BYTE, data + offset);
++            offset += texels;
++            if (w == 1u && h == 1u)
++                break;
++            w = std::max(1u, w / 2u);
++            h = std::max(1u, h / 2u);
++        }
++    }
++
 +    // One GPU copy per picture: keyed by the content hash, so a texture the
 +    // game moved to another place in GS memory, or decoded again, is not
 +    // uploaded and mip-mapped again (in the scrapyard that was hundreds per
@@ -15386,30 +15646,110 @@ index 0000000..53aba5e
 +            it->second.lastUse = r.updates;
 +            return it->second;
 +        }
-+        if (r.textures.size() > 2000u && r.lastTextureSweep != r.updates)
++        static const size_t s_cacheLimit = []()
++        {
++            const char *text = std::getenv("PS2X_HIRES_TEXTURE_CACHE"); // tests: sweep sooner
++            return text ? static_cast<size_t>(std::strtoul(text, nullptr, 10)) : size_t{2000};
++        }();
++        if (r.textures.size() > s_cacheLimit && r.lastTextureSweep != r.updates)
 +        {
 +            r.lastTextureSweep = r.updates; // at most once per update
-+            // Textures not drawn with for a while (about 10 s of window updates).
-+            for (auto e = r.textures.begin(); e != r.textures.end();)
++            const double sweepStart = ps2xHostSeconds();
++            // Textures not drawn with for a while (about 10 s of window updates),
++            // at most 32 per update: a GL texture takes ~0.08 ms to delete, and
++            // dropping ~2000 at once after a long movie froze the window ~185 ms.
++            uint32_t dropped = 0;
++            for (auto e = r.textures.begin(); e != r.textures.end() && dropped < 32u;)
 +            {
 +                if (e->second.lastUse + 600u < r.updates)
 +                {
 +                    glDeleteTextures(1, &e->second.id);
 +                    e = r.textures.erase(e);
++                    ++dropped;
++                    ++g_updateStats.droppedTextures;
++                }
++                else
++                    ++e;
++            }
++            g_updateStats.dropMs += (ps2xHostSeconds() - sweepStart) * 1000.0;
++        }
++        const double uploadStart = ps2xHostSeconds();
++        GLuint id = 0;
++        glGenTextures(1, &id);
++        glBindTexture(GL_TEXTURE_2D, id);
++        allocateLevels(texture.width, texture.height); // levels below are made on the first smooth use
++        fillLevels(texture.rgba.data(), texture.rgba.size(), texture.width, texture.height, 0);
++        g_updateStats.newTextureMs += (ps2xHostSeconds() - uploadStart) * 1000.0;
++        Renderer::CachedTexture &entry = r.textures[texture.hash];
++        entry = Renderer::CachedTexture{id, r.updates, false};
++        ++g_updateStats.newTextures;
++        g_updateStats.newTextureBytes += static_cast<uint64_t>(texture.width) * texture.height * 4u;
++        return entry;
++    }
++
++    // The pack was read again (Y): pictures may have changed.
++    void syncHdGeneration(Renderer &r)
++    {
++        if (r.hdGeneration == gs_texture_pack::generation())
++            return;
++        for (auto &entry : r.hd)
++            if (entry.second.id)
++                glDeleteTextures(1, &entry.second.id);
++        r.hd.clear();
++        r.hdGeneration = gs_texture_pack::generation();
++    }
++
++    // A pack picture on the GPU for a texture of this size: the picture and the
++    // mip levels the decoder made after it in `rgba` (gs_texture_pack::lookup).
++    Renderer::HdTexture &uploadPicture(Renderer &r, uint64_t key, const std::vector<uint32_t> &rgba, uint32_t width,
++                                       uint32_t height, uint8_t minAlpha, uint32_t textureWidth, uint32_t textureHeight)
++    {
++        if (r.hd.size() > 4000u && r.lastPictureSweep != r.updates)
++        {
++            // As for textures: a few per update (deleting thousands at once stalls).
++            r.lastPictureSweep = r.updates;
++            uint32_t dropped = 0;
++            for (auto e = r.hd.begin(); e != r.hd.end() && dropped < 32u;)
++            {
++                if (e->second.lastUse + 600u < r.updates)
++                {
++                    if (e->second.id)
++                    {
++                        glDeleteTextures(1, &e->second.id);
++                        ++dropped;
++                        ++g_updateStats.droppedTextures;
++                    }
++                    e = r.hd.erase(e);
 +                }
 +                else
 +                    ++e;
 +            }
 +        }
++        const double packStart = ps2xHostSeconds();
 +        GLuint id = 0;
 +        glGenTextures(1, &id);
 +        glBindTexture(GL_TEXTURE_2D, id);
-+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(texture.width), static_cast<GLsizei>(texture.height), 0,
-+                     GL_RGBA, GL_UNSIGNED_BYTE, texture.rgba.data());
-+        Renderer::CachedTexture &entry = r.textures[texture.hash];
-+        entry = Renderer::CachedTexture{id, r.updates, false};
-+        ++g_updateStats.newTextures;
-+        g_updateStats.newTextureBytes += static_cast<uint64_t>(texture.width) * texture.height * 4u;
++        allocateLevels(width, height);
++        fillLevels(rgba.data(), rgba.size(), width, height, 0);
++        if (rgba.size() <= static_cast<size_t>(width) * height && (width > 1u || height > 1u))
++            glGenerateMipmap(GL_TEXTURE_2D); // a picture without its levels
++        ++g_updateStats.packPictures;
++        g_updateStats.packBytes += static_cast<uint64_t>(width) * height * 4u;
++        g_updateStats.packMs += (ps2xHostSeconds() - packStart) * 1000.0;
++        Renderer::HdTexture &entry = r.hd[key];
++        entry.id = id;
++        entry.scaleX = static_cast<float>(width) / static_cast<float>(std::max<uint32_t>(textureWidth, 1u));
++        entry.scaleY = static_cast<float>(height) / static_cast<float>(std::max<uint32_t>(textureHeight, 1u));
++        entry.minAlpha = static_cast<uint8_t>(minAlpha);
++        entry.lastUse = r.updates;
++        notePackShown(key);
++        if (std::fabs(entry.scaleX - entry.scaleY) > 0.02f * std::max(entry.scaleX, entry.scaleY))
++            std::fprintf(stderr, "[textures] %016llx: the picture is %ux%u, the texture %ux%u (other proportions)\n",
++                         static_cast<unsigned long long>(key), width, height, textureWidth, textureHeight);
++        if (++r.hdUploaded <= 3u || r.hdUploaded % 100u == 0u)
++            std::fprintf(stderr, "[textures] %llu pack pictures in use (last %016llx, %ux%u for %ux%u; %llu put on the GPU before their first draw)\n",
++                         static_cast<unsigned long long>(r.hdUploaded), static_cast<unsigned long long>(key), width,
++                         height, textureWidth, textureHeight, static_cast<unsigned long long>(r.hdAhead));
 +        return entry;
 +    }
 +
@@ -15419,85 +15759,92 @@ index 0000000..53aba5e
 +    {
 +        if (!gs_texture_pack::shown())
 +            return nullptr;
-+        if (r.hdGeneration != gs_texture_pack::generation())
-+        {
-+            // The pack was read again (Y): pictures may have changed.
-+            for (auto &entry : r.hd)
-+                if (entry.second.id)
-+                    glDeleteTextures(1, &entry.second.id);
-+            r.hd.clear();
-+            r.hdGeneration = gs_texture_pack::generation();
-+        }
-+        auto it = r.hd.find(texture.hash);
++        syncHdGeneration(r);
++        const uint64_t key = gs_texture_pack::fileHash(texture.hash);
++        auto it = r.hd.find(key);
 +        if (it != r.hd.end())
 +        {
 +            it->second.lastUse = r.updates;
++            if (it->second.id != 0 && !it->second.drawn)
++            {
++                it->second.drawn = true; // put on the GPU ahead: drawn now
++                std::lock_guard<std::mutex> lock(g_packCoverageMutex);
++                g_packWith.insert(key);
++            }
 +            return it->second.id ? &it->second : nullptr;
 +        }
 +        if (r.hdBudget <= 0)
++        {
++            if (gs_texture_pack::hasPicture(key))
++                notePackWait(key);
 +            return nullptr; // the original this frame; the picture comes in a later one
++        }
 +        bool ready = false;
 +        std::vector<uint32_t> rgba;
 +        uint32_t width = 0, height = 0;
-+        if (!gs_texture_pack::lookup(texture.hash, ready, rgba, width, height))
++        uint8_t minAlpha = 0;
++        if (!gs_texture_pack::lookup(key, ready, rgba, width, height, minAlpha))
 +        {
-+            r.hd[texture.hash] = Renderer::HdTexture{0, 1.0f, 1.0f, 0, r.updates}; // none: don't ask again
-+            const bool fromFiles = gs_texture_pack::inGameFiles(texture.hash) != 0;
++            r.hd[key] = Renderer::HdTexture{0, 1.0f, 1.0f, 0, r.updates}; // none: don't ask again
++            const bool fromFiles = gs_texture_pack::inGameFiles(key) != 0;
 +            std::lock_guard<std::mutex> lock(g_packCoverageMutex);
 +            if (!fromFiles)
-+                g_packOthers.insert(texture.hash);
-+            else if (g_packWithout.insert(texture.hash).second && g_packWithoutFirst.size() < 32u)
-+                g_packWithoutFirst.push_back(texture.hash);
++                g_packOthers.insert(key);
++            else if (g_packWithout.insert(key).second && g_packWithoutFirst.size() < 32u)
++                g_packWithoutFirst.push_back(key);
 +            return nullptr;
 +        }
 +        {
 +            std::lock_guard<std::mutex> lock(g_packCoverageMutex);
-+            g_packWith.insert(texture.hash);
++            g_packWith.insert(key);
 +        }
 +        if (!ready)
 +        {
++            notePackWait(key);
 +            std::lock_guard<std::mutex> lock(g_packCoverageMutex);
-+            g_packWaited.insert(texture.hash);
++            g_packWaited.insert(key);
 +            return nullptr; // loading
 +        }
-+        if (r.hd.size() > 4000u)
-+            for (auto e = r.hd.begin(); e != r.hd.end();)
-+            {
-+                if (e->second.lastUse + 600u < r.updates)
-+                {
-+                    if (e->second.id)
-+                        glDeleteTextures(1, &e->second.id);
-+                    e = r.hd.erase(e);
-+                }
-+                else
-+                    ++e;
-+            }
 +        r.hdBudget -= static_cast<int64_t>(width) * height * 4;
-+        GLuint id = 0;
-+        glGenTextures(1, &id);
-+        glBindTexture(GL_TEXTURE_2D, id);
-+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0, GL_RGBA,
-+                     GL_UNSIGNED_BYTE, rgba.data());
-+        glGenerateMipmap(GL_TEXTURE_2D);
-+        ++g_updateStats.packPictures;
-+        g_updateStats.packBytes += static_cast<uint64_t>(width) * height * 4u;
-+        uint32_t minAlpha = 255u;
-+        for (const uint32_t texel : rgba)
-+            minAlpha = std::min(minAlpha, texel >> 24);
-+        Renderer::HdTexture &entry = r.hd[texture.hash];
-+        entry.id = id;
-+        entry.scaleX = static_cast<float>(width) / static_cast<float>(std::max<uint32_t>(texture.width, 1u));
-+        entry.scaleY = static_cast<float>(height) / static_cast<float>(std::max<uint32_t>(texture.height, 1u));
-+        entry.minAlpha = static_cast<uint8_t>(minAlpha);
-+        entry.lastUse = r.updates;
-+        if (std::fabs(entry.scaleX - entry.scaleY) > 0.02f * std::max(entry.scaleX, entry.scaleY))
-+            std::fprintf(stderr, "[textures] %016llx: the picture is %ux%u, the texture %ux%u (other proportions)\n",
-+                         static_cast<unsigned long long>(texture.hash), width, height, texture.width, texture.height);
-+        if (++r.hdUploaded <= 3u || r.hdUploaded % 100u == 0u)
-+            std::fprintf(stderr, "[textures] %llu pack pictures in use (last %016llx, %ux%u for %ux%u)\n",
-+                         static_cast<unsigned long long>(r.hdUploaded), static_cast<unsigned long long>(texture.hash), width,
-+                         height, texture.width, texture.height);
++        Renderer::HdTexture &entry = uploadPicture(r, key, rgba, width, height, minAlpha, texture.width, texture.height);
++        entry.drawn = true;
 +        return &entry;
++    }
++
++    // Spare time in a window update: pictures decoded ahead for the level go on
++    // the GPU before their first draw (no switch from the original then). Until
++    // `until` (host seconds); the texture binding is restored.
++    void putPicturesAhead(Renderer &r, double until)
++    {
++        if (!gs_texture_pack::shown() || ps2xHostSeconds() >= until)
++            return;
++        syncHdGeneration(r);
++        uint64_t hash = 0;
++        std::vector<uint32_t> rgba;
++        uint32_t width = 0, height = 0, textureWidth = 0, textureHeight = 0;
++        uint8_t minAlpha = 0;
++        bool saved = false;
++        GLint activeTexture = GL_TEXTURE0, boundTexture = 0;
++        while (ps2xHostSeconds() < until &&
++               gs_texture_pack::takeReadyPicture(hash, rgba, width, height, minAlpha, textureWidth, textureHeight))
++        {
++            if (r.hd.count(hash))
++                continue;
++            if (!saved)
++            {
++                saved = true;
++                glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
++                glActiveTexture(GL_TEXTURE0);
++                glGetIntegerv(GL_TEXTURE_BINDING_2D, &boundTexture);
++            }
++            ++r.hdAhead;
++            uploadPicture(r, hash, rgba, width, height, minAlpha, textureWidth, textureHeight);
++        }
++        if (saved)
++        {
++            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(boundTexture));
++            glActiveTexture(static_cast<GLenum>(activeTexture));
++        }
 +    }
 +
 +    // (A - B) * C + D with A, B, D in {Cs, Cd, 0} and C in {As, Ad, FIX}, as
@@ -15797,6 +16144,8 @@ index 0000000..53aba5e
 +        // Flat shading: the last vertex's colour (the shader takes the
 +        // provoking vertex, set to the last one).
 +        bindDraw(r, GL_FRAMEBUFFER, target.fbo);
++        if (r.haveDisplay && ctx.frame.fbp == r.displayFbp)
++            ++g_pictureGeneration;
 +        if (r.depth16)
 +        {
 +            const bool zte = ((ctx.test >> 16) & 1u) != 0u;
@@ -15872,7 +16221,11 @@ index 0000000..53aba5e
 +            {
 +                if (mip && !hd && !cached->mips)
 +                {
-+                    glGenerateMipmap(GL_TEXTURE_2D);
++                    const double mipStart = ps2xHostSeconds();
++                    static std::vector<uint32_t> s_levels; // window thread only
++                    gs_hires::mipLevelsBelow(st.texture->rgba.data(), st.texture->width, st.texture->height, s_levels);
++                    fillLevels(s_levels.data(), s_levels.size(), st.texture->width, st.texture->height, 1);
++                    g_updateStats.mipmapMs += (ps2xHostSeconds() - mipStart) * 1000.0;
 +                    cached->mips = true;
 +                    ++g_updateStats.mipmaps;
 +                }
@@ -15898,6 +16251,7 @@ index 0000000..53aba5e
 +        }
 +        glUniform1i(r.uTexMode, texMode);
 +        glUniform1i(r.uMip, mip ? 1 : 0);
++        bool nativeRead = false;
 +        {
 +            // A frame buffer copy read with bilinear filtering while shrinking it
 +            // (1.5 texels or more per pixel both ways: a lamp's visibility halved
@@ -15909,6 +16263,7 @@ index 0000000..53aba5e
 +                return !(text && text[0] == '0');
 +            }();
 +            bool native = false;
++            nativeRead = false;
 +            if (s_nativeReduce && texMode == 2 && d.linearFilter)
 +            {
 +                const gs_hires::Prim &p0 = stream.prims[first];
@@ -15932,6 +16287,7 @@ index 0000000..53aba5e
 +                    native = (u1 - u0) >= 1.5f * (x1 - x0) && (v1 - v0) >= 1.5f * (y1 - y0);
 +            }
 +            glUniform1i(r.uNative, native ? 1 : 0);
++            nativeRead = native;
 +        }
 +
 +        // Tests and masks.
@@ -15973,6 +16329,18 @@ index 0000000..53aba5e
 +            glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(r.vertices.size() * sizeof(GlVertex)), r.vertices.data(),
 +                         GL_STREAM_DRAW);
 +            const GLsizei count = static_cast<GLsizei>(r.vertices.size());
++            if (gpuCategoriesOn())
++            {
++                const uint64_t key = static_cast<uint64_t>(target.fbo) << 16 | static_cast<uint64_t>(texMode & 3) |
++                                     (nativeRead ? 4u : 0u) | (d.prim.abe ? 8u : 0u) | (mip ? 16u : 0u) |
++                                     (testNeeded ? 32u : 0u) | (hd ? 64u : 0u) | (zWrite ? 128u : 0u);
++                if (key != r.currentCategory)
++                {
++                    endTargetQuery(r);
++                    beginTargetQuery(r, key);
++                    r.currentCategory = key;
++                }
++            }
 +            // Pixels that pass the alpha test (all of them without one).
 +            glColorMask(writeR, writeG, writeB, writeA);
 +            glDepthMask(zWrite ? GL_TRUE : GL_FALSE);
@@ -16825,6 +17193,41 @@ index 0000000..53aba5e
 +                    std::fprintf(stderr, "[hires] gpu: %.1f ms over %llu timed passes (longest %.1f ms), %llu target switches\n",
 +                                 r.statGpuMs, static_cast<unsigned long long>(r.statGpuPasses), r.statGpuMaxMs,
 +                                 static_cast<unsigned long long>(r.statTargetSwitches));
++                    if (gpuTargetsOn() && !r.targetGpu.empty())
++                    {
++                        std::vector<std::pair<uint64_t, std::pair<double, uint32_t>>> rows(r.targetGpu.begin(), r.targetGpu.end());
++                        std::sort(rows.begin(), rows.end(), [](const auto &a, const auto &b) { return a.second.first > b.second.first; });
++                        double total = 0.0;
++                        for (const auto &row : rows)
++                            total += row.second.first;
++                        std::string text;
++                        for (size_t k = 0; k < rows.size() && k < (gpuCategoriesOn() ? 14u : 8u); ++k)
++                        {
++                            const uint64_t key = rows[k].first;
++                            const GLuint fbo = gpuCategoriesOn() ? static_cast<GLuint>(key >> 16) : static_cast<GLuint>(key);
++                            std::string name = "fbo " + std::to_string(fbo);
++                            for (const auto &[fbp, surface] : r.surfaces)
++                                if (surface.fbo == fbo)
++                                    name = "fbp " + std::to_string(fbp) + " " + std::to_string(surface.width * surface.scale) + "x" +
++                                           std::to_string(surface.height * surface.scale);
++                            if (gpuCategoriesOn())
++                            {
++                                const uint32_t bits = static_cast<uint32_t>(key & 0xFFFFu);
++                                if (bits == 0xFFFFu)
++                                    name += " [after a switch]";
++                                else
++                                    name += std::string(" [") + ((bits & 3u) == 0u ? "untextured" : (bits & 3u) == 1u ? "texture" : "frame read") +
++                                            ((bits & 4u) ? " native" : "") + ((bits & 8u) ? " blend" : "") + ((bits & 16u) ? " mip" : "") +
++                                            ((bits & 32u) ? " atest" : "") + ((bits & 64u) ? " pack" : "") + ((bits & 128u) ? " zwrite" : "") + "]";
++                            }
++                            char part[160];
++                            std::snprintf(part, sizeof(part), "%s%s: %.0f ms in %u passes", k ? "; " : "", name.c_str(),
++                                          rows[k].second.first, rows[k].second.second);
++                            text += part;
++                        }
++                        std::fprintf(stderr, "[hires] gpu by target (%.0f ms in all): %s\n", total, text.c_str());
++                        r.targetGpu.clear();
++                    }
 +                    r.statTargetSwitches = 0;
 +                    r.statGpuMs = r.statGpuMaxMs = 0.0;
 +                    r.statGpuPasses = 0;
@@ -16838,9 +17241,14 @@ index 0000000..53aba5e
 +                    r.statFeedbackRuns = r.statFeedbackMaxRun = 0;
 +                }
 +        }
++        // Pictures decoded ahead go on the GPU in what is left of ~8 ms from the start of this update.
++        constexpr double kAheadSeconds = 0.008;
 +        std::unique_ptr<gs_hires::Stream> stream = gs_hires::recorder().take();
 +        if (!stream)
++        {
++            putPicturesAhead(r, start + kAheadSeconds);
 +            return true;
++        }
 +        {
 +            static const double s_traceAt = []()
 +            {
@@ -16907,7 +17315,13 @@ index 0000000..53aba5e
 +        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blendEqA);
 +        glProvokingVertex(GL_LAST_VERTEX_CONVENTION);
 +
-+        static const bool s_gpuTimes = std::getenv("PS2X_HIRES_STATS") != nullptr;
++        static const bool s_gpuTimes = std::getenv("PS2X_HIRES_STATS") != nullptr && !gpuTargetsOn();
++        if (gpuTargetsOn())
++        {
++            collectTargetQueries(r);
++            if (r.lastDrawFbo != 0xFFFFFFFFu)
++                beginTargetQuery(r, r.lastDrawFbo); // the target bound from the last update
++        }
 +        int gpuQuery = -1;
 +        if (s_gpuTimes)
 +        {
@@ -16957,6 +17371,8 @@ index 0000000..53aba5e
 +            while (display < stream->displays.size() && stream->displays[display].beforePrim <= i)
 +            {
 +                const gs_hires::Display &shown = stream->displays[display++];
++                if (!r.haveDisplay || r.displayFbp != shown.fbp || r.displayX != shown.x || r.displayY != shown.y)
++                    ++g_pictureGeneration;
 +                r.haveDisplay = true;
 +                r.displayFbp = shown.fbp;
 +                r.displayX = shown.x;
@@ -16986,6 +17402,8 @@ index 0000000..53aba5e
 +            glEndQuery(GL_TIME_ELAPSED);
 +            r.gpuQueryBusy[gpuQuery] = true;
 +        }
++        if (gpuTargetsOn())
++            endTargetQuery(r);
 +        dumpIfDue(r, *stream);
 +        {
 +            const double passSeconds = ps2xHostSeconds() - start;
@@ -17058,6 +17476,7 @@ index 0000000..53aba5e
 +        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 +        glDepthMask(GL_TRUE);
 +        glProvokingVertex(GL_LAST_VERTEX_CONVENTION);
++        putPicturesAhead(r, start + kAheadSeconds);
 +        g_updateStats.ms = (ps2xHostSeconds() - start) * 1000.0;
 +        gs_hires::recorder().passDone();
 +        return true;
@@ -17068,6 +17487,11 @@ index 0000000..53aba5e
 +        return g_updateStats;
 +    }
 +
++    uint64_t pictureGeneration()
++    {
++        return g_pictureGeneration;
++    }
++
 +    PackCoverage packCoverage()
 +    {
 +        std::lock_guard<std::mutex> lock(g_packCoverageMutex);
@@ -17075,6 +17499,8 @@ index 0000000..53aba5e
 +        c.withPicture = g_packWith.size();
 +        c.waited = g_packWaited.size();
 +        c.others = g_packOthers.size();
++        c.popped = g_packPopped;
++        c.longestWaitMs = static_cast<uint32_t>(g_packLongestWait * 1000.0);
 +        size_t without = 0;
 +        for (const uint64_t h : g_packWithout)
 +            without += g_packWith.count(h) ? 0u : 1u; // a picture added later (Y) counts as found
@@ -17137,10 +17563,10 @@ index 0000000..53aba5e
 +}
 diff --git a/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp b/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp
 new file mode 100644
-index 0000000..132f20a
+index 0000000..342c5d1
 --- /dev/null
 +++ b/ps2xRuntime/src/lib/gs/gs_texture_pack.cpp
-@@ -0,0 +1,654 @@
+@@ -0,0 +1,752 @@
 +// Texture dumps and replacement packs (runtime/gs/gs_texture_pack.h).
 +
 +#include "runtime/gs/gs_texture_pack.h"
@@ -17159,6 +17585,9 @@ index 0000000..132f20a
 +#include <thread>
 +#include <unordered_map>
 +#include <unordered_set>
++#if defined(__APPLE__)
++#include <pthread.h>
++#endif
 +
 +bool ps2xDumpTexturesSetting(); // ps2_pad.cpp: controls.txt "dump_textures"
 +bool ps2xTexturePackSetting();  // ps2_pad.cpp: controls.txt "texture_pack"
@@ -17351,8 +17780,9 @@ index 0000000..132f20a
 +                Ready,
 +                Failed
 +            } state = Loading;
-+            std::vector<uint32_t> rgba;
++            std::vector<uint32_t> rgba; // the picture, then its mip levels (appendMipLevels)
 +            uint32_t width = 0, height = 0;
++            uint8_t minAlpha = 0;
 +            bool preload = false; // asked for by noteDiscFile, not by a draw (yet)
 +        };
 +
@@ -17375,12 +17805,15 @@ index 0000000..132f20a
 +            // and the pictures decoded for them and not drawn yet.
 +            std::deque<std::string> preloadRequests;
 +            std::atomic<bool> preloadPending{false};
++            std::deque<uint64_t> readyPreloads; // decoded ahead, not handed over yet (takeReadyPicture)
++            std::unordered_set<uint64_t> handedOver; // this level's pictures already given to the renderer
 +            std::unordered_set<uint64_t> preloaded;
 +            uint64_t preloadBytes = 0;
 +            // Window thread only: files/index.csv (texture file -> hashes, sizes).
 +            bool fileIndexRead = false;
 +            std::unordered_map<std::string, std::vector<std::pair<uint64_t, uint64_t>>> fileHashes; // hash, bytes at 4x
 +            std::unordered_set<uint64_t> fileHashSet; // every texture in the game files
++            std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> textureSizes; // hash -> the texture's own size
 +            std::string preloadLevel; // LEVELS/<name>/ of the last preload
 +        };
 +
@@ -17412,6 +17845,16 @@ index 0000000..132f20a
 +                std::fprintf(stderr, "[textures] texture pack: %zu pictures in %s\n", p.index.size(), dir.c_str());
 +        }
 +
++        // The mip levels below a picture, appended after it: the window thread only
++        // copies them to the GPU (glGenerateMipmap there took 10-16 ms for a
++        // 2048x2048 picture, a visible hitch).
++        void appendMipLevels(std::vector<uint32_t> &rgba, uint32_t width, uint32_t height)
++        {
++            std::vector<uint32_t> below;
++            gs_hires::mipLevelsBelow(rgba.data(), width, height, below);
++            rgba.insert(rgba.end(), below.begin(), below.end());
++        }
++
 +        bool loadPicture(const std::string &path, Loaded &out)
 +        {
 +            int size = 0;
@@ -17427,10 +17870,17 @@ index 0000000..132f20a
 +            out.width = static_cast<uint32_t>(image.width);
 +            out.height = static_cast<uint32_t>(image.height);
 +            out.rgba.resize(static_cast<size_t>(out.width) * out.height);
++            uint32_t minAlpha = 255u;
 +            for (size_t i = 0; i < out.rgba.size(); ++i)
++            {
++                const uint32_t alpha = alphaFromPng(bytes[i * 4u + 3u]);
++                minAlpha = std::min(minAlpha, alpha);
 +                out.rgba[i] = bytes[i * 4u] | (static_cast<uint32_t>(bytes[i * 4u + 1u]) << 8) |
-+                              (static_cast<uint32_t>(bytes[i * 4u + 2u]) << 16) | (alphaFromPng(bytes[i * 4u + 3u]) << 24);
++                              (static_cast<uint32_t>(bytes[i * 4u + 2u]) << 16) | (alpha << 24);
++            }
++            out.minAlpha = static_cast<uint8_t>(minAlpha);
 +            UnloadImage(image);
++            appendMipLevels(out.rgba, out.width, out.height);
 +            return true;
 +        }
 +
@@ -17438,11 +17888,19 @@ index 0000000..132f20a
 +        {
 +            p.started = true;
 +            // Several decoders: a new level brings hundreds of pictures (PNG
-+            // decoding is most of the cost), and the drawn ones go first.
-+            const unsigned threads = std::clamp(std::thread::hardware_concurrency() / 3u, 2u, 4u);
++            // decoding is most of the cost), and the drawn ones go first. They
++            // work mostly while a loading screen is up: half the cores (5 of an
++            // M4's 10; 7 cut the title music for ~10 ms while the menu decoded).
++            const unsigned cores = std::max(std::thread::hardware_concurrency(), 4u);
++            const unsigned threads = std::clamp(cores / 2u, 2u, 6u);
 +            for (unsigned t = 0; t < threads; ++t)
 +            p.threads.emplace_back([&p]()
 +                                   {
++#if defined(__APPLE__)
++                // Below the game's and the sound's threads: 7 decoders at the same
++                // level starved the sound for 8 ms while the menu's pictures decoded.
++                pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
++#endif
 +                for (;;)
 +                {
 +                    std::pair<uint64_t, std::string> job;
@@ -17466,8 +17924,12 @@ index 0000000..132f20a
 +                        slot.rgba = std::move(result.rgba);
 +                        slot.width = result.width;
 +                        slot.height = result.height;
++                        slot.minAlpha = result.minAlpha;
 +                        if (slot.preload)
++                        {
 +                            p.preloadBytes += slot.rgba.size() * 4u;
++                            p.readyPreloads.push_back(job.first);
++                        }
 +                    }
 +                    else
 +                        slot.state = Loaded::Failed;
@@ -17522,6 +17984,7 @@ index 0000000..132f20a
 +                const uint64_t bytes = std::max<uint64_t>(side * side * 4u * std::min(w, h) / std::max<uint64_t>(std::max(w, h), 1u), 4096u);
 +                p.fileHashes[discKey(cols[5])].emplace_back(hash, bytes);
 +                p.fileHashSet.insert(hash);
++                p.textureSizes[hash] = {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
 +                ++rows;
 +            }
 +            std::fclose(f);
@@ -17542,6 +18005,20 @@ index 0000000..132f20a
 +            }
 +            if (!p.fileIndexRead)
 +                readFileIndex(p);
++            // A level's loading picture (LEVELS/X/PICLOAD.TXD) is read seconds
++            // before the level's own texture files: decode their pictures from then.
++            for (size_t i = 0; i < requests.size(); ++i)
++            {
++                const std::string &file = requests[i];
++                static const std::string kLoading = "/PICLOAD.TXD";
++                if (file.rfind("LEVELS/", 0) == 0 && file.size() > kLoading.size() &&
++                    file.compare(file.size() - kLoading.size(), kLoading.size(), kLoading) == 0)
++                {
++                    const std::string level = file.substr(0, file.size() - kLoading.size() + 1u);
++                    requests.insert(requests.begin() + static_cast<std::ptrdiff_t>(i) + 1, {level + "SCENE1.TXD", level + "MODELS.TXD"});
++                    i += 2;
++                }
++            }
 +            for (const std::string &file : requests)
 +            {
 +                const auto it = p.fileHashes.find(file);
@@ -17567,6 +18044,7 @@ index 0000000..132f20a
 +                                ++h;
 +                        }
 +                        p.preloadLevel = level;
++                        p.handedOver.clear();
 +                    }
 +                }
 +                if (!p.started)
@@ -17576,7 +18054,7 @@ index 0000000..132f20a
 +                for (const auto &[hash, bytes] : it->second)
 +                {
 +                    const auto picture = p.index.find(hash);
-+                    if (picture == p.index.end() || p.loaded.count(hash))
++                    if (picture == p.index.end() || p.loaded.count(hash) || p.handedOver.count(hash))
 +                        continue;
 +                    if (planned + bytes > kPreloadBudget)
 +                        break;
@@ -17707,6 +18185,16 @@ index 0000000..132f20a
 +        g_aliases[drawnHash] = fileHash;
 +    }
 +
++    bool hasPicture(uint64_t hash)
++    {
++        return shown() && pack().index.count(fileHashOf(hash)) != 0u;
++    }
++
++    uint64_t fileHash(uint64_t drawnHash)
++    {
++        return fileHashOf(drawnHash);
++    }
++
 +    int inGameFiles(uint64_t hash)
 +    {
 +        Pack &p = pack();
@@ -17735,7 +18223,8 @@ index 0000000..132f20a
 +        p.preloadPending.store(true);
 +    }
 +
-+    bool lookup(uint64_t hash, bool &ready, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height)
++    bool lookup(uint64_t hash, bool &ready, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height,
++                uint8_t &minAlpha)
 +    {
 +        ready = false;
 +        if (!shown())
@@ -17769,9 +18258,44 @@ index 0000000..132f20a
 +        rgba = std::move(it->second.rgba);
 +        width = it->second.width;
 +        height = it->second.height;
++        minAlpha = it->second.minAlpha;
 +        p.loaded.erase(it); // asked again (after the GPU copy was dropped): loaded again
++        p.handedOver.insert(hash);
 +        ready = true;
 +        return true;
++    }
++
++    bool takeReadyPicture(uint64_t &hash, std::vector<uint32_t> &rgba, uint32_t &width, uint32_t &height,
++                          uint8_t &minAlpha, uint32_t &textureWidth, uint32_t &textureHeight)
++    {
++        if (!shown())
++            return false;
++        Pack &p = pack();
++        processPreloads(p);
++        std::lock_guard<std::mutex> lock(p.mutex);
++        while (!p.readyPreloads.empty())
++        {
++            const uint64_t h = p.readyPreloads.front();
++            p.readyPreloads.pop_front();
++            const auto it = p.loaded.find(h);
++            const auto size = p.textureSizes.find(h);
++            if (it == p.loaded.end() || it->second.state != Loaded::Ready || !it->second.preload ||
++                size == p.textureSizes.end())
++                continue; // drawn and handed over already, or dropped with its level
++            p.preloadBytes -= std::min<uint64_t>(p.preloadBytes, it->second.rgba.size() * 4u);
++            p.preloaded.erase(h);
++            hash = h;
++            rgba = std::move(it->second.rgba);
++            width = it->second.width;
++            height = it->second.height;
++            minAlpha = it->second.minAlpha;
++            textureWidth = size->second.first;
++            textureHeight = size->second.second;
++            p.loaded.erase(it);
++            p.handedOver.insert(h);
++            return true;
++        }
++        return false;
 +    }
 +
 +    void shutdown()
@@ -17854,6 +18378,37 @@ index c0507c7..14f51f2 100644
              m_processFn(pkt.data.data(), static_cast<uint32_t>(pkt.data.size()));
          }
      }
+diff --git a/ps2xRuntime/src/lib/ps2_debug_panel.cpp b/ps2xRuntime/src/lib/ps2_debug_panel.cpp
+index c9aa2c6..987cd82 100644
+--- a/ps2xRuntime/src/lib/ps2_debug_panel.cpp
++++ b/ps2xRuntime/src/lib/ps2_debug_panel.cpp
+@@ -1,3 +1,4 @@
++#include <atomic>
+ #include "ps2_debug_panel.h"
+ #include "ps2_runtime.h"
+ #include "ps2_runtime_macros.h"
+@@ -2198,6 +2199,21 @@ void PS2DebugPanel::shutdown()
+ #endif
+ }
+ 
++namespace
++{
++    std::atomic<bool> g_debugPanelVisible{false};
++}
++
++bool ps2xDebugPanelVisible()
++{
++    return g_debugPanelVisible.load(std::memory_order_relaxed);
++}
++
++void ps2xSetDebugPanelVisible(bool visible)
++{
++    g_debugPanelVisible.store(visible, std::memory_order_relaxed);
++}
++
+ void PS2DebugPanel::draw(PS2Runtime &runtime)
+ {
+ #if defined(PS2X_ENABLE_DEBUG_UI) && !defined(PLATFORM_VITA)
 diff --git a/ps2xRuntime/src/lib/ps2_iop_host.cpp b/ps2xRuntime/src/lib/ps2_iop_host.cpp
 index 8d46e03..581c2e9 100644
 --- a/ps2xRuntime/src/lib/ps2_iop_host.cpp
@@ -19813,7 +20368,7 @@ index 0000000..e0a42fa
 +void ps2xRumbleUpdate(bool) {}
 +void ps2xRumbleShutdown() {}
 diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
-index 45cb9d2..2a1cac1 100644
+index 45cb9d2..eac8184 100644
 --- a/ps2xRuntime/src/lib/ps2_runtime.cpp
 +++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
 @@ -1,3 +1,7 @@
@@ -19824,12 +20379,13 @@ index 45cb9d2..2a1cac1 100644
  #include "ps2_runtime.h"
  #include "ps2_log.h"
  #include "ps2_stubs.h"
-@@ -6,15 +10,24 @@
+@@ -6,15 +10,25 @@
  #include "ps2_runtime_macros.h"
  #include "runtime/gs/gs_frontend.h"
  #include "runtime/ee_scheduler.h"
 +#include "runtime/ps2_framelog.h"
 +#include "runtime/gs/gs_hires.h"
++#include "ps2_debug_panel.h"
 +#include "runtime/gs/gs_texture_pack.h"
  #include "ThreadNaming.h"
  #include "Kernel/Stubs/Audio.h"
@@ -19849,7 +20405,7 @@ index 45cb9d2..2a1cac1 100644
  #include <stdexcept>
  #include <fstream>
  #include <algorithm>
-@@ -24,9 +37,15 @@
+@@ -24,9 +38,15 @@
  #include <chrono>
  #include <atomic>
  #include <thread>
@@ -19865,7 +20421,7 @@ index 45cb9d2..2a1cac1 100644
  namespace ps2_stubs
  {
      void resetSifState();
-@@ -46,8 +65,10 @@ static constexpr uint32_t DEFAULT_FB_ADDR = (PS2_RAM_SIZE - DEFAULT_FB_SIZE - 0x
+@@ -46,8 +66,10 @@ static constexpr uint32_t DEFAULT_FB_ADDR = (PS2_RAM_SIZE - DEFAULT_FB_SIZE - 0x
  static constexpr int HOST_WINDOW_WIDTH = 960;
  static constexpr int HOST_WINDOW_HEIGHT = 544;
  #else
@@ -19878,7 +20434,7 @@ index 45cb9d2..2a1cac1 100644
  #endif
  struct ElfHeader
  {
-@@ -90,7 +111,16 @@ namespace
+@@ -90,7 +112,16 @@ namespace
      constexpr uint32_t kGuestHeapDefaultBase = 0x00100000u;
      constexpr uint32_t kGuestHeapDefaultAlignment = 16u;
      constexpr uint32_t kGuestHeapSafetyPad = 0x1000u;
@@ -19896,7 +20452,7 @@ index 45cb9d2..2a1cac1 100644
  
      constexpr uint32_t COP0_CAUSE_EXCCODE_MASK = 0x0000007Cu;
      constexpr uint32_t COP0_CAUSE_BD = 0x80000000u;
-@@ -373,6 +403,638 @@ namespace
+@@ -373,6 +404,641 @@ namespace
      }
  }
  
@@ -20532,10 +21088,13 @@ index 45cb9d2..2a1cac1 100644
 +    }
 +}
 +
++// UploadFrame changed the PS2-sized picture (the window loop presents then).
++static bool g_frameTexChanged = false;
++
  static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint32_t &outHeight)
  {
      static uint64_t s_lastPresentationTick = std::numeric_limits<uint64_t>::max();
-@@ -387,14 +1049,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -387,14 +1053,117 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      static std::vector<uint8_t> s_uploadBuffer(DEFAULT_FB_SIZE, 0u);
  
      const uint64_t currentTick = rt->eeScheduler().currentVSyncTick();
@@ -20634,7 +21193,8 @@ index 45cb9d2..2a1cac1 100644
 +                          << " all4MB=" << nonzero(0u, 0x400000u) << std::endl;
 +            }
 +        }
-+    }
+     }
+-    else if (s_hasUploadedFrame)
 +    bool needsLatch = false;
 +    static QueuedFrame s_queued;
 +    const bool fromPresenter = g_presenterRunning.load(std::memory_order_acquire);
@@ -20653,13 +21213,12 @@ index 45cb9d2..2a1cac1 100644
 +            s_lastPresentationTick = currentTick;
 +            s_hasLatchedInitialFrame = true;
 +        }
-     }
--    else if (s_hasUploadedFrame)
++    }
 +    if (!needsLatch && s_hasUploadedFrame)
      {
          outWidth = (s_lastWidth != 0u) ? s_lastWidth : FB_WIDTH;
          outHeight = (s_lastHeight != 0u) ? s_lastHeight : DEFAULT_DISPLAY_HEIGHT;
-@@ -407,12 +1172,28 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -407,15 +1176,32 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
      uint32_t displayFbp = 0u;
      uint32_t sourceFbp = 0u;
      bool usedPreferredDisplaySource = false;
@@ -20694,7 +21253,11 @@ index 45cb9d2..2a1cac1 100644
      {
          Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, MAGENTA);
          UpdateTexture(tex, blank.data);
-@@ -427,9 +1208,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
++        g_frameTexChanged = true;
+         UnloadImage(blank);
+         outWidth = FB_WIDTH;
+         outHeight = DEFAULT_DISPLAY_HEIGHT;
+@@ -427,9 +1213,8 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
  
      PS2_IF_AGRESSIVE_LOGS({
          static uint32_t s_uploadDebugCount = 0u;
@@ -20705,7 +21268,7 @@ index 45cb9d2..2a1cac1 100644
              usedPreferredDisplaySource != s_lastPreferred ||
              width != s_lastWidth ||
              height != s_lastHeight)
-@@ -444,14 +1224,33 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -444,14 +1229,33 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          }
          ++s_uploadDebugCount;
      });
@@ -20740,7 +21303,7 @@ index 45cb9d2..2a1cac1 100644
      {
          const uint32_t copyWidth = std::min<uint32_t>(width, FB_WIDTH);
          const uint32_t copyHeight = std::min<uint32_t>(height, FB_HEIGHT);
-@@ -462,25 +1261,283 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
+@@ -462,25 +1266,284 @@ static void UploadFrame(Texture2D &tex, PS2Runtime *rt, uint32_t &outWidth, uint
          {
              const size_t srcOffset = static_cast<size_t>(y) * srcRowBytes;
              const size_t dstOffset = static_cast<size_t>(y) * dstRowBytes;
@@ -20756,6 +21319,7 @@ index 45cb9d2..2a1cac1 100644
      }
  
      UpdateTexture(tex, s_uploadBuffer.data());
++    g_frameTexChanged = true;
 +
      outWidth = width;
      outHeight = height;
@@ -21026,7 +21590,7 @@ index 45cb9d2..2a1cac1 100644
  
      m_eeScheduler = std::make_unique<EeScheduler>(*this);
  
-@@ -503,8 +1560,8 @@ PS2Runtime::PS2Runtime()
+@@ -503,8 +1566,8 @@ PS2Runtime::PS2Runtime()
      m_guestHeapLimit = std::min(kGuestHeapHardLimit, PS2_RAM_SIZE);
      m_guestHeapSuggestedBase = kGuestHeapDefaultBase;
      m_guestHeapConfigured = false;
@@ -21037,7 +21601,7 @@ index 45cb9d2..2a1cac1 100644
  }
  
  void PS2Runtime::setDebugUiCallbacks(DebugUiCallback initCallback,
-@@ -529,6 +1586,7 @@ PS2Runtime::~PS2Runtime()
+@@ -529,6 +1592,7 @@ PS2Runtime::~PS2Runtime()
      try
      {
          requestStop();
@@ -21045,7 +21609,7 @@ index 45cb9d2..2a1cac1 100644
          m_iopSubsystem.reset();
          m_iopHost.reset();
  #if defined(PLATFORM_VITA)
-@@ -537,6 +1595,7 @@ PS2Runtime::~PS2Runtime()
+@@ -537,6 +1601,7 @@ PS2Runtime::~PS2Runtime()
  #else
          if (IsAudioDeviceReady())
          {
@@ -21053,7 +21617,7 @@ index 45cb9d2..2a1cac1 100644
              CloseAudioDevice();
              m_audioBackend.setAudioReady(false);
          }
-@@ -596,7 +1655,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
+@@ -596,7 +1661,18 @@ ps2x::iop::RpcResult PS2Runtime::handleIopRpc(uint8_t *rdram, R5900Context *ctx,
  {
      auto scope = m_iopHost->enterCall(ctx, rdram);
      request.callToken = scope.token();
@@ -21073,7 +21637,7 @@ index 45cb9d2..2a1cac1 100644
  }
  
  void PS2Runtime::notifyIopSifTransfer(uint8_t *rdram, const ps2x::iop::SifTransfer &transfer)
-@@ -665,45 +1735,78 @@ bool PS2Runtime::syncCoreSubsystems()
+@@ -665,45 +1741,78 @@ bool PS2Runtime::syncCoreSubsystems()
      }
  
      m_gs.init(gsVram, static_cast<uint32_t>(PS2_GS_VRAM_SIZE), &m_memory.gs());
@@ -21173,7 +21737,7 @@ index 45cb9d2..2a1cac1 100644
      resetIop();
      m_vu0.reset();
      m_vu1.reset();
-@@ -728,15 +1831,63 @@ bool PS2Runtime::initialize(const char *title)
+@@ -728,15 +1837,63 @@ bool PS2Runtime::initialize(const char *title)
              std::cerr << "Failed to bind runtime core subsystems" << std::endl;
              return false;
          }
@@ -21239,7 +21803,7 @@ index 45cb9d2..2a1cac1 100644
          if (m_debugUiInitCallback)
          {
              m_debugUiInitCallback(*this, m_debugUiUserData);
-@@ -971,9 +2122,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
+@@ -971,9 +2128,8 @@ bool PS2Runtime::loadELF(const std::string &elfPath)
      }
      {
          std::lock_guard<std::mutex> lock(m_asyncCallbackStackMutex);
@@ -21251,7 +21815,7 @@ index 45cb9d2..2a1cac1 100644
      }
  
      LoadedModule module;
-@@ -1064,6 +2214,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
+@@ -1064,6 +2220,10 @@ void PS2Runtime::configureIoPathsFromElf(const std::string &elfPath)
          paths.cdRoot = paths.elfDirectory;
          paths.mcRoot = paths.elfDirectory / "mc0";
      }
@@ -21262,7 +21826,7 @@ index 45cb9d2..2a1cac1 100644
  
      setIoPaths(paths);
  }
-@@ -1317,6 +2471,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
+@@ -1317,6 +2477,28 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
              << " trace=" << formatDispatchHistory()
              << std::dec;
  
@@ -21291,24 +21855,10 @@ index 45cb9d2..2a1cac1 100644
          static std::mutex s_missingFunctionLogMutex;
          {
              std::lock_guard<std::mutex> lock(s_missingFunctionLogMutex);
-@@ -1340,18 +2516,123 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
-     {
-         requestStop();
+@@ -1342,6 +2524,14 @@ void PS2Runtime::reportMissingFunction(uint8_t *rdram,
      }
--}
--
--bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
--                                     R5900Context *ctx,
--                                     uint32_t targetPc,
--                                     uint32_t sourcePc,
--                                     uint32_t fallthroughPc,
--                                     GuestBranchKind kind,
--                                     const char *debugName)
--{
--    ctx->pc = targetPc;
--    const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
-+}
-+
+ }
+ 
 +double ps2xHostSeconds(); // ps2_pad.cpp: seconds since the runner started
 +
 +// Counts every time generated code starts unwinding to the scheduler: a
@@ -21317,17 +21867,13 @@ index 45cb9d2..2a1cac1 100644
 +// a call: if it moved, the callee did not return, it is being suspended.
 +uint64_t g_eeGuestUnwinds = 0u;
 +
-+bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
-+                                     R5900Context *ctx,
-+                                     uint32_t targetPc,
-+                                     uint32_t sourcePc,
-+                                     uint32_t fallthroughPc,
-+                                     GuestBranchKind kind,
-+                                     const char *debugName)
-+{
-+    ctx->pc = targetPc;
-+    const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
-+
+ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+                                      R5900Context *ctx,
+                                      uint32_t targetPc,
+@@ -1353,6 +2543,103 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+     ctx->pc = targetPc;
+     const bool isCall = (kind == GuestBranchKind::DirectCall || kind == GuestBranchKind::IndirectCall);
+ 
 +    // PS2X_CALLPROFILE=START:SECONDS counts guest calls (target, and the most
 +    // frequent caller of each) during that window of host time after boot,
 +    // then prints the 120 most called functions. Diagnostic only.
@@ -21424,10 +21970,11 @@ index 45cb9d2..2a1cac1 100644
 +            }
 +        }
 +    }
- 
++
      // Every inter-function transfer is also a deterministic EE safe point.
      // Backward edges inside generated functions use eeCheckpointDue(), while
-@@ -1369,6 +2650,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+     // this charge bounds straight-line call chains that have no local loop.
+@@ -1369,6 +2656,7 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          }
  
          ctx->pc = targetPc;
@@ -21435,7 +21982,7 @@ index 45cb9d2..2a1cac1 100644
          return false;
      }
  
-@@ -1387,15 +2669,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1387,15 +2675,18 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          if (policy == MissingFunctionPolicy::ContinueToTarget)
          {
              ctx->pc = targetPc;
@@ -21454,7 +22001,7 @@ index 45cb9d2..2a1cac1 100644
      targetFn(rdram, ctx, this);
  
      if (isStopRequested() || ctx->pc == 0u)
-@@ -1403,6 +2688,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
+@@ -1403,6 +2694,19 @@ bool PS2Runtime::dispatchGuestBranch(uint8_t *rdram,
          return false;
      }
  
@@ -21474,7 +22021,7 @@ index 45cb9d2..2a1cac1 100644
      if (ctx->pc == entryPc)
      {
          ctx->pc = fallthroughPc;
-@@ -1945,12 +3243,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
+@@ -1945,12 +3249,82 @@ uint32_t PS2Runtime::guestRealloc(uint32_t guestAddr, uint32_t newSize, uint32_t
      return newAddr;
  }
  
@@ -21557,7 +22104,7 @@ index 45cb9d2..2a1cac1 100644
  
      std::lock_guard<std::mutex> lock(m_guestHeapMutex);
      ensureGuestHeapInitializedLocked();
-@@ -2104,9 +3472,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
+@@ -2104,9 +3478,31 @@ void PS2Runtime::Store16(uint8_t *rdram, R5900Context *ctx, uint32_t vaddr, uint
      }
  }
  
@@ -21589,7 +22136,7 @@ index 45cb9d2..2a1cac1 100644
      try
      {
          m_memory.write32(vaddr, value);
-@@ -2218,12 +3608,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
+@@ -2218,12 +3614,7 @@ bool PS2Runtime::eeCheckpointDue(uint32_t cycles) noexcept
  {
      const uint64_t currentTick = m_eeScheduler->currentVSyncTick();
      const uint64_t waitTicks = std::max<uint64_t>(1u, ticks);
@@ -21603,7 +22150,7 @@ index 45cb9d2..2a1cac1 100644
  }
  
  void PS2Runtime::addEeExitHandler(int threadId, uint32_t function, uint32_t argument)
-@@ -2339,9 +3724,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
+@@ -2339,9 +3730,257 @@ void PS2Runtime::HandleIntegerOverflow(R5900Context *ctx)
      raiseCop0Exception(ctx, EXCEPTION_INTEGER_OVERFLOW);
  }
  
@@ -21861,7 +22408,7 @@ index 45cb9d2..2a1cac1 100644
      ps2_stubs::resetSifState();
      resetIop();
      ps2_stubs::resetAudioStubState();
-@@ -2360,6 +3993,7 @@ void PS2Runtime::run()
+@@ -2360,6 +3999,7 @@ void PS2Runtime::run()
      // A blank image to use as a framebuffer
      Image blank = GenImageColor(FB_WIDTH, FB_HEIGHT, BLANK);
      Texture2D frameTex = LoadTextureFromImage(blank);
@@ -21869,7 +22416,7 @@ index 45cb9d2..2a1cac1 100644
      UnloadImage(blank);
  
      std::atomic<bool> gameThreadFinished{false};
-@@ -2367,6 +4001,11 @@ void PS2Runtime::run()
+@@ -2367,6 +4007,11 @@ void PS2Runtime::run()
      std::thread gameThread([&]()
                             {
          ThreadNaming::SetCurrentThreadName("GameThread");
@@ -21881,7 +22428,7 @@ index 45cb9d2..2a1cac1 100644
          try
          {
              m_eeScheduler->reset(m_memory.getRDRAM(), m_cpuContext);
-@@ -2385,13 +4024,566 @@ void PS2Runtime::run()
+@@ -2385,13 +4030,566 @@ void PS2Runtime::run()
          }
          gameThreadFinished.store(true, std::memory_order_release); });
  
@@ -22450,7 +22997,7 @@ index 45cb9d2..2a1cac1 100644
                  uint64_t curDma = m_memory.dmaStartCount();
                  uint64_t curGif = m_memory.gifCopyCount();
                  uint64_t curGs = m_memory.gsWriteCount();
-@@ -2404,14 +4596,20 @@ void PS2Runtime::run()
+@@ -2404,14 +4602,20 @@ void PS2Runtime::run()
                  const auto eeSnapshot = m_eeScheduler->snapshot();
  
                  RUNTIME_LOG("[run:tick] tick=" << tick
@@ -22471,7 +23018,7 @@ index 45cb9d2..2a1cac1 100644
                                                 << " dma=" << curDma
                                                 << " gif=" << curGif
                                                 << " gsw=" << curGs
-@@ -2419,32 +4617,517 @@ void PS2Runtime::run()
+@@ -2419,32 +4623,589 @@ void PS2Runtime::run()
                                                 << std::endl);
  
              }
@@ -22571,12 +23118,14 @@ index 45cb9d2..2a1cac1 100644
 +                    const gs_hires_gl::UpdateStats &u = gs_hires_gl::lastUpdate();
 +                    std::fprintf(stderr,
 +                                 "[slowloop] t=%.1f %.0fms: present %.0f, frame %.0f, redraw %.0f, rumble %.0f, rest %.0f; "
-+                                 "redraw: %u prims, %u new textures (%llu KB), %u mipmaps, %u pack pictures (%llu KB), "
++                                 "redraw: %u prims, %u new textures (%llu KB, %.0f ms), %u mipmaps (%.0f ms), %u pack pictures (%llu KB, %.0f ms), "
++                                 "%u new render targets (%.0f ms), %u textures dropped (%.0f ms), "
 +                                 "%u frame uploads (%llu KB), %u region copies (%.0f ms), %u frames, %u draws, widescreen %.1f ms (%u pieces)\n",
 +                                 now, gapMs, s_presentMs, s_uploadMs, u.ms, s_rumbleMs,
 +                                 gapMs - s_presentMs - s_uploadMs - u.ms - s_rumbleMs, u.prims, u.newTextures,
-+                                 static_cast<unsigned long long>(u.newTextureBytes / 1024u), u.mipmaps, u.packPictures,
-+                                 static_cast<unsigned long long>(u.packBytes / 1024u), u.frameUploads,
++                                 static_cast<unsigned long long>(u.newTextureBytes / 1024u), u.newTextureMs, u.mipmaps, u.mipmapMs,
++                                 u.packPictures, static_cast<unsigned long long>(u.packBytes / 1024u), u.packMs, u.newSurfaces,
++                                 u.surfaceMs, u.droppedTextures, u.dropMs, u.frameUploads,
 +                                 static_cast<unsigned long long>(u.frameUploadBytes / 1024u), u.regionCopies, u.copyMs, u.frames,
 +                                 u.draws, u.wideMs, u.widePieces);
 +                }
@@ -22681,7 +23230,9 @@ index 45cb9d2..2a1cac1 100644
 +                            }
 +                            std::cerr << "[textures] pack: " << c.drawn << " textures from the game files drawn, "
 +                                      << c.withPicture << " with a picture (" << c.waited
-+                                      << " first drawn before theirs was decoded); " << c.others
++                                      << " first drawn before theirs was decoded; " << c.popped
++                                      << " switched to it after being drawn without, the longest wait "
++                                      << c.longestWaitMs << " ms); " << c.others
 +                                      << " others (movie frames, effects)"
 +                                      << (without.empty() ? std::string() : "; without a picture:" + without)
 +                                      << std::endl;
@@ -22848,6 +23399,77 @@ index 45cb9d2..2a1cac1 100644
 +            EndTextureMode();
 +        }
 +
++        // Repaint only when the picture changed. A 30 fps game on a 100-120 Hz
++        // display had the window paint the same 4K picture 3-4 times a game
++        // frame, GPU time the redraw needed (the stutter at 6x). Anything drawn
++        // over the picture (notices, the F1 panel, a window shot) or a resize
++        // repaints too, and at least 4 times a second. PS2X_PRESENT_ALWAYS=1:
++        // every pass, as before.
++        static const bool s_presentAlways = []()
++        {
++            const char *text = std::getenv("PS2X_PRESENT_ALWAYS");
++            return text && text[0] == '1';
++        }();
++        // While the scaled picture is shown, the software GS only records
++        // (no pixels drawn on the CPU); the PS2 picture (H) needs them again.
++        gs_hires::setGpuOnly(hiresShown && s_hiresView);
++        static double s_lastPresentTime = -1.0;
++        static double s_overlayUntil = 0.0;
++        {
++            const double t = GetTime();
++            std::string stateNoticeNow;
++            const bool overlay = t < s_textureNoticeUntil || t < s_hiresNoticeUntil || t < s_smoothNoticeUntil ||
++                                 ps2xSaveStateNotice(stateNoticeNow) || !g_windowShotPending.empty() ||
++                                 ps2xDebugPanelVisible() || IsKeyPressed(KEY_F1) || IsWindowResized();
++            if (overlay)
++                s_overlayUntil = t + 0.1; // and a little after, so a notice is painted away
++            static uint64_t s_presentedGeneration = ~0ull;
++            const uint64_t generation = gs_hires_gl::pictureGeneration();
++            const bool changed = (hiresShown && generation != s_presentedGeneration) || (!hiresShown && g_frameTexChanged);
++            g_frameTexChanged = false;
++            if (!s_presentAlways && !changed && t >= s_overlayUntil && s_lastPresentTime >= 0.0 &&
++                t - s_lastPresentTime < 0.25)
++            {
++                // The same picture: no repaint. Input is still read; a short sleep
++                // stands in for the swap's wait.
++                PollInputEvents();
++                std::this_thread::sleep_for(std::chrono::microseconds(1500));
++                if (WindowShouldClose())
++                {
++                    RUNTIME_LOG("[run] window close requested, breaking out of loop");
++                    requestStop();
++                    break;
++                }
++                continue;
++            }
++            s_lastPresentTime = t;
++            s_presentedGeneration = generation;
++            // [present] every 2 s: how evenly new pictures reached the screen
++            // (a 30 fps game: ~33 ms apart; over 45 ms is a frame shown late).
++            static double s_lastNewPicture = -1.0, s_intervalWindow = -1.0, s_maxInterval = 0.0;
++            static uint32_t s_newPictures = 0u, s_late = 0u;
++            if (changed)
++            {
++                if (s_lastNewPicture >= 0.0)
++                {
++                    const double interval = (t - s_lastNewPicture) * 1000.0;
++                    s_maxInterval = std::max(s_maxInterval, interval);
++                    s_late += interval > 45.0 ? 1u : 0u;
++                }
++                s_lastNewPicture = t;
++                ++s_newPictures;
++            }
++            if (s_intervalWindow < 0.0)
++                s_intervalWindow = t;
++            else if (t - s_intervalWindow >= 2.0)
++            {
++                std::fprintf(stderr, "[present] t=%.1f %u new pictures, the longest %.0f ms apart, %u over 45 ms\n",
++                             ps2xHostSeconds(), s_newPictures, s_maxInterval, s_late);
++                s_intervalWindow = t;
++                s_newPictures = s_late = 0u;
++                s_maxInterval = 0.0;
++            }
++        }
 +        const double presentStart = ps2xHostSeconds();
 +        BeginDrawing();
 +        ClearBackground(BLACK);
@@ -22897,9 +23519,6 @@ index 45cb9d2..2a1cac1 100644
              dstWidth,
              dstHeight};
 -        DrawTexturePro(frameTex, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
-+        // While the scaled picture is shown, the software GS only records
-+        // (no pixels drawn on the CPU); the PS2 picture (H) needs them again.
-+        gs_hires::setGpuOnly(hiresShown && s_hiresView);
 +        if (hiresShown)
 +        {
 +            // The scaled copy: opaque (its alpha is the GS's, not coverage),
@@ -22996,7 +23615,7 @@ index 45cb9d2..2a1cac1 100644
  
          if (WindowShouldClose())
          {
-@@ -2455,10 +5138,24 @@ void PS2Runtime::run()
+@@ -2455,10 +5216,24 @@ void PS2Runtime::run()
      }
  
      requestStop();
