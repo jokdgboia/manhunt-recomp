@@ -9,8 +9,10 @@ recomp/vu1capture/
 recomp/play/
 recomp/movies_hd/
 recomp/perf/
-# Ghidra's function maps: large and regenerable (see RECOMP_LEARNINGS.md).
+# Ghidra's function maps: regenerable (see RECOMP_LEARNINGS.md). The fixed map is
+# kept: the translation needs it, and regenerating it needs Ghidra and a JDK.
 recomp/ghidra/*.csv
+!recomp/ghidra/manhunt_functions_fixed.csv
 # Downloaded tools (Ghidra, JDK).
 third_party/
 # The engine is its own git checkout (branch manhunt-recomp); patches/ holds its diff.

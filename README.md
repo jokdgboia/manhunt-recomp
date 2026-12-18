@@ -88,10 +88,9 @@ The full record (what was fixed, how, and what to reuse for the next game) is in
 
 ## What you need
 
-On every system: **your Manhunt disc** (NTSC-U, SLUS-20827) as an ISO image, about
-15 GB free, and the game's function map `recomp/ghidra/manhunt_functions_fixed.csv`
-(made with Ghidra, see [RECOMP_LEARNINGS.md](RECOMP_LEARNINGS.md)). Optional: the
-**[Upscayl](https://upscayl.org)** app, for the sharper textures.
+On every system: **your Manhunt disc** (NTSC-U, SLUS-20827) as an ISO image and about
+15 GB free. Optional: the **[Upscayl](https://upscayl.org)** app, for the sharper
+textures.
 
 **macOS:** a Mac with Apple Silicon (built and tested on an M4 Mac mini).
 - **Xcode Command Line Tools:** `xcode-select --install`
@@ -127,8 +126,7 @@ short folder such as `C:\manhunt` (the build's file names are long):
 git clone https://github.com/jokdgboia/manhunt-recomp.git C:\manhunt
 cd C:\manhunt
 ```
-Copy your disc image into this folder as `Manhunt.iso`, and the function map into
-`recomp/ghidra/`. Then, on Windows:
+Copy your disc image into this folder as `Manhunt.iso`. Then, on Windows:
 ```
 py tools\build.py
 ```

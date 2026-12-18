@@ -754,9 +754,9 @@
   },
   {
    "item": "Function map in the repo?",
-   "status": "open",
+   "status": "done",
    "added": "2026-12-18",
-   "detail": "A fresh checkout needs recomp/ghidra/manhunt_functions_fixed.csv (3 MB, made with Ghidra); not in git yet."
+   "detail": "Added 2026-12-18 with your OK: anyone with the disc can build from the repo."
   }
  ],
  "milestones": [

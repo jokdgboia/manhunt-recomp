@@ -212,8 +212,8 @@ def step_translate(env, configure, force):
         LOG.say('3. translation: done already (--translate does it again)')
         return
     if not os.path.exists(FUNCTION_MAP):
-        fail(f'{os.path.relpath(FUNCTION_MAP, ROOT)} is missing: copy it from the computer that has it '
-             '(it is made with Ghidra, see RECOMP_LEARNINGS.md)')
+        fail(f'{os.path.relpath(FUNCTION_MAP, ROOT)} is missing: it is part of the repository '
+             '(git checkout -- recomp/ghidra/manhunt_functions_fixed.csv brings it back)')
     LOG.say('3. translation: building the translator and translating the game program')
     configure_build(env, configure)
     run(['cmake', '--build', BUILD, '--target', 'ps2_recomp', '-j', str(os.cpu_count() or 4)], env=env, quiet=True)

@@ -1956,4 +1956,6 @@ build Mac-only, and how it was found without a Windows or Linux machine:
 - **The function map is an input the repo did not have**: the translator reads
   `recomp/ghidra/manhunt_functions_fixed.csv` (Ghidra's function boundaries); without it
   a fresh checkout on any system translates differently. It was left out of git as
-  "large and regenerable", but regenerating needs Ghidra and a JDK.
+  "large and regenerable", but regenerating needs Ghidra and a JDK: it is in the repo
+  since 2026-12-18 (the player agreed; addresses and generated names, no game code).
+  Check what a fresh clone lacks before saying "anyone can build it".
