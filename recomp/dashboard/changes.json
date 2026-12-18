@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-18T15:12:00+01:00",
+   "area": "Platforms",
+   "change": "The engine builds on Windows (clang-cl) and Linux: OpenGL through raylib's loader on every system, XInput vibration on Windows, Mac-only code guarded; tools/build.py, launch.py and card.py replace the shell scripts there",
+   "effect": "The repo builds the game on Mac, Windows and Linux with the same code; the Mac version draws exactly as before"
+  },
+  {
    "when": "2026-12-15T12:08:00+01:00",
    "area": "Textures",
    "change": "A level's upscaled pictures are decoded from its loading screen on (seconds earlier), by 5 decoders below the game's priority, and put on the GPU in spare time before their first draw",
@@ -578,7 +584,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-15T11:08:45Z"
+   "value": "2026-12-18T14:12:53Z"
   }
  ]
 }

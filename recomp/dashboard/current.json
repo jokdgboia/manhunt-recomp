@@ -2,57 +2,48 @@
  "rows": [
   {
    "order": 1,
-   "step": "Measure pop-in",
+   "step": "Find what was Mac-only",
    "status": "done",
-   "detail": "At the Mall start 120 of the 143 textures with a picture were first drawn blurry, for up to 1.8 s: most waited for an upload limit, not for decoding.",
-   "task": "Pop-in, window freezes and a smooth 6x",
-   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
-   "updated": "2026-12-15T12:08:00+01:00"
+   "detail": "Upstream PS2Recomp is Windows-first; our additions had Mac-only bits: the OpenGL header, two Unix headers, a date function, file paths, vibration.",
+   "task": "Windows and Linux builds",
+   "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
+   "updated": "2026-12-18T15:12:00+01:00"
   },
   {
    "order": 2,
-   "step": "Fix pop-in",
+   "step": "Make the engine portable",
    "status": "done",
-   "detail": "A level's pictures are decoded from its loading screen on and put on the GPU before their first draw. Now 3-6 switch, in under 0.1 s.",
-   "task": "Pop-in, window freezes and a smooth 6x",
-   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
-   "updated": "2026-12-15T12:08:00+01:00"
+   "detail": "OpenGL through raylib's loader everywhere, XInput vibration on Windows, the Unix-only code guarded, paths fixed. The Mac draws exactly as before.",
+   "task": "Windows and Linux builds",
+   "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
+   "updated": "2026-12-18T15:12:00+01:00"
   },
   {
    "order": 3,
-   "step": "Find the freezes",
+   "step": "Check without a PC",
    "status": "done",
-   "detail": "Old textures deleted ~2000 at once after long movies (185 ms), and mip levels made by the GPU driver on the window thread (10-16 ms for a big picture).",
-   "task": "Pop-in, window freezes and a smooth 6x",
-   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
-   "updated": "2026-12-15T12:08:00+01:00"
+   "detail": "The engine, the 3D unit's programs and a sample of the game code compile for Intel/AMD (x86-64) with the Mac's compiler.",
+   "task": "Windows and Linux builds",
+   "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
+   "updated": "2026-12-18T15:12:00+01:00"
   },
   {
    "order": 4,
-   "step": "Fix the freezes",
+   "step": "One command to build",
    "status": "done",
-   "detail": "At most 32 deletions a frame; mip levels made by the decoders and copied in at once (~1.5 ms). No window freeze over 50 ms in the test runs.",
-   "task": "Pop-in, window freezes and a smooth 6x",
-   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
-   "updated": "2026-12-15T12:08:00+01:00"
+   "detail": "tools/build.py builds everything on any system (and makes Manhunt.bat on Windows); tools/launch.py starts the game. Both tested on the Mac.",
+   "task": "Windows and Linux builds",
+   "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
+   "updated": "2026-12-18T15:12:00+01:00"
   },
   {
    "order": 5,
-   "step": "Make 6x smooth",
-   "status": "done",
-   "detail": "Your display runs at ~100-120 Hz, so the window painted each game frame 3-4 times at 4K. It now repaints only when the picture changes: no slow window pass at 6x, frames 33-37 ms apart in the busiest spots.",
-   "task": "Pop-in, window freezes and a smooth 6x",
-   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
-   "updated": "2026-12-15T12:08:00+01:00"
-  },
-  {
-   "order": 6,
-   "step": "Check nothing changed",
-   "status": "done",
-   "detail": "Five test routes match their reference pictures, the sharp picture matches the previous build, and the sound and speed held.",
-   "task": "Pop-in, window freezes and a smooth 6x",
-   "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
-   "updated": "2026-12-15T12:08:00+01:00"
+   "step": "First test on your Windows PC",
+   "status": "next",
+   "detail": "You install the tools, copy your game files, run the build and send recomp/build.log.",
+   "task": "Windows and Linux builds",
+   "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
+   "updated": "2026-12-18T15:12:00+01:00"
   }
  ],
  "meta": [
@@ -68,7 +59,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-15T11:08:45Z"
+   "value": "2026-12-18T14:12:53Z"
   }
  ]
 }

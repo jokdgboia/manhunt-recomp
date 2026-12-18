@@ -399,6 +399,16 @@
    "before": "At 6x the Mall start had 143 window passes over 20 ms in 65 s",
    "after": "None; new frames 33-37 ms apart there and in your three heavy save-state spots",
    "needs": ""
+  },
+  {
+   "order": 41,
+   "area": "run",
+   "milestone": "Windows and Linux builds",
+   "status": "in progress",
+   "when": "2026-12-18",
+   "before": "A Mac-only build",
+   "after": "The same code builds on Windows and Linux (checked on the Mac)",
+   "needs": "Your Windows PC: run tools/build.py and send recomp/build.log"
   }
  ],
  "meta": [
@@ -414,7 +424,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-15T11:08:45Z"
+   "value": "2026-12-18T14:12:53Z"
   }
  ]
 }

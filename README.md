@@ -27,6 +27,7 @@ code, and Mac code stands in for the PS2's graphics, sound and input/output chip
 | **Textures** | All 2,395 textures of the game upscaled 4 times, switchable while playing |
 | **Sound and movies** | Music, effects, speech and every movie with its sound |
 | **Mac app** | Double-click to play, keyboard or game controller (with vibration), fullscreen, four save-state slots |
+| **Windows and Linux** | New: the same game builds there with one command (`tools/build.py`); first tests on a Windows PC are under way |
 
 The full record (what was fixed, how, and what to reuse for the next game) is in
 [RECOMP_LEARNINGS.md](RECOMP_LEARNINGS.md).
@@ -87,15 +88,65 @@ The full record (what was fixed, how, and what to reuse for the next game) is in
 
 ## What you need
 
-- A Mac with Apple Silicon (built and tested on an M4 Mac mini) and about 15 GB free.
+On every system: **your Manhunt disc** (NTSC-U, SLUS-20827) as an ISO image, about
+15 GB free, and the game's function map `recomp/ghidra/manhunt_functions_fixed.csv`
+(made with Ghidra, see [RECOMP_LEARNINGS.md](RECOMP_LEARNINGS.md)). Optional: the
+**[Upscayl](https://upscayl.org)** app, for the sharper textures.
+
+**macOS:** a Mac with Apple Silicon (built and tested on an M4 Mac mini).
 - **Xcode Command Line Tools:** `xcode-select --install`
 - **[Homebrew](https://brew.sh)** packages: `brew install cmake pkg-config ffmpeg`
   (FFmpeg decodes the movies)
 - **Python 3** with Pillow: `python3 -m pip install pillow`
-- **Your Manhunt disc** (NTSC-U, SLUS-20827) as an ISO image.
-- Optional: the **[Upscayl](https://upscayl.org)** app, for the sharper textures.
 
-## Build it
+**Windows** (10 or 11, 64-bit; any graphics card with OpenGL 3.3), in a terminal:
+```
+winget install -e --id Git.Git
+winget install -e --id Python.Python.3.12
+winget install -e --id Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --add Microsoft.VisualStudio.Component.VC.Llvm.Clang --add Microsoft.VisualStudio.Component.VC.Llvm.ClangToolset --add Microsoft.VisualStudio.Component.VC.CMake.Project"
+py -m pip install pillow
+```
+(The Build Tools bring Microsoft's linker, the Windows SDK, Clang, CMake and Ninja.
+FFmpeg for the movies is downloaded by the engine's build.)
+
+**Linux** (Debian/Ubuntu names; any graphics card with OpenGL 3.3):
+```sh
+sudo apt install git python3 python3-pil clang cmake ninja-build pkg-config \
+  libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev \
+  libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
+```
+
+## Build it on Windows or Linux
+
+`tools/build.py` does all of it and skips what is done already: it gets the
+engine, unpacks the disc, translates the game program, builds the game and makes a
+starter. Everything it prints also goes to `recomp/build.log`. On Windows, use a
+short folder such as `C:\manhunt` (the build's file names are long):
+
+```
+git clone https://github.com/jokdgboia/manhunt-recomp.git C:\manhunt
+cd C:\manhunt
+```
+Copy your disc image into this folder as `Manhunt.iso`, and the function map into
+`recomp/ghidra/`. Then, on Windows:
+```
+py tools\build.py
+```
+and double-click `Manhunt.bat` to play. On Linux (in the folder you cloned into):
+```sh
+python3 tools/build.py
+python3 tools/launch.py
+```
+(`manhunt.desktop` in the folder starts it from the desktop menu once copied to
+`~/.local/share/applications`.) The first build takes a while (about 2,400 files);
+`python tools/build.py --check` shows what is there. Vibration works with XInput
+controllers on Windows; not on Linux yet. The optional steps 6 and 7 of the Mac
+build work the same way, with `python tools/launch.py --terminal` and
+`python tools/build.py` in place of the shell scripts. On Windows the texture
+decoder is not built yet: copy `recomp/textures/files` from a Mac or Linux computer
+(it is the same everywhere), then `textures.py upscale` and `import` work.
+
+## Build it on a Mac
 
 All commands run from the repository folder.
 
@@ -117,8 +168,8 @@ python3 tools/iso9660.py Manhunt.iso extract-all recomp/game
 python3 tools/iso9660.py Manhunt.iso extract /SLUS_208.27 extracted/ps2
 ```
 
-**3. Translate the game program to C++** (the function map is in
-`recomp/ghidra/manhunt_merged.toml`):
+**3. Translate the game program to C++** (with the function map:
+`recomp/ghidra/manhunt_merged.toml` and `manhunt_functions_fixed.csv`):
 
 ```sh
 cmake -S PS2Recomp -B PS2Recomp/out/build -DCMAKE_BUILD_TYPE=Release
@@ -202,7 +253,8 @@ memory cards, muted, and never touch your own card or saves:
   and reports speed, sound gaps and freezes.
 - `python3 tools/perf.py run cutscene scene2 mall --label NAME` measures frame rate,
   3D time per frame against the PS2's, CPU and memory; `perf.py show` compares builds.
-- `tools/card.sh save NAME` / `load NAME` keeps snapshots of the memory card.
+- `tools/card.sh save NAME` / `load NAME` keeps snapshots of the memory card
+  (`python tools/card.py` on every system).
 
 ## Repository layout
 

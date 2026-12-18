@@ -21,7 +21,9 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME = os.path.join(ROOT, 'recomp', 'game')
-RUNNER = os.environ.get('PS2X_RUNNER') or os.path.join(ROOT, 'PS2Recomp', 'out', 'build', 'ps2xRuntime', 'ps2EntryRunner')
+WINDOWS = sys.platform == 'win32'
+RUNNER = os.environ.get('PS2X_RUNNER') or os.path.join(ROOT, 'PS2Recomp', 'out', 'build', 'ps2xRuntime',
+                                                      'ps2EntryRunner' + ('.exe' if WINDOWS else ''))
 ELF = os.path.join(GAME, 'SLUS_208.27')
 ISO = os.path.join(ROOT, 'Manhunt.iso')
 LOG_CAP = 200 * 1000 * 1000
@@ -31,6 +33,27 @@ def next_log():
     used = [int(m.group(1)) for f in os.listdir(os.path.join(ROOT, 'recomp'))
             if (m := re.fullmatch(r'boot(\d+)\.log', f))]
     return os.path.join(ROOT, 'recomp', f'boot{max(used, default=0) + 1}.log')
+
+
+def run_windows(seconds, log_path, env):
+    """Windows has no pseudo-terminal: the output goes straight into the log (the
+    runner's own log lines go to stderr, which is not buffered)."""
+    with open(log_path, 'wb') as log:
+        child = subprocess.Popen([RUNNER, ELF, ISO], cwd=GAME, stdin=subprocess.DEVNULL, stdout=log,
+                                 stderr=subprocess.STDOUT, env=env)
+        try:
+            code = child.wait(seconds)
+            ended = f'game exited with code {code}'
+        except subprocess.TimeoutExpired:
+            child.terminate()
+            try:
+                child.wait(5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+            ended = f'stopped after {seconds:g} s'
+    size = os.path.getsize(log_path)
+    print(f'{ended}; log {os.path.relpath(log_path, ROOT)} ({size / 1e6:.1f} MB)')
 
 
 def main():
@@ -64,11 +87,16 @@ def main():
     # screen (PS2X_HEADLESS_OK, raylib patched); macOS's caffeinate only keeps
     # the system itself from sleeping while the game runs.
 
+    if WINDOWS:
+        run_windows(seconds, log_path, env)
+        return
     master, slave = os.openpty()
     child = subprocess.Popen([RUNNER, ELF, ISO], cwd=GAME, stdin=subprocess.DEVNULL,
                              stdout=slave, stderr=slave, env=env)
     os.close(slave)
-    awake = subprocess.Popen(['/usr/bin/caffeinate', '-i', '-w', str(child.pid)])
+    awake = None
+    if sys.platform == 'darwin':
+        awake = subprocess.Popen(['/usr/bin/caffeinate', '-i', '-w', str(child.pid)])
 
     written = 0
     ended = None
@@ -103,7 +131,8 @@ def main():
                 child.kill()
                 child.wait()
     os.close(master)
-    awake.wait()
+    if awake:
+        awake.wait()
 
     code = child.returncode
     if ended is None:

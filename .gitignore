@@ -30,5 +30,8 @@ recomp/textures/
 recomp/regress/
 recomp/runs/
 Manhunt.app/
+# Starters tools/build.py makes on Windows and Linux.
+Manhunt.bat
+manhunt.desktop
 controls.txt
 recomp/readme_shots/

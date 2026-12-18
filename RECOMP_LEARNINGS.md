@@ -1918,3 +1918,42 @@ never used the upscaled files (they were a preview set), so nothing in the runti
 - VU1 "budget hit" loops: the ones in cutscenes were the DMA chain cut (fixed
   2026-11-25); none left on the test route. Recheck level loading.
 - VU0 macro VDIV/VSQRT/VRSQRT (section 3).
+
+## 15. Windows and Linux builds (2026-12-18)
+
+The project grew up on macOS, but upstream PS2Recomp is Windows-first (tested mainly
+with MSVC; its CMake even fetches a prebuilt FFmpeg on Windows). What made our Mac
+build Mac-only, and how it was found without a Windows or Linux machine:
+- **Survey with greps over the patch's files**, not the whole engine: Unix and Apple
+  headers (`dlfcn.h`, `mach-o/dyld.h` unguarded in the call profiler), POSIX calls
+  (`localtime_r`), Apple APIs (QoS, Grand Central Dispatch: already guarded with a
+  fallback), GCC/Clang extensions (`__builtin_ctz`, `__attribute__`; the generated VU1
+  blocks use `always_inline` ~19,500 times, so **Windows builds with clang-cl**, not
+  MSVC), `std::filesystem::path::c_str()` handed to C functions (wide on Windows: use
+  `.string().c_str()`; with `%s` it even compiles and prints garbage).
+- **OpenGL**: the redraw included `<OpenGL/gl3.h>`. raylib already loads GL with glad
+  on every platform and its static library exports the `glad_gl*` pointers, so
+  including raylib's `external/glad.h` works everywhere. Doing it on the Mac too means
+  the Windows/Linux GL code is the code the Mac runs (window shots identical).
+- **x86-64 checks on an Apple Silicon Mac** without a second build tree: replay the
+  build's `compile_commands.json` with `-arch x86_64 -fsyntax-only`, dropping
+  `-mcpu`, ThinLTO, the PGO profile and the ARM precompiled header (`-Xclang
+  -include-pch`): engine, IOP, translator, VU1 blocks and generated game code all
+  passed. A fresh CMake build folder re-downloads every FetchContent dependency:
+  `FETCHCONTENT_FULLY_DISCONNECTED=ON` makes it fail instead of downloading.
+- **Windows release builds have no console** (`/SUBSYSTEM:WINDOWS`): the launcher
+  redirects the game's output into the session log (inherited handles work for GUI
+  programs).
+- **Shell scripts became Python** that runs everywhere: `tools/build.py` (the whole
+  chain, steps skipped when done, its output kept in `recomp/build.log`; on Windows it
+  takes Visual Studio's environment from `vcvars64.bat` via vswhere, as setuptools does,
+  and looks programs up on that PATH, since Windows searches only the parent's),
+  `tools/launch.py`, `tools/card.py`; `tools/run_boot.py` without a pseudo-terminal on
+  Windows. Tested on the Mac, the launcher on a fake project folder (it rotates logs and
+  copies cards: never test it on the player's own).
+- **Git for Windows converts line endings**: `*.patch -text` in `.gitattributes`, and
+  the engine is cloned with `core.autocrlf=false`, or `git apply` fails.
+- **The function map is an input the repo did not have**: the translator reads
+  `recomp/ghidra/manhunt_functions_fixed.csv` (Ghidra's function boundaries); without it
+  a fresh checkout on any system translates differently. It was left out of git as
+  "large and regenerable", but regenerating needs Ghidra and a JDK.

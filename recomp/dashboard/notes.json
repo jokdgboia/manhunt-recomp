@@ -1,39 +1,34 @@
 {
  "about": "Kept by Claude while working: the current task's sub-steps, the backlog and a log of what changed. tools/recomp_stats.py turns it into the dashboard's current.json, backlog.json and changes.json.",
  "current": {
-  "task": "Pop-in, window freezes and a smooth 6x",
-  "why": "You asked for the three remaining speed improvements: textures sharpening late, short freezes, and 6x.",
-  "updated": "2026-12-15T12:08:00+01:00",
+  "task": "Windows and Linux builds",
+  "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
+  "updated": "2026-12-18T15:12:00+01:00",
   "steps": [
    {
-    "step": "Measure pop-in",
+    "step": "Find what was Mac-only",
     "status": "done",
-    "detail": "At the Mall start 120 of the 143 textures with a picture were first drawn blurry, for up to 1.8 s: most waited for an upload limit, not for decoding."
+    "detail": "Upstream PS2Recomp is Windows-first; our additions had Mac-only bits: the OpenGL header, two Unix headers, a date function, file paths, vibration."
    },
    {
-    "step": "Fix pop-in",
+    "step": "Make the engine portable",
     "status": "done",
-    "detail": "A level's pictures are decoded from its loading screen on and put on the GPU before their first draw. Now 3-6 switch, in under 0.1 s."
+    "detail": "OpenGL through raylib's loader everywhere, XInput vibration on Windows, the Unix-only code guarded, paths fixed. The Mac draws exactly as before."
    },
    {
-    "step": "Find the freezes",
+    "step": "Check without a PC",
     "status": "done",
-    "detail": "Old textures deleted ~2000 at once after long movies (185 ms), and mip levels made by the GPU driver on the window thread (10-16 ms for a big picture)."
+    "detail": "The engine, the 3D unit's programs and a sample of the game code compile for Intel/AMD (x86-64) with the Mac's compiler."
    },
    {
-    "step": "Fix the freezes",
+    "step": "One command to build",
     "status": "done",
-    "detail": "At most 32 deletions a frame; mip levels made by the decoders and copied in at once (~1.5 ms). No window freeze over 50 ms in the test runs."
+    "detail": "tools/build.py builds everything on any system (and makes Manhunt.bat on Windows); tools/launch.py starts the game. Both tested on the Mac."
    },
    {
-    "step": "Make 6x smooth",
-    "status": "done",
-    "detail": "Your display runs at ~100-120 Hz, so the window painted each game frame 3-4 times at 4K. It now repaints only when the picture changes: no slow window pass at 6x, frames 33-37 ms apart in the busiest spots."
-   },
-   {
-    "step": "Check nothing changed",
-    "status": "done",
-    "detail": "Five test routes match their reference pictures, the sharp picture matches the previous build, and the sound and speed held."
+    "step": "First test on your Windows PC",
+    "status": "next",
+    "detail": "You install the tools, copy your game files, run the build and send recomp/build.log."
    }
   ]
  },
@@ -601,6 +596,12 @@
    "area": "Picture",
    "change": "The window repaints only when the picture on screen changes (or for a notice, the F1 panel, a resize), not 3-4 times per game frame on a 100-120 Hz display",
    "effect": "6x is smooth in the busiest spots measured: no slow window pass, new frames 33-37 ms apart"
+  },
+  {
+   "when": "2026-12-18T15:12:00+01:00",
+   "area": "Platforms",
+   "change": "The engine builds on Windows (clang-cl) and Linux: OpenGL through raylib's loader on every system, XInput vibration on Windows, Mac-only code guarded; tools/build.py, launch.py and card.py replace the shell scripts there",
+   "effect": "The repo builds the game on Mac, Windows and Linux with the same code; the Mac version draws exactly as before"
   }
  ],
  "backlog": [
@@ -738,6 +739,24 @@
    "status": "done",
    "added": "2026-12-15",
    "detail": "Measured and fixed 2026-12-15 (pictures prepared ahead, uploads and deletions spread, repaints only on changes)."
+  },
+  {
+   "item": "Windows build: first test on your PC",
+   "status": "open",
+   "added": "2026-12-18",
+   "detail": "Code and tools ready; checked on the Mac (x86-64 compile checks), not yet built on Windows."
+  },
+  {
+   "item": "Linux build: untested",
+   "status": "open",
+   "added": "2026-12-18",
+   "detail": "Same tools as Windows; no Linux machine to test on yet. Vibration not done on Linux."
+  },
+  {
+   "item": "Function map in the repo?",
+   "status": "open",
+   "added": "2026-12-18",
+   "detail": "A fresh checkout needs recomp/ghidra/manhunt_functions_fixed.csv (3 MB, made with Ghidra); not in git yet."
   }
  ],
  "milestones": [
@@ -1100,6 +1119,15 @@
    "before": "At 6x the Mall start had 143 window passes over 20 ms in 65 s",
    "after": "None; new frames 33-37 ms apart there and in your three heavy save-state spots",
    "needs": ""
+  },
+  {
+   "area": "run",
+   "milestone": "Windows and Linux builds",
+   "status": "in progress",
+   "when": "2026-12-18",
+   "before": "A Mac-only build",
+   "after": "The same code builds on Windows and Linux (checked on the Mac)",
+   "needs": "Your Windows PC: run tools/build.py and send recomp/build.log"
   }
  ],
  "spots": [

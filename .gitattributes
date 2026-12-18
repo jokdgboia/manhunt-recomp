@@ -1,0 +1,6 @@
+# Keep the engine patch byte-exact on Windows (Git for Windows converts line
+# endings by default, and git apply would then fail).
+*.patch -text
+# Shell scripts stay with Unix line endings, Windows batch files with CRLF.
+*.sh text eol=lf
+*.bat text eol=crlf

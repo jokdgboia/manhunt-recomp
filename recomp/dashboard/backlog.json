@@ -153,6 +153,27 @@
    "status": "done",
    "detail": "Measured and fixed 2026-12-15 (pictures prepared ahead, uploads and deletions spread, repaints only on changes).",
    "added": "2026-12-15"
+  },
+  {
+   "order": 23,
+   "item": "Windows build: first test on your PC",
+   "status": "open",
+   "detail": "Code and tools ready; checked on the Mac (x86-64 compile checks), not yet built on Windows.",
+   "added": "2026-12-18"
+  },
+  {
+   "order": 24,
+   "item": "Linux build: untested",
+   "status": "open",
+   "detail": "Same tools as Windows; no Linux machine to test on yet. Vibration not done on Linux.",
+   "added": "2026-12-18"
+  },
+  {
+   "order": 25,
+   "item": "Function map in the repo?",
+   "status": "open",
+   "detail": "A fresh checkout needs recomp/ghidra/manhunt_functions_fixed.csv (3 MB, made with Ghidra); not in git yet.",
+   "added": "2026-12-18"
   }
  ],
  "meta": [
@@ -168,7 +189,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-15T11:08:45Z"
+   "value": "2026-12-18T14:12:53Z"
   }
  ]
 }

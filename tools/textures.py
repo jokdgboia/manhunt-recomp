@@ -272,9 +272,13 @@ def txd_tool():
     if not all(os.path.exists(p) for p in inputs):
         raise SystemExit('the engine sources (PS2Recomp/ps2xRuntime) are needed to decode textures exactly as it does')
     if not os.path.exists(binary) or os.path.getmtime(binary) < max(os.path.getmtime(p) for p in inputs):
-        compiler = shutil.which('clang++') or shutil.which('c++')
+        if sys.platform == 'win32':
+            raise SystemExit('The texture decoder (tools/txd_textures.cpp, which needs zlib) is not built on '
+                             'Windows yet: copy recomp/textures/files from a Mac or Linux computer that ran '
+                             '"textures.py extract" (the pictures and index.csv are the same everywhere).')
+        compiler = shutil.which('clang++') or shutil.which('g++') or shutil.which('c++')
         if not compiler:
-            raise SystemExit('clang++ (Xcode command line tools) is needed to build the texture decoder')
+            raise SystemExit('a C++ compiler (clang++ or g++) is needed to build the texture decoder')
         os.makedirs(os.path.dirname(binary), exist_ok=True)
         cmd = [compiler, '-std=c++20', '-O2', '-w', '-I', os.path.join(engine, 'include'),
                source, memory, '-lz', '-o', binary]
@@ -469,7 +473,13 @@ def find_upscaler():
     if on_path:
         candidates.append(on_path)
     candidates += [os.path.join(ROOT, 'third_party', 'realesrgan', 'realesrgan-ncnn-vulkan'),
-                   '/Applications/Upscayl.app/Contents/Resources/bin/upscayl-bin']
+                   '/Applications/Upscayl.app/Contents/Resources/bin/upscayl-bin',  # macOS
+                   '/opt/Upscayl/resources/bin/upscayl-bin',                      # Linux (.deb)
+                   '/usr/lib/upscayl/resources/bin/upscayl-bin']
+    if sys.platform == 'win32':
+        for base in (os.environ.get('ProgramFiles', r'C:\Program Files'),
+                     os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Programs')):
+            candidates.append(os.path.join(base, 'Upscayl', 'resources', 'bin', 'upscayl-bin.exe'))
     for binary in candidates:
         if binary and os.path.isfile(binary) and os.access(binary, os.X_OK):
             here = os.path.dirname(binary)
