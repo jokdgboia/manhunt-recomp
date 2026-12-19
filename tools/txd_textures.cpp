@@ -11,13 +11,13 @@
 // the name the engine gives that texture in recomp/textures/dump/ and looks up in
 // replace/, without playing the game.
 //
-// Writes OUT_DIR/<hash>.png (alpha 0-255, as the engine's dumps) once per hash and
-// prints one line per texture: hash, width, height, psm, max alpha (GS units),
-// file (relative to ROOT), texture name, note. Built and run by tools/textures.py
-// ("extract"); needs zlib (part of macOS).
+// For each hash without OUT_DIR/<hash>.png, writes the picture's pixels to
+// OUT_DIR/<hash>.rgba (R, G, B, A bytes, row by row, alpha 0-255 as in the engine's
+// dumps), and prints one line per texture: hash, width, height, psm, max alpha (GS
+// units), file (relative to ROOT), texture name, note. Built and run by
+// tools/textures.py ("extract"), which turns the .rgba files into PNGs with Python's
+// zlib, so this needs no library and builds the same on macOS, Windows and Linux.
 #include "runtime/gs/ps2_gs_memory.h"
-
-#include <zlib.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -237,57 +237,28 @@ namespace
         }
     }
 
-    bool writePng(const fs::path &path, uint32_t w, uint32_t h, const std::vector<uint32_t> &rgba)
+    bool writePixels(const fs::path &path, uint32_t w, uint32_t h, const std::vector<uint32_t> &rgba)
     {
         std::vector<uint8_t> raw;
-        raw.reserve(static_cast<size_t>(h) * (w * 4u + 1u));
-        for (uint32_t y = 0; y < h; ++y)
+        raw.reserve(static_cast<size_t>(w) * h * 4u);
+        for (size_t i = 0; i < static_cast<size_t>(w) * h; ++i)
         {
-            raw.push_back(0); // filter: none
-            for (uint32_t x = 0; x < w; ++x)
-            {
-                const uint32_t c = rgba[static_cast<size_t>(y) * w + x];
-                raw.push_back(static_cast<uint8_t>(c));
-                raw.push_back(static_cast<uint8_t>(c >> 8));
-                raw.push_back(static_cast<uint8_t>(c >> 16));
-                raw.push_back(alphaToPng(c >> 24));
-            }
+            const uint32_t c = rgba[i];
+            raw.push_back(static_cast<uint8_t>(c));
+            raw.push_back(static_cast<uint8_t>(c >> 8));
+            raw.push_back(static_cast<uint8_t>(c >> 16));
+            raw.push_back(alphaToPng(c >> 24));
         }
-        uLongf zsize = compressBound(static_cast<uLong>(raw.size()));
-        std::vector<uint8_t> z(zsize);
-        if (compress2(z.data(), &zsize, raw.data(), static_cast<uLong>(raw.size()), 6) != Z_OK)
-            return false;
-        z.resize(zsize);
-        std::vector<uint8_t> png = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
-        auto chunk = [&](const char *type, const std::vector<uint8_t> &data)
-        {
-            const uint32_t len = static_cast<uint32_t>(data.size());
-            for (int s = 24; s >= 0; s -= 8)
-                png.push_back(static_cast<uint8_t>(len >> s));
-            const size_t start = png.size();
-            png.insert(png.end(), type, type + 4);
-            png.insert(png.end(), data.begin(), data.end());
-            const uint32_t crc = static_cast<uint32_t>(crc32(0, png.data() + start, static_cast<uInt>(png.size() - start)));
-            for (int s = 24; s >= 0; s -= 8)
-                png.push_back(static_cast<uint8_t>(crc >> s));
-        };
-        std::vector<uint8_t> ihdr;
-        for (uint32_t v : {w, h})
-            for (int s = 24; s >= 0; s -= 8)
-                ihdr.push_back(static_cast<uint8_t>(v >> s));
-        ihdr.insert(ihdr.end(), {8, 6, 0, 0, 0}); // 8-bit RGBA
-        chunk("IHDR", ihdr);
-        chunk("IDAT", z);
-        chunk("IEND", {});
         const fs::path tmp = path.string() + ".tmp";
         {
             std::ofstream f(tmp, std::ios::binary);
-            f.write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
+            f.write(reinterpret_cast<const char *>(raw.data()), static_cast<std::streamsize>(raw.size()));
             if (!f)
                 return false;
         }
-        fs::rename(tmp, path);
-        return true;
+        std::error_code ec;
+        fs::rename(tmp, path, ec);
+        return !ec;
     }
 
     struct Context
@@ -464,10 +435,9 @@ namespace
         const uint64_t hash = contentHash(width, height, rgba.data(), rgba.size());
         char hex[17];
         std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(hash));
-        const fs::path png = ctx.out / (std::string(hex) + ".png");
-        if (!fs::exists(png))
+        if (!fs::exists(ctx.out / (std::string(hex) + ".png")))
         {
-            if (!writePng(png, width, height, rgba))
+            if (!writePixels(ctx.out / (std::string(hex) + ".rgba"), width, height, rgba))
                 return report(name, "could not write the picture");
             ++ctx.written;
         }

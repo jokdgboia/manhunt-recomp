@@ -35,7 +35,7 @@ The full record (what was fixed, how, and what to reuse for the next game) is in
 ## Features
 
 - **Native speed.** The game program becomes about 2,400 C++ files; the 3D vector
-  unit's programs are captured once and translated too. The build is tuned with a
+  unit's programs are rebuilt from the disc and translated too. The build is tuned with a
   profile of real play. Heavy scenes need about 1.5 times the PS2's own time for
   their 3D work, well inside a frame:
 
@@ -118,8 +118,8 @@ sudo apt install git python3 python3-pil clang cmake ninja-build pkg-config \
 ## Build it on Windows or Linux
 
 `tools/build.py` does all of it and skips what is done already: it gets the
-engine, unpacks the disc, translates the game program, builds the game and makes a
-starter. Everything it prints also goes to `recomp/build.log`. On Windows, use a
+engine, unpacks the disc, translates the game program and the 3D unit's programs,
+builds the game and makes a starter. Everything it prints also goes to `recomp/build.log`. On Windows, use a
 short folder such as `C:\manhunt` (the build's file names are long):
 
 ```
@@ -138,11 +138,15 @@ python3 tools/launch.py
 (`manhunt.desktop` in the folder starts it from the desktop menu once copied to
 `~/.local/share/applications`.) The first build takes a while (about 2,400 files);
 `python tools/build.py --check` shows what is there. Vibration works with XInput
-controllers on Windows; not on Linux yet. The optional steps 6 and 7 of the Mac
-build work the same way, with `python tools/launch.py --terminal` and
-`python tools/build.py` in place of the shell scripts. On Windows the texture
-decoder is not built yet: copy `recomp/textures/files` from a Mac or Linux computer
-(it is the same everywhere), then `textures.py upscale` and `import` work.
+controllers on Windows; not on Linux yet.
+
+**Sharper textures (optional, any system):** install [Upscayl](https://upscayl.org)
+(free; on Linux its `.deb`, or point `UPSCALER` at an `upscayl-bin`), then run the
+build with `--textures` (`py tools\build.py --textures` on Windows). It takes every
+texture out of your game's files and upscales them 4 times: about 25 minutes on an M4
+Mac, 1.4 GB. **Y** switches them on and off while playing. The repository adds two
+lists: noise textures kept as they are, and signs whose words the upscaler would
+change, which get a plain sharpened upscale instead.
 
 ## Build it on a Mac
 
@@ -176,7 +180,18 @@ PS2Recomp/out/build/ps2xRecomp/ps2_recomp recomp/ghidra/manhunt_merged.toml > re
 sh tools/sync_runner.sh
 ```
 
-**4. Build the game.** The first build takes 10 to 15 minutes; later ones only rebuild
+**4. Translate the 3D unit's programs to C++.** The repository holds only where they
+are in the game program (`tools/vu1_recipe.txt`, no code); this rebuilds them from
+your disc and translates them, in seconds:
+
+```sh
+python3 tools/vu1_aot.py --recipe PS2Recomp/ps2xRuntime/src/lib/vu/aot
+```
+
+(A program the game runs that the recipe does not list runs in the interpreter:
+correct, only slower. `tools/vu1_recipe.py` says how to add one.)
+
+**5. Build the game.** The first build takes 10 to 15 minutes; later ones only rebuild
 what changed. On an M4, add `-DPS2X_TARGET_CPU=apple-m4` to the first command.
 
 ```sh
@@ -184,7 +199,7 @@ cmake -S PS2Recomp -B PS2Recomp/out/build -DCMAKE_BUILD_TYPE=Release
 cmake --build PS2Recomp/out/build --target ps2EntryRunner -j8
 ```
 
-**5. Make the app and play:**
+**6. Make the app and play:**
 
 ```sh
 bash tools/update_play_copy.sh
@@ -192,19 +207,11 @@ sh tools/make_app.sh
 open Manhunt.app
 ```
 
-**6. Optional: translate the 3D unit's programs** for full speed (without this they
-run in the interpreter, which is correct but slower). Play for a while with the
-capture on, then translate what was captured and build again:
-
-```sh
-PS2X_VU1CAPTURE="$PWD/recomp/vu1capture" bash tools/launch.sh --terminal
-python3 tools/vu1_aot.py recomp/vu1capture PS2Recomp/ps2xRuntime/src/lib/vu/aot
-cmake --build PS2Recomp/out/build --target ps2EntryRunner -j8 && bash tools/update_play_copy.sh
-```
+(`python3 tools/build.py` does steps 1 to 5 and the play copy in one go on a Mac too.)
 
 **7. Optional: sharper textures.** With the Upscayl app in `/Applications`, this reads
 every texture from the game's files and upscales the ones without a picture yet
-(about 25 minutes on an M4, 1.4 GB):
+(about 25 minutes on an M4, 1.4 GB; `python3 tools/build.py --textures` does the same):
 
 ```sh
 python3 tools/textures.py extract
@@ -258,7 +265,7 @@ memory cards, muted, and never touch your own card or saves:
 
 | Path | What |
 |---|---|
-| `tools/` | Disc reading, test runs, the VU1 translator (`vu1_aot.py`), the texture pipeline (`textures.py`, `txd_textures.cpp`), the app scripts, the dashboard data |
+| `tools/` | The build (`build.py`), disc reading, test runs, the VU1 translator (`vu1_aot.py`, with `vu1_recipe.txt`: where the game's VU1 programs are in its program), the texture pipeline (`textures.py`, `txd_textures.cpp`, two hash lists), the app scripts, the dashboard data |
 | `patches/ps2recomp-manhunt.patch` | Every engine change against upstream PS2Recomp `e563698` |
 | `recomp/ghidra/*.toml` | The recompiler's configuration: function map and library stand-ins |
 | `recomp/dashboard/` | Data behind the progress dashboard; `notes.json` is the task list and change log |
@@ -266,8 +273,8 @@ memory cards, muted, and never touch your own card or saves:
 | `RECOMP_LEARNINGS.md` | How it was done, engine bugs found, and a checklist for the next game |
 
 **Not in git:** the disc image and everything extracted or generated from it
-(translated C++, captured microcode, textures, test screenshots, memory cards), downloaded
-tools and logs. All of it is regenerated by the steps above.
+(translated C++, the 3D unit's programs, textures, test screenshots, memory cards),
+downloaded tools and logs. All of it is regenerated by the steps above.
 
 ## Credits
 

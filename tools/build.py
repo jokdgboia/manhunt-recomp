@@ -5,14 +5,20 @@ that are done already:
     python tools/build.py              everything not done yet
     python tools/build.py --translate  translate the game program again (after an
                                        engine update), then build
+    python tools/build.py --textures   also step 7: the upscaled textures
     python tools/build.py --check      only report what is there and what is missing
 
 1. the engine: PS2Recomp in this folder (upstream e563698 + patches/ps2recomp-manhunt.patch)
 2. the disc: Manhunt.iso unpacked into recomp/game, the program into extracted/ps2
 3. the game program translated to C++ (needs recomp/ghidra/manhunt_functions_fixed.csv)
-4. the game built (ps2EntryRunner)
-5. the play copy (recomp/play) that tools/launch.py starts, and a starter:
+4. the 3D unit's programs rebuilt from the game program (tools/vu1_recipe.txt says
+   where they are) and translated to C++ (tools/vu1_aot.py); seconds, so every time
+5. the game built (ps2EntryRunner)
+6. the play copy (recomp/play) that tools/launch.py starts, and a starter:
    Manhunt.bat (Windows) or manhunt.desktop (Linux); macOS: tools/make_app.sh
+7. with --textures: every texture taken out of the game's files and the ones without
+   a picture yet upscaled 4 times (tools/textures.py extract, upscale --only-new),
+   with Upscayl (https://upscayl.org) if it is installed
 
 Everything printed also goes to recomp/build.log: send that file when a step fails.
 
@@ -30,6 +36,8 @@ import shutil
 import subprocess
 import sys
 
+import vs_env
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ENGINE = os.path.join(ROOT, 'PS2Recomp')
 BUILD = os.path.join(ENGINE, 'out', 'build')
@@ -42,6 +50,7 @@ FUNCTION_MAP = os.path.join(ROOT, 'recomp', 'ghidra', 'manhunt_functions_fixed.c
 TRANSLATED = os.path.join(ROOT, 'recomp', 'ghidra', 'output')
 RUNNER_SRC = os.path.join(ENGINE, 'ps2xRuntime', 'src', 'runner')
 RUNTIME_INCLUDE = os.path.join(ENGINE, 'ps2xRuntime', 'include')
+VU1_AOT = os.path.join(ENGINE, 'ps2xRuntime', 'src', 'lib', 'vu', 'aot')
 PLAY = os.path.join(ROOT, 'recomp', 'play')
 UPSTREAM = 'https://github.com/ran-j/ps2recomp.git'
 UPSTREAM_COMMIT = 'e563698'
@@ -108,51 +117,19 @@ def run(cmd, env=None, cwd=ROOT, check=True, quiet=False):
     return code
 
 
-# ---- Windows: the Visual Studio developer environment -------------------------
-
-def visual_studio():
-    """(installation path, environment of its x64 developer prompt) via vswhere."""
-    vswhere = os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
-                           'Microsoft Visual Studio', 'Installer', 'vswhere.exe')
-    if not os.path.exists(vswhere):
-        fail('Visual Studio 2022 (or its Build Tools) is not installed: see the README, "Build it on Windows"')
-    path = subprocess.run([vswhere, '-latest', '-products', '*', '-requires',
-                           'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'],
-                          capture_output=True, text=True).stdout.strip()
-    if not path:
-        fail('Visual Studio has no C++ compiler: add the "Desktop development with C++" workload')
-    vcvars = os.path.join(path, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat')
-    if not os.path.exists(vcvars):
-        fail(f'{vcvars} is missing: repair the Visual Studio installation')
-    # As setuptools does it: the variables vcvars64.bat sets, in UTF-16 (cmd /u).
-    out = subprocess.run('cmd /u /c "{}" && set'.format(vcvars), stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT).stdout.decode('utf-16le', errors='replace')
-    env = dict(os.environ)
-    for line in out.splitlines():
-        if '=' in line:
-            key, _, value = line.partition('=')
-            env[key] = value
-    return path, env
-
-
-def clang_cl(vs_path):
-    for arch in ('x64', ''):
-        candidate = os.path.join(vs_path, 'VC', 'Tools', 'Llvm', arch, 'bin', 'clang-cl.exe')
-        if os.path.exists(candidate):
-            return candidate
-    fail('clang-cl is missing: add "C++ Clang tools for Windows" in the Visual Studio Installer')
-
-
 # ---- steps ---------------------------------------------------------------------
 
 def tool_env():
     """(environment, cmake configure options) for this system."""
     if WINDOWS:
-        vs_path, env = visual_studio()
+        try:
+            vs_path, env = vs_env.visual_studio()
+            compiler = vs_env.clang_cl(vs_path)
+        except vs_env.Missing as missing:
+            fail(str(missing))
         for tool in ('cmake', 'ninja'):
             if not shutil.which(tool, path=env.get('PATH')):
                 fail(f'{tool} is missing from the Visual Studio environment: add "C++ CMake tools for Windows"')
-        compiler = clang_cl(vs_path)
         LOG.say(f'Visual Studio: {vs_path}')
         LOG.say(f'compiler: {compiler}')
         return env, ['-G', 'Ninja', f'-DCMAKE_C_COMPILER={compiler}', f'-DCMAKE_CXX_COMPILER={compiler}']
@@ -227,6 +204,16 @@ def step_translate(env, configure, force):
     sync_translated()
 
 
+def step_vu1():
+    """Files whose text did not change keep their dates (the build skips them)."""
+    LOG.say("4. 3D unit programs: rebuilt from the game program and translated to C++")
+    code = run([sys.executable, os.path.join(ROOT, 'tools', 'vu1_aot.py'), '--recipe', VU1_AOT], check=False)
+    if code == 3:
+        LOG.say('   skipped: the game runs them in its interpreter (correct, but slower 3D)')
+    elif code != 0:
+        fail(f'tools/vu1_aot.py ended with code {code}')
+
+
 def configure_build(env, configure):
     if os.path.exists(os.path.join(BUILD, 'CMakeCache.txt')):
         return
@@ -239,7 +226,7 @@ def runner_path():
 
 
 def step_build(env, configure):
-    LOG.say('4. building the game (the first build takes a while: ~2,400 files)')
+    LOG.say('5. building the game (the first build takes a while: ~2,400 files)')
     configure_build(env, configure)
     run(['cmake', '--build', BUILD, '--target', 'ps2EntryRunner', '-j', str(os.cpu_count() or 4)], env=env)
     if not os.path.exists(runner_path()):
@@ -258,7 +245,7 @@ def play_copy_running():
 
 
 def step_play_copy():
-    LOG.say('5. the play copy (recomp/play)')
+    LOG.say('6. the play copy (recomp/play)')
     if play_copy_running():
         fail('the game is running: close it, then run tools/build.py again')
     os.makedirs(PLAY, exist_ok=True)
@@ -294,6 +281,20 @@ def step_play_copy():
         LOG.say('   starter: sh tools/make_app.sh makes Manhunt.app')
 
 
+def step_textures():
+    textures_py = os.path.join(ROOT, 'tools', 'textures.py')
+    LOG.say("7. textures: taking every texture out of the game's files")
+    run([sys.executable, textures_py, 'extract'])
+    import textures
+    if not textures.find_upscaler()[0]:
+        LOG.say('   no upscaler found: install Upscayl (free, https://upscayl.org), then run '
+                'tools/build.py --textures again')
+        return
+    LOG.say('   upscaling the textures that have no picture yet (the first time: 25 minutes on an M4 Mac, '
+            '1.4 GB; Y switches them on and off while playing)')
+    run([sys.executable, textures_py, 'upscale', '--only-new'])
+
+
 def check():
     items = [
         ('engine (PS2Recomp)', os.path.isdir(os.path.join(ENGINE, 'ps2xRuntime'))),
@@ -302,8 +303,7 @@ def check():
         ('function map (recomp/ghidra/manhunt_functions_fixed.csv)', os.path.exists(FUNCTION_MAP)),
         ('translated game program', os.path.isdir(RUNNER_SRC) and
          sum(1 for f in os.listdir(RUNNER_SRC) if f.endswith('.cpp')) > 1000),
-        ('3D unit programs (PS2Recomp/ps2xRuntime/src/lib/vu/aot, optional: speed)',
-         os.path.isdir(os.path.join(ENGINE, 'ps2xRuntime', 'src', 'lib', 'vu', 'aot'))),
+        ('3D unit programs translated (step 4)', os.path.exists(os.path.join(VU1_AOT, 'vu1aot_index.cpp'))),
         ('built game', os.path.exists(runner_path())),
         ('play copy (recomp/play)', os.path.exists(os.path.join(PLAY, 'ps2EntryRunner' + EXE))),
         ('texture pack (recomp/textures/replace, optional)', os.path.isdir(os.path.join(ROOT, 'recomp', 'textures', 'replace'))),
@@ -324,11 +324,16 @@ def main():
     env, configure = tool_env()
     step_disc()
     step_translate(env, configure, '--translate' in sys.argv)
+    step_vu1()
     step_build(env, configure)
     step_play_copy()
+    if '--textures' in sys.argv:
+        step_textures()
     LOG.say('')
     LOG.say('Done. Start the game with ' + ('Manhunt.bat' if WINDOWS else 'python3 tools/launch.py'
                                            if not MAC else 'Manhunt.app (sh tools/make_app.sh) or tools/launch.sh'))
+    if '--textures' not in sys.argv and not os.path.isdir(os.path.join(ROOT, 'recomp', 'textures', 'replace')):
+        LOG.say('Sharper textures (optional): install Upscayl (https://upscayl.org), then run tools/build.py --textures')
 
 
 if __name__ == '__main__':

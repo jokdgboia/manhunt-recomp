@@ -3,7 +3,7 @@
  "current": {
   "task": "Windows and Linux builds",
   "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
-  "updated": "2026-12-18T15:12:00+01:00",
+  "updated": "2026-12-19T10:25:00+01:00",
   "steps": [
    {
     "step": "Find what was Mac-only",
@@ -24,6 +24,16 @@
     "step": "One command to build",
     "status": "done",
     "detail": "tools/build.py builds everything on any system (and makes Manhunt.bat on Windows); tools/launch.py starts the game. Both tested on the Mac."
+   },
+   {
+    "step": "3D unit programs from each player's disc",
+    "status": "done",
+    "detail": "The repo now holds only where the 3D unit's programs are in the game program (tools/vu1_recipe.txt, offsets, no code). The build rebuilds them from your disc in seconds: all 1,858 translated blocks come back byte for byte, so everyone gets full speed without playing first."
+   },
+   {
+    "step": "Textures in one step on every system",
+    "status": "done",
+    "detail": "The texture decoder no longer needs zlib (Python writes the PNGs, byte-identical) and builds on Windows; tools/build.py --textures extracts and upscales with Upscayl. The noise and sign lists are in the repo as hashes only."
    },
    {
     "step": "First test on your Windows PC",
@@ -602,6 +612,12 @@
    "area": "Platforms",
    "change": "The engine builds on Windows (clang-cl) and Linux: OpenGL through raylib's loader on every system, XInput vibration on Windows, Mac-only code guarded; tools/build.py, launch.py and card.py replace the shell scripts there",
    "effect": "The repo builds the game on Mac, Windows and Linux with the same code; the Mac version draws exactly as before"
+  },
+  {
+   "when": "2026-12-19T10:25:00+01:00",
+   "area": "Platforms",
+   "change": "The build rebuilds the 3D unit's programs from the player's own disc (the repo holds only their places in the game program) and translates them; the texture decoder builds on Windows; tools/build.py --textures makes the upscaled textures on any system",
+   "effect": "A fresh clone on Mac, Windows or Linux gets the full-speed 3D code and the texture pack without playing first or copying files from a Mac; your Mac build is byte for byte the same"
   }
  ],
  "backlog": [
@@ -757,6 +773,12 @@
    "status": "done",
    "added": "2026-12-18",
    "detail": "Added 2026-12-18 with your OK: anyone with the disc can build from the repo."
+  },
+  {
+   "item": "Full speed and textures for everyone from the repo",
+   "status": "done",
+   "added": "2026-12-19",
+   "detail": "3D unit programs rebuilt from each player's disc (tools/vu1_recipe.txt); textures with tools/build.py --textures on every system."
   }
  ],
  "milestones": [

@@ -7,7 +7,7 @@
    "detail": "Upstream PS2Recomp is Windows-first; our additions had Mac-only bits: the OpenGL header, two Unix headers, a date function, file paths, vibration.",
    "task": "Windows and Linux builds",
    "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
-   "updated": "2026-12-18T15:12:00+01:00"
+   "updated": "2026-12-19T10:25:00+01:00"
   },
   {
    "order": 2,
@@ -16,7 +16,7 @@
    "detail": "OpenGL through raylib's loader everywhere, XInput vibration on Windows, the Unix-only code guarded, paths fixed. The Mac draws exactly as before.",
    "task": "Windows and Linux builds",
    "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
-   "updated": "2026-12-18T15:12:00+01:00"
+   "updated": "2026-12-19T10:25:00+01:00"
   },
   {
    "order": 3,
@@ -25,7 +25,7 @@
    "detail": "The engine, the 3D unit's programs and a sample of the game code compile for Intel/AMD (x86-64) with the Mac's compiler.",
    "task": "Windows and Linux builds",
    "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
-   "updated": "2026-12-18T15:12:00+01:00"
+   "updated": "2026-12-19T10:25:00+01:00"
   },
   {
    "order": 4,
@@ -34,16 +34,34 @@
    "detail": "tools/build.py builds everything on any system (and makes Manhunt.bat on Windows); tools/launch.py starts the game. Both tested on the Mac.",
    "task": "Windows and Linux builds",
    "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
-   "updated": "2026-12-18T15:12:00+01:00"
+   "updated": "2026-12-19T10:25:00+01:00"
   },
   {
    "order": 5,
+   "step": "3D unit programs from each player's disc",
+   "status": "done",
+   "detail": "The repo now holds only where the 3D unit's programs are in the game program (tools/vu1_recipe.txt, offsets, no code). The build rebuilds them from your disc in seconds: all 1,858 translated blocks come back byte for byte, so everyone gets full speed without playing first.",
+   "task": "Windows and Linux builds",
+   "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
+   "updated": "2026-12-19T10:25:00+01:00"
+  },
+  {
+   "order": 6,
+   "step": "Textures in one step on every system",
+   "status": "done",
+   "detail": "The texture decoder no longer needs zlib (Python writes the PNGs, byte-identical) and builds on Windows; tools/build.py --textures extracts and upscales with Upscayl. The noise and sign lists are in the repo as hashes only.",
+   "task": "Windows and Linux builds",
+   "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
+   "updated": "2026-12-19T10:25:00+01:00"
+  },
+  {
+   "order": 7,
    "step": "First test on your Windows PC",
    "status": "next",
    "detail": "You install the tools, copy your game files, run the build and send recomp/build.log.",
    "task": "Windows and Linux builds",
    "why": "You want the game on Mac, Windows and Linux from the repo, with your Windows PC (RTX 2080 Ti) as the first test.",
-   "updated": "2026-12-18T15:12:00+01:00"
+   "updated": "2026-12-19T10:25:00+01:00"
   }
  ],
  "meta": [
@@ -59,7 +77,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-18T14:12:53Z"
+   "value": "2026-12-19T09:13:48Z"
   }
  ]
 }

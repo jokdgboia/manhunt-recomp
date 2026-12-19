@@ -1,6 +1,12 @@
 {
  "rows": [
   {
+   "when": "2026-12-19T10:25:00+01:00",
+   "area": "Platforms",
+   "change": "The build rebuilds the 3D unit's programs from the player's own disc (the repo holds only their places in the game program) and translates them; the texture decoder builds on Windows; tools/build.py --textures makes the upscaled textures on any system",
+   "effect": "A fresh clone on Mac, Windows or Linux gets the full-speed 3D code and the texture pack without playing first or copying files from a Mac; your Mac build is byte for byte the same"
+  },
+  {
    "when": "2026-12-18T15:12:00+01:00",
    "area": "Platforms",
    "change": "The engine builds on Windows (clang-cl) and Linux: OpenGL through raylib's loader on every system, XInput vibration on Windows, Mac-only code guarded; tools/build.py, launch.py and card.py replace the shell scripts there",
@@ -584,7 +590,7 @@
   },
   {
    "label": "Generated",
-   "value": "2026-12-18T14:12:53Z"
+   "value": "2026-12-19T09:13:48Z"
   }
  ]
 }

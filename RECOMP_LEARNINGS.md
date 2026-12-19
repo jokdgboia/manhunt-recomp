@@ -832,6 +832,15 @@ at run time and was interpreted. The same idea works for it:
    the game you care about once. Manhunt: 60 images, but only **1,858 distinct blocks /
    15,040 instruction pairs**. The level added no new blocks after the intro, so coverage
    converges fast.
+   **Ship it as a recipe, not as code:** the images are the game's code, but every
+   byte of Manhunt's is somewhere in the ELF (RenderWare uploads microcode from DMA
+   chains in the program: 0x800-byte MPG runs with 8-byte tags between them).
+   `tools/vu1_recipe.py make recomp/vu1capture` writes `tools/vu1_recipe.txt`: per image,
+   (image offset, ELF offset, length) copies (622 for 60 images, longest match first)
+   and the entry points, plus the ELF's size and SHA-1. Every build rebuilds the
+   images from the player's own ELF (`vu1_aot.py --recipe`, in tools/build.py),
+   byte for byte; another ELF version stops with code 3 and the game interprets. Remake
+   the recipe after every new capture.
 2. **Generate:** `python3 tools/vu1_aot.py recomp/vu1capture PS2Recomp/ps2xRuntime/src/lib/vu/aot --parts 16`
    finds every block reachable through static branches (a block ends after the delay slot
    of the first branch or E bit, max 256 pairs) and writes C++ (~17 MB for Manhunt; compiles
@@ -1959,3 +1968,29 @@ build Mac-only, and how it was found without a Windows or Linux machine:
   "large and regenerable", but regenerating needs Ghidra and a JDK: it is in the repo
   since 2026-12-18 (the player agreed; addresses and generated names, no game code).
   Check what a fresh clone lacks before saying "anyone can build it".
+
+### Everything from the player's own disc (2026-12-19)
+
+The repo can't hold anything made from the game (code, textures), yet a fresh clone
+should build the full game: speed and textures included. What made that work:
+- **Generated code as a recipe of addresses.** The VU1 blocks (48 MB of C++ made from
+  captured microcode) became `tools/vu1_recipe.txt`, 874 lines of offsets (see section 9).
+  All 1,858 blocks come back exactly; `vu1_aot.py` writes a file only when its text
+  changed, so running it on every build (1.6 s) recompiles nothing.
+- **A C++ helper without libraries:** the texture decoder (`txd_textures.cpp`) used
+  zlib for its PNGs, which Windows lacks. It now writes raw pixels (`<hash>.rgba`) and
+  `textures.py` writes the PNGs with Python's own `zlib`: the 2,395 pictures came out
+  byte-identical. On Windows it is built with clang-cl in Visual Studio's environment
+  (`tools/vs_env.py`, shared with `build.py`).
+- **Decisions about game content as hash lists:** the noise textures kept original
+  and the signs whose words the AI upscaler changes were in the texture folder, with
+  the recognized sign text as comments (game text). The repo has the hashes only
+  (`tools/textures_keep.txt`, `tools/textures_plain.txt`); `upscale` gives the listed
+  signs the plain sharpened upscale on every system (the text check that found them
+  needs macOS's Vision). Test pipelines like this in a scratch texture folder
+  (`PS2X_TEXTURE_DIR`) with a stand-in upscaler (`UPSCALER=` a script that resizes):
+  the player's pack is never touched.
+- **One opt-in step for the heavy part:** `tools/build.py --textures` (extract, then
+  `upscale --only-new` if Upscayl is installed; 25 minutes on an M4). The upscaler's
+  per-tile output goes to a file and a count of finished pictures is printed every
+  30 s, so `recomp/build.log` stays readable.

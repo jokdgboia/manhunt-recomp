@@ -44,9 +44,16 @@ damage overlays, whose transparency changes every frame, and read-backs of the
 screen), which are not worth a picture.
 
 Needs Pillow (python3 -m pip show pillow); "extract" builds tools/txd_textures.cpp
-with clang++ (Xcode command line tools). The texture folder is game content and
-stays out of git. PS2X_TEXTURE_DIR overrides the folder (as for the game),
-PS2X_GAME_DIR the game's files (recomp/game).
+with clang++ or g++ (macOS, Linux) or Visual Studio's clang-cl (Windows). The
+texture folder is game content and stays out of git. PS2X_TEXTURE_DIR overrides the
+folder (as for the game), PS2X_GAME_DIR the game's files (recomp/game).
+"python tools/build.py --textures" runs extract and "upscale --only-new" for you.
+
+Two lists come with the repository (hashes only): tools/textures_keep.txt, textures
+always drawn as the original (noise: upscalers paint patterns into it), added to
+the folder's keep_original.txt; and tools/textures_plain.txt, signs whose words the
+AI upscaler changes, which "upscale" gives a plain sharpened upscale (on every
+system; the text check that found them needs macOS).
 
 "upscale" uses an upscaler that is already installed (it installs nothing): the
 Real-ESRGAN command-line tool (realesrgan-ncnn-vulkan, on the PATH or in
@@ -63,6 +70,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FOLDER = os.environ.get('PS2X_TEXTURE_DIR') or os.path.join(ROOT, 'recomp', 'textures')
@@ -74,6 +82,8 @@ REPLACE = os.path.join(FOLDER, 'replace')
 TEST = os.path.join(REPLACE, '_test')
 KEEP = os.path.join(FOLDER, 'keep_original.txt')
 TEXT_PLAIN = os.path.join(FOLDER, 'text_plain.txt')
+REPO_KEEP = os.path.join(ROOT, 'tools', 'textures_keep.txt')
+REPO_PLAIN = os.path.join(ROOT, 'tools', 'textures_plain.txt')
 NAME = re.compile(r'^([0-9a-fA-F]{16})')
 MAX_SIDE = 2048  # largest picture worth keeping (the game's 4x picture is 2048 wide)
 
@@ -201,16 +211,27 @@ def index_rows():
     return rows
 
 
-def kept():
-    """Hashes whose original texture is always drawn (keep_original.txt)."""
+def hashes_in(path):
+    """The texture names listed in a file (one per line; # starts a comment)."""
     out = set()
-    if os.path.exists(KEEP):
-        with open(KEEP) as f:
+    if os.path.exists(path):
+        with open(path) as f:
             for line in f:
                 m = NAME.match(line.strip())
                 if m:
                     out.add(m.group(1).lower())
     return out
+
+
+def kept():
+    """Hashes whose original texture is always drawn (keep_original.txt and the
+    repository's tools/textures_keep.txt)."""
+    return hashes_in(KEEP) | hashes_in(REPO_KEEP)
+
+
+def repo_plain():
+    """Signs whose words the AI upscaler changes (tools/textures_plain.txt)."""
+    return hashes_in(REPO_PLAIN)
 
 
 def size_of(path):
@@ -267,24 +288,48 @@ def txd_tool():
     source = os.path.join(ROOT, 'tools', 'txd_textures.cpp')
     engine = os.path.join(ROOT, 'PS2Recomp', 'ps2xRuntime')
     memory = os.path.join(engine, 'src', 'lib', 'gs', 'ps2_gs_memory.cpp')
-    binary = os.path.join(FOLDER, '.bin', 'txd_textures')
-    inputs = [source, memory, os.path.join(engine, 'include', 'runtime', 'gs', 'ps2_gs_memory.h')]
+    binary = os.path.join(FOLDER, '.bin', 'txd_textures' + ('.exe' if sys.platform == 'win32' else ''))
+    include = os.path.join(engine, 'include')
+    inputs = [source, memory, os.path.join(include, 'runtime', 'gs', 'ps2_gs_memory.h')]
     if not all(os.path.exists(p) for p in inputs):
         raise SystemExit('the engine sources (PS2Recomp/ps2xRuntime) are needed to decode textures exactly as it does')
     if not os.path.exists(binary) or os.path.getmtime(binary) < max(os.path.getmtime(p) for p in inputs):
-        if sys.platform == 'win32':
-            raise SystemExit('The texture decoder (tools/txd_textures.cpp, which needs zlib) is not built on '
-                             'Windows yet: copy recomp/textures/files from a Mac or Linux computer that ran '
-                             '"textures.py extract" (the pictures and index.csv are the same everywhere).')
-        compiler = shutil.which('clang++') or shutil.which('g++') or shutil.which('c++')
-        if not compiler:
-            raise SystemExit('a C++ compiler (clang++ or g++) is needed to build the texture decoder')
         os.makedirs(os.path.dirname(binary), exist_ok=True)
-        cmd = [compiler, '-std=c++20', '-O2', '-w', '-I', os.path.join(engine, 'include'),
-               source, memory, '-lz', '-o', binary]
-        if subprocess.run(cmd).returncode != 0:
+        env = cwd = None
+        if sys.platform == 'win32':
+            import vs_env
+            try:
+                vs_path, env = vs_env.visual_studio()
+                compiler = vs_env.clang_cl(vs_path)
+            except vs_env.Missing as missing:
+                raise SystemExit(f'the texture decoder is built with Visual Studio\'s clang-cl: {missing}')
+            cmd = [compiler, '/nologo', '/std:c++20', '/O2', '/EHsc', '/w', '/I' + include, source, memory,
+                   '/Fe' + binary]
+            cwd = os.path.dirname(binary)  # where its .obj files go
+        else:
+            compiler = shutil.which('clang++') or shutil.which('g++') or shutil.which('c++')
+            if not compiler:
+                raise SystemExit('a C++ compiler (clang++ or g++) is needed to build the texture decoder')
+            cmd = [compiler, '-std=c++20', '-O2', '-w', '-I', include, source, memory, '-o', binary]
+        if subprocess.run(cmd, env=env, cwd=cwd).returncode != 0:
             raise SystemExit('tools/txd_textures.cpp did not build')
     return binary
+
+
+def write_png(path, width, height, pixels):
+    """An 8-bit RGBA PNG from width * height * 4 bytes (Python's own zlib)."""
+    import struct
+    import zlib
+    stride = width * 4
+    rows = b''.join(b'\0' + pixels[y * stride:(y + 1) * stride] for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xFFFFFFFF)
+    png = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0))
+           + chunk(b'IDAT', zlib.compress(rows, 6)) + chunk(b'IEND', b''))
+    with open(path + '.tmp', 'wb') as f:
+        f.write(png)
+    os.replace(path + '.tmp', path)
 
 
 def cmd_extract(_args):
@@ -309,6 +354,20 @@ def cmd_extract(_args):
             continue
         rows.append({'hash': h, 'width': w, 'height': hh, 'max_alpha': alpha, 'format': formats.get(psm, psm),
                      'file': file, 'name': name})
+    # The decoder wrote the new pictures' pixels (<hash>.rgba): PNGs from them.
+    sizes = {row['hash']: (int(row['width']), int(row['height'])) for row in rows}
+
+    def to_png(h):
+        raw_path = os.path.join(FILES, h + '.rgba')
+        with open(raw_path, 'rb') as f:
+            pixels = f.read()
+        w, hh = sizes.get(h, (0, 0))
+        if w and len(pixels) == w * hh * 4:
+            write_png(os.path.join(FILES, h + '.png'), w, hh, pixels)
+        os.remove(raw_path)
+    pending = [n[:-5] for n in os.listdir(FILES) if n.endswith('.rgba')]
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        list(pool.map(to_png, pending))
     with open(os.path.join(FILES, 'index.csv'), 'w', newline='') as f:
         writer = csv.DictWriter(f, fieldnames=['hash', 'width', 'height', 'max_alpha', 'format', 'file', 'name'])
         writer.writeheader()
@@ -514,10 +573,12 @@ def cmd_upscale(args):
         d = {**dumped(), **d}
     if not d:
         raise SystemExit('files/ is empty: run "python3 tools/textures.py extract" first')
-    todo = {h: p for h, p in d.items() if h not in kept() and h not in text_plain()}
+    signs = text_plain() | repo_plain()
+    todo = {h: p for h, p in d.items() if h not in kept() and h not in signs}
     if '--only-new' in args:
         have = replaced()
         todo = {h: p for h, p in todo.items() if h not in have}
+    plain_signs(d, scale)
     if not todo:
         print('every texture has a picture already')
         return
@@ -532,13 +593,44 @@ def cmd_upscale(args):
             cmd += ['-m', models]
         if model:
             cmd += ['-n', model]
-        print(f'upscaling {len(todo)} textures {scale}x with {os.path.basename(binary)}' + (f' ({model})' if model else ''))
-        result = subprocess.run(cmd)
-        if result.returncode != 0:
-            raise SystemExit(f'the upscaler stopped with code {result.returncode}; nothing was imported')
+        print(f'upscaling {len(todo)} textures {scale}x with {os.path.basename(binary)}' + (f' ({model})' if model else ''),
+              flush=True)
+        # Its output (a line per tile) goes to a file; the count of finished pictures here.
+        log_path = os.path.join(work, 'upscaler.log')
+        with open(log_path, 'w') as log:
+            proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+            shown = time.monotonic()
+            while proc.poll() is None:
+                time.sleep(1)
+                if time.monotonic() - shown >= 30:
+                    print(f'  {len(os.listdir(out))} of {len(todo)} done', flush=True)
+                    shown = time.monotonic()
+        if proc.returncode != 0:
+            with open(log_path, errors='replace') as log:
+                print(log.read()[-3000:])
+            raise SystemExit(f'the upscaler stopped with code {proc.returncode}; nothing was imported')
         import_folder(out)
     # Signs: the upscaler invents letters in small text. Check what was just made.
     check_text(sorted(todo))
+
+
+def plain_signs(d, scale):
+    """Signs the AI upscaler gets wrong (tools/textures_plain.txt) and have no picture
+    yet: a plain sharpened upscale, listed in the folder's text_plain.txt."""
+    need_pillow()
+    have = replaced()
+    new = sorted(h for h in repo_plain() if h in d and h not in have and h not in kept())
+    if not new:
+        return
+    os.makedirs(REPLACE, exist_ok=True)
+    for h in new:
+        plain_upscale(d[h], os.path.join(REPLACE, h + '.png'), scale)
+    lines = open(TEXT_PLAIN).read().splitlines() if os.path.exists(TEXT_PLAIN) else [
+        '# Textures with text whose picture is a plain sharpened upscale (tools/textures.py text):',
+        '# the upscaler changed their words. upscale leaves them as they are.']
+    lines += [f'{h}  # from tools/textures_plain.txt' for h in new]
+    open(TEXT_PLAIN, 'w').write('\n'.join(lines) + '\n')
+    print(f'{len(new)} signs upscaled plainly so their text reads as drawn (tools/textures_plain.txt)')
 
 
 def cmd_keep(args):
@@ -620,6 +712,10 @@ def text_plain():
 
 def ocr_tool():
     """macOS's own text recognition (Vision) through tools/ocr_text.swift, built once."""
+    if sys.platform != 'darwin':
+        print('text check skipped: it uses macOS\'s text recognition (the signs known to need it are in '
+              'tools/textures_plain.txt)')
+        return None
     source = os.path.join(ROOT, 'tools', 'ocr_text.swift')
     binary = os.path.join(FOLDER, '.bin', 'ocr_text')
     if not os.path.exists(binary) or os.path.getmtime(binary) < os.path.getmtime(source):

@@ -1,0 +1,10 @@
+# Textures drawn as the original: tools/textures.py upscale and import skip them
+# (with the texture folder's own keep_original.txt). Noise and similar textures,
+# which upscalers paint patterns into; ff96343ec844c031 is the TV static between
+# scenes (32x32 random pixels).
+ff96343ec844c031
+3a1c02612fdb6071
+14b100e0862ee524
+39cf88a4e9745db9
+e3c1b323391d8243
+e9a243140f39409d
