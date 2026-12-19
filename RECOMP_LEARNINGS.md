@@ -1683,6 +1683,17 @@ never used the upscaled files (they were a preview set), so nothing in the runti
   `register_functions.cpp` `--skip-worktree`; exclude `src/lib/vu/aot/` in
   `.git/info/exclude`. A clean checkout still builds (empty VU1 block table fallback).
 - Never commit the disc image or anything generated from it.
+- **One engine for several games (2026-12-19):** the fork's `main` holds general work
+  and each game has a branch of `main` plus its override file (see the fork's README
+  and `NEW_GAME.md`). General fixes go to `main` first (a second checkout in
+  `PS2Recomp/.worktrees/main`), then `main` is merged into the game branch. Check
+  that `git diff main <game>-recomp` lists only the override file, and grep `main`
+  for the game's addresses before publishing: four debugging traces from past
+  investigations were still keyed to Manhunt's return addresses and IOP service id
+  in general files (491 of 2,769 lines of a play log; one wrote a 4.5 MB memory dump
+  into the game folder). The patch the build applies is still
+  `git diff e563698 manhunt-recomp`; test it on a clean `git archive e563698` copy
+  (`git apply` there, then `diff -r` against `git archive manhunt-recomp`).
 
 ## 14. In progress / open
 

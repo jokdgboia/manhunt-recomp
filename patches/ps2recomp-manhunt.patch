@@ -1,3 +1,277 @@
+diff --git a/.gitignore b/.gitignore
+index f91d3ae..1a1873c 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -19,6 +19,8 @@ ps2xRuntime/src/runner/ps2_recompiled_functions.cpp
+ ps2xRuntime/src/runner/register_functions.cpp
+ ps2xRuntime/output
+ ps2xRuntime/src/runner
++# VU1 microcode translated from a game (tools/vu1_aot.py): game content
++ps2xRuntime/src/lib/vu/aot/
+ android/app/.cxx/
+ android/local.properties
+ android/.gradle/ 
+diff --git a/NEW_GAME.md b/NEW_GAME.md
+new file mode 100644
+index 0000000..9a05ffb
+--- /dev/null
++++ b/NEW_GAME.md
+@@ -0,0 +1,229 @@
++# Starting a new game
++
++A checklist for recompiling another PS2 game with this fork. It condenses what the
++first full game (Manhunt, branch `manhunt-recomp`) taught. The details, numbers and
++dead ends are in that project's notes:
++
++* [RECOMP_LEARNINGS.md](https://github.com/jokdgboia/manhunt-recomp/blob/main/RECOMP_LEARNINGS.md):
++  engine bugs already fixed (section 3), **symptom → likely cause** (section 4), every
++  test switch (section 5), performance (sections 6, 9-11)
++* [manhunt-recomp/tools](https://github.com/jokdgboia/manhunt-recomp/tree/main/tools):
++  the scripts named below. Copy the ones you need into the new game's repo and change
++  the game's names in them.
++
++## 0. Ground rules
++
++* **Your own disc only.** Work from an image of a disc you own.
++* **No game content in git, ever:** disc images, extracted files, the generated C++
++  (`ps2xRuntime/src/runner/*` except the override file, `ps2_recompiled_*.h`), VU1
++  translations (`src/lib/vu/aot/`), textures, save files, screenshots, movies.
++  `.gitignore` already covers the generated paths.
++* **Game-specific code goes in one override file** on the game's branch (step 6),
++  never on `main`.
++* **Install nothing without asking**, and only official builds (Homebrew, vendor sites).
++* **macOS:** test runs must not wake the display. Keep the Mac awake with
++  `caffeinate -i` only (`-d` and `-u` wake a TV on HDMI).
++
++## 1. Folders and repos
++
++```
++<game>.nosync/            .nosync keeps iCloud away from build output
++  <Game>.iso              your disc image (never committed)
++  PS2Recomp/              this fork, on branch <game>-recomp
++  tools/                  copied from manhunt-recomp, adapted
++  extracted/ps2/          the boot program (ELF)
++  recomp/game/            the disc's files: the runner's working directory
++  recomp/ghidra/          function map and translator config
++```
++
++```sh
++mkdir ~/Desktop/<game>.nosync && cd ~/Desktop/<game>.nosync
++git init                     # the game's own repo: tools, notes, config
++git clone https://github.com/jokdgboia/PS2Recomp.git PS2Recomp
++git -C PS2Recomp remote add upstream https://github.com/ran-j/PS2Recomp.git
++git -C PS2Recomp checkout -b <game>-recomp main
++```
++
++Check `git config user.name` / `user.email` in both repos before the first commit.
++
++## 2. Get the program off the disc
++
++```sh
++python3 tools/iso9660.py <Game>.iso cat /SYSTEM.CNF          # names the boot ELF
++python3 tools/iso9660.py <Game>.iso extract /SLUS_xxx.xx extracted/ps2
++python3 tools/iso9660.py <Game>.iso extract-all recomp/game
++```
++
++The runner reads game files relative to `recomp/game`, and gets the image as its
++second argument for games that read raw sectors.
++
++## 3. Function map
++
++Build the analyzer and the translator first:
++
++```sh
++cmake -S PS2Recomp -B PS2Recomp/out/build -DCMAKE_BUILD_TYPE=Release   # M4: -DPS2X_TARGET_CPU=apple-m4
++cmake --build PS2Recomp/out/build --target ps2_recomp ps2_analyzer -j8
++```
++
++1. **Analyzer** (fast, names Sony library functions):
++   `PS2Recomp/out/build/ps2xAnalyzer/ps2_analyzer extracted/ps2/SLUS_xxx.xx recomp/config.toml`
++2. **Ghidra** (better function boundaries): Ghidra and a JDK from the official sites,
++   plus a PS2 (Emotion Engine) processor extension. Import the ELF, let auto-analysis
++   finish, run `PS2Recomp/ps2xRecomp/tools/ghidra/ExportPS2Functions.java` from the
++   Script Manager; it asks where to write a TOML config and a functions CSV
++   (`recomp/ghidra/`).
++3. **Merge** them: `tools/merge_stubs.py` keeps Ghidra's boundaries (capping functions
++   that run past the next one, adding code Ghidra left undecoded) and the analyzer's
++   library names. Change the file names at its top.
++
++Keep `patch_cop0 = true`, `patch_cache = true` and `single_file_output = false` in the
++config's `[general]` section.
++
++## 4. Translate and build
++
++```sh
++PS2Recomp/out/build/ps2xRecomp/ps2_recomp recomp/ghidra/<game>_merged.toml > recomp/recomp.log
++sh tools/sync_runner.sh
++cmake --build PS2Recomp/out/build --target ps2EntryRunner -j8
++```
++
++* `sync_runner.sh` copies only changed files (by content), so one changed function
++  doesn't rebuild ~2,400 unity batches. It never deletes, so your override file stays.
++* The first build takes 10-15 minutes. Editing a header included by the generated code
++  (`ps2_runtime.h`, `ps2_runtime_macros.h`, `runtime/ps2_vu1.h`) rebuilds everything:
++  batch such edits, and keep new state in `.cpp` files.
++* `tools/build.py` in manhunt-recomp does all of this on macOS, Windows and Linux; adapt
++  it once the steps work by hand.
++
++## 5. First boot
++
++```sh
++python3 tools/run_boot.py 60 recomp/boot1.log     # change ELF and ISO names at its top
++```
++
++`run_boot.py` runs the game for N seconds under a pseudo-terminal, so no log line is
++lost. Work in this order, one layer at a time:
++
++1. **Boot to the first picture.** Hangs here are usually an IOP call that never
++   returns (`PS2X_RPC_TRACE=1`, `PS2X_FIO_TRACE_FROM=0`), or a module the game expects.
++2. **Logos and menus:** display registers, controller, memory card (`[MC]` lines).
++3. **Movies:** `PS2X_SKIP_MOVIES=1` gets past them while something else is broken.
++4. **In-game 3D:** garbage geometry → MMI instructions; black 3D with a working HUD →
++   a NaN from one FPU instruction. Peek memory with `PS2X_PEEKV`.
++5. **Sound**, then **saves and loads**, then **speed** (step 7).
++
++For every symptom, check section 4 of the learnings first: most first-boot problems
++already have an entry there. Known engine gap: the VU0 macro ops `VDIV`, `VSQRT` and
++`VRSQRT` are still wrong (Manhunt doesn't use them).
++
++## 6. The game's override file
++
++One file, `PS2Recomp/ps2xRuntime/src/runner/<game>_overrides.cpp`, committed on the
++game's branch. Runner sources are globbed, so it links without CMake changes.
++
++```cpp
++#include "game_overrides.h"
++#include "ps2_runtime.h"
++
++#include <cstdio>
++
++namespace
++{
++    constexpr uint32_t kSomeFunction = 0x00123456u; // a guest function's address
++    PS2Runtime::RecompiledFunction g_originalSomeFunction = nullptr;
++
++    // Same signature as every translated function.
++    void someFunction(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
++    {
++        std::fprintf(stderr, "[mygame] someFunction(a0=0x%x)\n", getRegU32(ctx, 4));
++        g_originalSomeFunction(rdram, ctx, runtime); // then run the game's own code
++    }
++
++    void applyMyGame(PS2Runtime &runtime)
++    {
++        g_originalSomeFunction = runtime.lookupFunction(kSomeFunction);
++        if (g_originalSomeFunction)
++            runtime.registerFunction(kSomeFunction, &someFunction);
++    }
++}
++
++// Name, boot ELF, entry point and CRC32 of the ELF (0 = don't check).
++PS2_REGISTER_GAME_OVERRIDE("My Game (NTSC-U)", "SLUS_xxx.xx", 0u, 0u, &applyMyGame)
++```
++
++Rules learned the hard way:
++
++* **A replacement that doesn't call the original must return like `jr ra`:** set the
++  result in `ctx->r[2]` and `ctx->pc = getRegU32(ctx, 31)`. Otherwise the dispatcher
++  can call it again and again, and the game freezes.
++* **Tail calls (`j func`) become direct C++ calls,** so a hook on `func` doesn't see
++  them. Hook the caller, or patch the call site.
++* Functions other files use must be at global scope, not in the anonymous namespace.
++* Give every change an environment switch to turn it off (`PS2X_<GAME>_<THING>=0`) and
++  a one-line `[<game>]` log message, so A/B runs and bug reports are easy.
++
++## 7. Speed
++
++* **Translate the VU1 programs** (about 2x on 3D-heavy scenes): run once with
++  `PS2X_VU1CAPTURE=$PWD/recomp/vu1capture`, playing the parts you care about, then
++  `python3 tools/vu1_aot.py recomp/vu1capture PS2Recomp/ps2xRuntime/src/lib/vu/aot` and
++  rebuild. Untranslated code falls back to the interpreter, so it is always correct.
++  `PS2X_VU1AOT_CHECK=16` compares translated blocks with the interpreter;
++  `tools/vu1_recipe.py` lets every build rebuild them from the player's own disc.
++* **Measure per game frame, not by eye:** `PS2X_FRAMELOG` (the 3D unit's time on the
++  host and on a PS2), `[perf]` lines every 2 s, `PS2X_GSLOAD=1` (drawing cost).
++  `tools/perf.py` plays fixed stretches the same way every time to compare builds.
++* **Optional:** profile-guided builds: configure with `-DPS2X_PGO=generate`, play,
++  merge the counts, then `-DPS2X_PGO=use -DPS2X_PGO_PROFILE=<file>.profdata`.
++
++## 8. Test harness
++
++Scripted runs make bugs reproducible and catch regressions:
++
++* `PS2X_AUTOPRESS="v880:X,v1200:ST,v1500:LU:60"`: button presses at game frames
++  (vsyncs), so runs match whatever the host speed. Buttons `X O S T` (cross, circle,
++  square, triangle), `ST SE`, d-pad `U D L R`, `L1 R1 L2 R2`; sticks `LU LD LL LR`,
++  `RU RD RL RR`; the optional third field is how long, in vsyncs.
++* `PS2X_SHOTS=1 PS2X_SHOT_VSYNC="2500,3300"`: screenshots at exact frames;
++  `PS2X_SHOT_WINDOW=1` also saves the scaled window picture.
++* `PS2X_MC_ROOT=<copy of a card>`: every test on a copy of a memory-card snapshot
++  (`tools/card.sh save NAME`), never on the player's card.
++* Save states: F5/F9 in play; `PS2X_SAVESTATE_DIR`, `_SLOT`, `_AT="load:25"` in tests.
++* `tools/regress.py`: routes = card + presses + shot frames, compared with approved
++  pictures after every engine change.
++
++Debugging switches used most: `PS2X_WRITEWATCH=addr,secs` (who writes a word),
++`PS2X_WATCHV` (words every frame), `PS2X_RAMDUMP`, `PS2X_CALLPROFILE` (which functions
++run), `PS2X_THREADS_AT`, `PS2X_PAD_TRACE`, `PS2X_FRAMEDUMP`, `PS2X_VU1STATS`.
++
++## 9. Features already in the engine
++
++Turn these on once the game runs correctly:
++
++* **Sharper picture:** the GPU redraw (`PS2X_HIRES=4`). Compare against the PS2-sized
++  picture (`PS2X_GPU_ONLY=0`) when something looks wrong in one only.
++* **Texture packs:** `PS2X_TEXTURE_DUMP=1` collects textures while playing;
++  `PS2X_TEXTURE_PACK` / `PS2X_TEXTURE_DIR` load replacements. Reading every texture
++  straight from the game files (`tools/textures.py extract`) works for RenderWare games
++  only.
++* **Save-state slots, controller vibration, keyboard controls file** (`PS2X_KEYMAP`),
++  fullscreen, and a Mac app (`tools/make_app.sh`, `tools/launch.sh`).
++* **Widescreen** depends on the game: a game option or a camera patch in the override
++  file. The engine's redraw already keeps 4:3 screens and the HUD in shape.
++
++## 10. Git workflow
++
++* **General fixes** (would help any game): commit on `main`, then merge `main` into the
++  game branch. Keep a second checkout of `main` for this:
++  `git -C PS2Recomp worktree add .worktrees/main main` (add `.worktrees/` to
++  `.git/info/exclude`). If a fix was made and tested on the game branch first,
++  `git cherry-pick -x` it onto `main`, then merge `main` back.
++* **Game-only changes:** commit on `<game>-recomp`.
++* **Upstream:** to take newer PS2Recomp work, merge `upstream/main` into `main`, then
++  retest every game branch before merging `main` into it.
++* **The game's repo** holds tools, notes, configs and the function map (useful to keep:
++  regenerating it needs Ghidra). Its README tells players to clone this fork at the
++  game's branch.
++* Commit after each verified step; the history becomes the record of how the game was
++  brought up.
+diff --git a/README.md b/README.md
+index 75ec604..070f534 100644
+--- a/README.md
++++ b/README.md
+@@ -4,6 +4,21 @@
+ 
+ Also check our [WIKI](https://github.com/ran-j/PS2Recomp/wiki)
+ 
++### About this fork
++
++This fork adds runtime work done while bringing a full game up on macOS (Apple
++silicon); it also builds on Windows and Linux.
++
++* `main`: upstream PS2Recomp (from commit `e563698`) plus general fixes and features
++  any game can use: a higher-resolution GPU redraw, VU1 ahead-of-time translation,
++  texture packs, save-state slots, controller vibration, and timing, DMA, sound and
++  movie fixes.
++* One branch per game (for example `manhunt-recomp`): `main` plus that game's override
++  file in `ps2xRuntime/src/runner/`, registered with `PS2_REGISTER_GAME_OVERRIDE`.
++* General fixes land on `main` first and are merged into each game branch. A new game
++  starts as a branch from `main`: see [NEW_GAME.md](NEW_GAME.md).
++* No game content (generated code, VU1 translations, textures, disc images) is committed.
++
+ 
+ This project statically recompiles PS2 ELF binaries into C++ and provides a runtime to execute the generated code.
+ 
 diff --git a/ps2xIOP/CMakeLists.txt b/ps2xIOP/CMakeLists.txt
 index f8d3e44..580eb0d 100644
 --- a/ps2xIOP/CMakeLists.txt
@@ -6933,7 +7207,7 @@ index 0000000..f971756
 +
 +#endif
 diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
-index c5e31c4..c2d5a97 100644
+index c5e31c4..6d0cbfc 100644
 --- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
 @@ -1,9 +1,46 @@
@@ -7238,7 +7512,7 @@ index c5e31c4..c2d5a97 100644
  EeScheduler::EeScheduler(PS2Runtime &runtime)
      : m_runtime(runtime)
  {
-@@ -152,14 +437,156 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
+@@ -152,14 +437,140 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
      publishSnapshot();
  }
  
@@ -7372,22 +7646,6 @@ index c5e31c4..c2d5a97 100644
 +            }
 +            regs << " path3Masked=" << memory.m_path3Masked;
 +            std::cerr << regs.str() << std::endl;
-+            // The game's double-buffered drawing-list state (Manhunt: gp-0x42b0..gp-0x4240).
-+            if (const GuestThread *main = thread(kMainThreadId))
-+            {
-+                const uint32_t gp = getRegU32(&main->context, 28);
-+                std::ostringstream words;
-+                words << std::hex << "[freeze] gp=0x" << gp << " words from gp-0x42b0:";
-+                for (uint32_t offset = 0x42B0u; offset >= 0x4240u; offset -= 4u)
-+                {
-+                    const uint32_t physical = (gp - offset) & 0x1FFFFFFFu;
-+                    uint32_t value = 0u;
-+                    if (m_rdram && physical + 4u <= PS2_RAM_SIZE)
-+                        std::memcpy(&value, m_rdram + physical, sizeof(value));
-+                    words << " " << value;
-+                }
-+                std::cerr << words.str() << std::endl;
-+            }
 +        }
 +        if (!asyncHeldBy(diContext(), m_eeCycle))
 +        {
@@ -7396,7 +7654,7 @@ index c5e31c4..c2d5a97 100644
          if (m_stopRequested.load(std::memory_order_acquire))
          {
              break;
-@@ -234,6 +661,9 @@ void EeScheduler::run()
+@@ -234,6 +645,9 @@ void EeScheduler::run()
              {
                  GuestInvocation completed = std::move(running->invocations.back());
                  running->invocations.pop_back();
@@ -7406,7 +7664,7 @@ index c5e31c4..c2d5a97 100644
                  if (completed.onComplete)
                  {
                      try
-@@ -254,7 +684,35 @@ void EeScheduler::run()
+@@ -254,7 +668,35 @@ void EeScheduler::run()
              continue;
          }
  
@@ -7443,7 +7701,7 @@ index c5e31c4..c2d5a97 100644
          {
              GuestInvocation invocation = std::move(m_pendingInvocations.front());
              m_pendingInvocations.pop_front();
-@@ -262,6 +720,8 @@ void EeScheduler::run()
+@@ -262,6 +704,8 @@ void EeScheduler::run()
              {
                  SET_GPR_U32(&invocation.context, 29, invocationStackTop());
              }
@@ -7452,7 +7710,7 @@ index c5e31c4..c2d5a97 100644
              running->invocations.push_back(std::move(invocation));
              continue;
          }
-@@ -287,33 +747,95 @@ void EeScheduler::run()
+@@ -287,33 +731,95 @@ void EeScheduler::run()
          }
          PS2Runtime::RecompiledFunction function = m_runtime.lookupFunction(context.pc);
  
@@ -7549,7 +7807,7 @@ index c5e31c4..c2d5a97 100644
          if (m_rescheduleRequested && m_currentThreadId != 0)
          {
              GuestThread *preempted = currentThread();
-@@ -338,6 +860,13 @@ void EeScheduler::requestStop()
+@@ -338,6 +844,13 @@ void EeScheduler::requestStop()
      m_eventCv.notify_all();
  }
  
@@ -7563,7 +7821,7 @@ index c5e31c4..c2d5a97 100644
  void EeScheduler::postEvent(EeEvent event)
  {
      if (event.type == EeEventType::Stop)
-@@ -349,18 +878,76 @@ void EeScheduler::postEvent(EeEvent event)
+@@ -349,18 +862,76 @@ void EeScheduler::postEvent(EeEvent event)
      {
          std::lock_guard lock(m_eventMutex);
          m_events.push_back(event);
@@ -7641,7 +7899,7 @@ index c5e31c4..c2d5a97 100644
          return true;
      }
  
-@@ -368,6 +955,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
+@@ -368,6 +939,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
      if (nextEventCycle != 0u && m_eeCycle >= nextEventCycle)
      {
          m_checkpointPending.store(true, std::memory_order_release);
@@ -7649,7 +7907,7 @@ index c5e31c4..c2d5a97 100644
          return true;
      }
  
-@@ -381,6 +969,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
+@@ -381,6 +953,7 @@ bool EeScheduler::checkpointDue(uint32_t cycles) noexcept
      {
          m_rescheduleRequested = true;
          m_timeSliceExpired = true;
@@ -7657,7 +7915,7 @@ index c5e31c4..c2d5a97 100644
          return true;
      }
  
-@@ -392,8 +981,31 @@ void EeScheduler::accountCycles(uint32_t cycles) noexcept
+@@ -392,8 +965,31 @@ void EeScheduler::accountCycles(uint32_t cycles) noexcept
  {
      const uint64_t elapsed = std::max<uint64_t>(1u, cycles);
      m_eeCycle += elapsed;
@@ -7691,7 +7949,7 @@ index c5e31c4..c2d5a97 100644
      if (m_pendingEeTimerInterrupts != 0u)
      {
          m_checkpointPending.store(true, std::memory_order_release);
-@@ -757,6 +1369,23 @@ int EeScheduler::rotateReadyQueue(int priority, bool interruptSafe)
+@@ -757,6 +1353,23 @@ int EeScheduler::rotateReadyQueue(int priority, bool interruptSafe)
      GuestThread *self = currentThread();
      if (self && self->currentPriority == priority)
      {
@@ -7715,7 +7973,7 @@ index c5e31c4..c2d5a97 100644
          enqueueReady(*self);
          m_currentThreadId = 0;
          m_rescheduleRequested = true;
-@@ -1098,6 +1727,34 @@ int EeScheduler::cancelAlarm(int id)
+@@ -1098,6 +1711,34 @@ int EeScheduler::cancelAlarm(int id)
      return KE_OK;
  }
  
@@ -7750,7 +8008,7 @@ index c5e31c4..c2d5a97 100644
  void EeScheduler::queueInvocation(GuestInvocation invocation)
  {
      assertExecutor();
-@@ -1256,6 +1913,19 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
+@@ -1256,6 +1897,19 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
  {
      assertExecutor();
      const uint32_t mask = dmac ? m_enabledDmacMask : m_enabledIntcMask;
@@ -7770,7 +8028,7 @@ index c5e31c4..c2d5a97 100644
      if (cause < 32u && (mask & (1u << cause)) == 0u)
      {
          return;
-@@ -1273,6 +1943,20 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
+@@ -1273,6 +1927,20 @@ void EeScheduler::dispatchIrq(bool dmac, uint32_t cause)
      }
      std::sort(matching.begin(), matching.end(), [](const EeIrqHandler &left, const EeIrqHandler &right)
                { return left.order < right.order; });
@@ -7791,7 +8049,7 @@ index c5e31c4..c2d5a97 100644
      for (const EeIrqHandler &handler : matching)
      {
          GuestInvocation invocation{};
-@@ -1324,10 +2008,16 @@ uint32_t EeScheduler::setGsVSyncCallback(uint32_t callback, uint32_t gp, uint32_
+@@ -1324,10 +1992,16 @@ uint32_t EeScheduler::setGsVSyncCallback(uint32_t callback, uint32_t gp, uint32_
  {
      blockCurrent(EeWaitState{
          EeWaitReason::VSync,
@@ -7809,7 +8067,7 @@ index c5e31c4..c2d5a97 100644
  void EeScheduler::completeVSync(uint64_t tick)
  {
      assertExecutor();
-@@ -1350,6 +2040,8 @@ void EeScheduler::completeVSync(uint64_t tick)
+@@ -1350,6 +2024,8 @@ void EeScheduler::completeVSync(uint64_t tick)
          const int result = wait.fixedResult >= 0
                                 ? wait.fixedResult
                                 : static_cast<int>((tick - 1u) & 1u);
@@ -7818,7 +8076,7 @@ index c5e31c4..c2d5a97 100644
          makeReady(*waiter, result, false);
      }
      publishSnapshot();
-@@ -1740,9 +2432,36 @@ void EeScheduler::applyPendingPreemption()
+@@ -1740,9 +2416,36 @@ void EeScheduler::applyPendingPreemption()
      m_timeSliceExpired = false;
  }
  
@@ -7855,18 +8113,18 @@ index c5e31c4..c2d5a97 100644
      processDueDeadlines();
      const uint32_t timerInterrupts = m_pendingEeTimerInterrupts;
      m_pendingEeTimerInterrupts = 0u;
-@@ -1753,22 +2472,32 @@ void EeScheduler::processPendingEvents()
+@@ -1753,22 +2456,32 @@ void EeScheduler::processPendingEvents()
              dispatchIrq(false, 9u + timer);
          }
      }
 -    std::deque<EeEvent> pending;
--    {
++    if (g_queuedEvents.load(std::memory_order_seq_cst) != 0u)
+     {
 -        std::lock_guard lock(m_eventMutex);
 -        pending.swap(m_events);
 -    }
 -    for (const EeEvent &event : pending)
-+    if (g_queuedEvents.load(std::memory_order_seq_cst) != 0u)
-     {
+-    {
 -        processEvent(event);
 +        std::deque<EeEvent> pending;
 +        {
@@ -7898,7 +8156,7 @@ index c5e31c4..c2d5a97 100644
      }
      applyPendingPreemption();
  }
-@@ -1777,11 +2506,18 @@ void EeScheduler::processDueDeadlines()
+@@ -1777,11 +2490,18 @@ void EeScheduler::processDueDeadlines()
  {
      for (;;)
      {
@@ -7918,7 +8176,7 @@ index c5e31c4..c2d5a97 100644
              for (const ScheduledEvent &item : m_deadlines)
              {
                  if (item.deadlineCycle <= m_eeCycle &&
-@@ -1798,11 +2534,18 @@ void EeScheduler::processDueDeadlines()
+@@ -1798,11 +2518,18 @@ void EeScheduler::processDueDeadlines()
                  return;
              }
  
@@ -7937,7 +8195,7 @@ index c5e31c4..c2d5a97 100644
                  if (!m_events.empty() || m_stopRequested.load(std::memory_order_acquire))
                  {
                      updateNextDeadline();
-@@ -1847,11 +2590,21 @@ void EeScheduler::processDueDeadlines()
+@@ -1847,11 +2574,21 @@ void EeScheduler::processDueDeadlines()
          {
              if (scheduled.event.type == EeEventType::VBlankStart)
              {
@@ -7961,7 +8219,7 @@ index c5e31c4..c2d5a97 100644
                                EeEvent{EeEventType::VBlankStart, 0, 0});
              }
              processEvent(scheduled.event);
-@@ -1867,8 +2620,23 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1867,8 +2604,23 @@ void EeScheduler::processEvent(const EeEvent &event)
          requestStop();
          break;
      case EeEventType::VBlankStart:
@@ -7985,7 +8243,7 @@ index c5e31c4..c2d5a97 100644
          if ((m_vsyncTick & 1u) != 0u)
          {
              m_runtime.memory().gs().csr.fetch_or(0x2000ull, std::memory_order_acq_rel);
-@@ -1902,6 +2670,7 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1902,6 +2654,7 @@ void EeScheduler::processEvent(const EeEvent &event)
          }
          dispatchIrq(false, 2u);
          break;
@@ -7993,7 +8251,7 @@ index c5e31c4..c2d5a97 100644
      case EeEventType::ExternalWake:
          completeExternalWait(event.id, event.value, KE_OK);
          break;
-@@ -1909,6 +2678,10 @@ void EeScheduler::processEvent(const EeEvent &event)
+@@ -1909,6 +2662,10 @@ void EeScheduler::processEvent(const EeEvent &event)
          dispatchIrq(false, 3u);
          break;
      case EeEventType::Dmac:
@@ -8004,7 +8262,7 @@ index c5e31c4..c2d5a97 100644
          break;
      case EeEventType::Alarm:
      {
-@@ -2036,9 +2809,13 @@ void EeScheduler::waitForEvent()
+@@ -2036,9 +2793,13 @@ void EeScheduler::waitForEvent()
          }
      }
  
@@ -8018,7 +8276,7 @@ index c5e31c4..c2d5a97 100644
      if (!signaled)
      {
          const uint64_t elapsed = deadlineCycle > m_eeCycle ? deadlineCycle - m_eeCycle : 0u;
-@@ -2144,3 +2921,430 @@ void EeScheduler::publishIdleDebugContext()
+@@ -2144,3 +2905,430 @@ void EeScheduler::publishIdleDebugContext()
          publishDebugContext(selected->activeContext());
      }
  }
@@ -9020,7 +9278,7 @@ index b1bb6d8..1a9be6f 100644
          {
              runtime->gs().writeRegister(static_cast<uint8_t>(pairs[i].reg & 0xFFu), pairs[i].value);
 diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/LibC.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/LibC.cpp
-index d467c4b..ece2da0 100644
+index d467c4b..9fa1976 100644
 --- a/ps2xRuntime/src/lib/Kernel/Stubs/LibC.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Stubs/LibC.cpp
 @@ -45,12 +45,33 @@ namespace ps2_stubs
@@ -9057,32 +9315,16 @@ index d467c4b..ece2da0 100644
          setReturnU32(ctx, guestAddr);
      }
  
-@@ -93,6 +114,24 @@ namespace ps2_stubs
+@@ -93,7 +114,7 @@ namespace ps2_stubs
          uint32_t srcAddr = getRegU32(ctx, 5);  // $a1
          uint32_t size = getRegU32(ctx, 6);     // $a2
          size = sanitizeMemTransferSize(size, "memcpy");
+-
 +        guardProgramImage("memcpy", destAddr, size, ctx);
-+        {
-+            // Diagnostic: copies made by RenderWare's stream read (Manhunt 0x41cf70).
-+            const uint32_t ra = getRegU32(ctx, 31);
-+            static uint32_t s_rwReadTrace = 0u;
-+            if (ra >= 0x41cf70u && ra < 0x41d140u && s_rwReadTrace++ < 24u)
-+            {
-+                std::string text;
-+                for (uint32_t i = 0; i < std::min<uint32_t>(size, 40u); ++i)
-+                {
-+                    const uint8_t *b = getConstMemPtr(rdram, srcAddr + i);
-+                    const uint8_t c = b ? *b : 0u;
-+                    text += (c >= 0x20u && c < 0x7Fu) ? static_cast<char>(c) : '.';
-+                }
-+                std::cerr << "[memcpy:rwread] dst=0x" << std::hex << destAddr << " src=0x" << srcAddr
-+                          << " size=0x" << size << " ra=0x" << ra << std::dec << " src=[" << text << "]" << std::endl;
-+            }
-+        }
- 
          uint32_t copied = 0u;
          uint32_t curDst = destAddr;
-@@ -135,6 +174,7 @@ namespace ps2_stubs
+         uint32_t curSrc = srcAddr;
+@@ -135,6 +156,7 @@ namespace ps2_stubs
          int value = (int)(getRegU32(ctx, 5) & 0xFF); // $a1 (char value)
          uint32_t size = getRegU32(ctx, 6);           // $a2
          size = sanitizeMemTransferSize(size, "memset");
@@ -9090,7 +9332,7 @@ index d467c4b..ece2da0 100644
  
          uint32_t written = 0u;
          uint32_t curDst = destAddr;
-@@ -172,6 +212,7 @@ namespace ps2_stubs
+@@ -172,6 +194,7 @@ namespace ps2_stubs
          uint32_t destAddr = getRegU32(ctx, 4); // $a0
          uint32_t size = getRegU32(ctx, 5);     // $a1
          size = sanitizeMemTransferSize(size, "memclr");
@@ -9098,7 +9340,7 @@ index d467c4b..ece2da0 100644
  
          uint32_t written = 0u;
          uint32_t curDst = destAddr;
-@@ -209,6 +250,7 @@ namespace ps2_stubs
+@@ -209,6 +232,7 @@ namespace ps2_stubs
          uint32_t srcAddr = getRegU32(ctx, 5);  // $a1
          uint32_t size = getRegU32(ctx, 6);     // $a2
          size = sanitizeMemTransferSize(size, "memmove");
@@ -9106,7 +9348,7 @@ index d467c4b..ece2da0 100644
  
          uint32_t copied = 0u;
          std::vector<uint8_t> tmp;
-@@ -239,6 +281,21 @@ namespace ps2_stubs
+@@ -239,6 +263,21 @@ namespace ps2_stubs
              ps2TraceGuestRangeWrite(rdram, destAddr, copied, "memmove", ctx);
          }
  
@@ -9128,25 +9370,7 @@ index d467c4b..ece2da0 100644
          // returns dest pointer ($v0 = $a0)
          ctx->r[2] = ctx->r[4];
      }
-@@ -360,6 +417,17 @@ namespace ps2_stubs
-             if (result == 0 && hostStr1 == nullptr)
-                 result = 1; // Both null -> treat as different? Or 0? Let's say different.
-         }
-+        if (getRegU32(ctx, 31) == 0x33ac7cu)   // Manhunt's movie open routine: device prefix check
-+        {
-+            static uint32_t s_movieTrace = 0u;
-+            if (s_movieTrace++ < 4u)
-+            {
-+                RUNTIME_LOG("[strcmp:movie] a=\"" << (hostStr1 ? hostStr1 : "<null>") << "\" b=\""
-+                                                  << (hostStr2 ? hostStr2 : "<null>") << "\" result=" << result
-+                                                  << " a0=0x" << std::hex << str1Addr << " a1=0x" << str2Addr
-+                                                  << std::dec << std::endl);
-+            }
-+        }
-         setReturnS32(ctx, result);
-     }
- 
-@@ -521,6 +589,25 @@ namespace ps2_stubs
+@@ -521,6 +560,25 @@ namespace ps2_stubs
          setReturnU32(ctx, resultAddr);
      }
  
@@ -10723,7 +10947,7 @@ index dc975ed..69eff24 100644
              return false;
  
 diff --git a/ps2xRuntime/src/lib/Kernel/Syscalls/FileIO.cpp b/ps2xRuntime/src/lib/Kernel/Syscalls/FileIO.cpp
-index ccfca5e..6cea51b 100644
+index ccfca5e..881269a 100644
 --- a/ps2xRuntime/src/lib/Kernel/Syscalls/FileIO.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Syscalls/FileIO.cpp
 @@ -1,5 +1,6 @@
@@ -10752,7 +10976,7 @@ index ccfca5e..6cea51b 100644
      void fioOpen(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
      {
          uint32_t pathAddr = getRegU32(ctx, 4); // $a0
-@@ -38,6 +51,56 @@ namespace ps2_syscalls
+@@ -38,6 +51,30 @@ namespace ps2_syscalls
          }
  
          const int32_t descriptor = runtime->vfs().open(ps2Path, static_cast<uint32_t>(flags), currentVfsMounts(), runtime->romDevice());
@@ -10779,37 +11003,11 @@ index ccfca5e..6cea51b 100644
 +                                            << " addr=0x" << std::hex << pathAddr
 +                                            << " ra=0x" << getRegU32(ctx, 31) << std::dec
 +                                            << " raw=[" << raw.str() << "]" << std::endl);
-+            if (getRegU32(ctx, 31) == 0x33ad88u)   // Manhunt's movie open routine (0x33ac10): show its inputs
-+            {
-+                auto text = [&](uint32_t addr)
-+                {
-+                    std::string s;
-+                    for (uint32_t i = 0; i < 48u; ++i)
-+                    {
-+                        const uint8_t *b = getConstMemPtr(rdram, addr + i);
-+                        const uint8_t c = b ? *b : 0u;
-+                        s += (c >= 0x20u && c < 0x7Fu) ? static_cast<char>(c) : '.';
-+                    }
-+                    return s;
-+                };
-+                static bool s_dumped = false;
-+                if (!s_dumped)
-+                {
-+                    // One-off snapshot of the loaded program image, to diff against the ELF.
-+                    s_dumped = true;
-+                    std::ofstream dump("memdump_movie_open.bin", std::ios::binary);
-+                    dump.write(reinterpret_cast<const char *>(rdram + 0x100000u), 0x448b00);
-+                }
-+                const uint32_t name = getRegU32(ctx, 19), state = getRegU32(ctx, 20), sp = getRegU32(ctx, 29);
-+                RUNTIME_LOG("[fioOpen:movie] name@0x" << std::hex << name << "=[" << text(name) << "] prefix=["
-+                                                      << text(sp + 0x170u) << "] state@0x" << state << "=[" << text(state)
-+                                                      << "] sp=0x" << sp << std::dec << std::endl);
-+            }
 +        }
          setReturnS32(ctx, descriptor);
      }
  
-@@ -52,6 +115,10 @@ namespace ps2_syscalls
+@@ -52,6 +89,10 @@ namespace ps2_syscalls
          }
  
          const int32_t ret = runtime->vfs().close(ps2Fd);
@@ -10820,7 +11018,7 @@ index ccfca5e..6cea51b 100644
          if (ret < 0)
          {
              setReturnS32(ctx, -1);
-@@ -115,6 +182,15 @@ namespace ps2_syscalls
+@@ -115,6 +156,15 @@ namespace ps2_syscalls
          }
  
          const int64_t readResult = runtime->vfs().read(ps2Fd, hostBuf, size);
@@ -10836,7 +11034,7 @@ index ccfca5e..6cea51b 100644
          if (readResult < 0)
          {
              setReturnS32(ctx, -1);
-@@ -226,6 +302,10 @@ namespace ps2_syscalls
+@@ -226,6 +276,10 @@ namespace ps2_syscalls
          }
  
          const int64_t newPos = runtime->vfs().seek(ps2Fd, offset, hostWhence);
@@ -10969,7 +11167,7 @@ index 0000000..08fc53f
 +                            std::function<void(const std::vector<uint8_t> &)> done);
 +}
 diff --git a/ps2xRuntime/src/lib/Kernel/Syscalls/RPC.cpp b/ps2xRuntime/src/lib/Kernel/Syscalls/RPC.cpp
-index 07fcd29..135c993 100644
+index 07fcd29..0786958 100644
 --- a/ps2xRuntime/src/lib/Kernel/Syscalls/RPC.cpp
 +++ b/ps2xRuntime/src/lib/Kernel/Syscalls/RPC.cpp
 @@ -1,6 +1,16 @@
@@ -11218,7 +11416,7 @@ index 07fcd29..135c993 100644
      void SifStopModule(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
      {
          const int32_t moduleId = static_cast<int32_t>(getRegU32(ctx, 4)); // $a0
-@@ -537,14 +767,136 @@ namespace ps2_syscalls
+@@ -537,14 +767,124 @@ namespace ps2_syscalls
              request.serverBuffer = server ? server->buf : 0u;
              request.sid = sid;
              request.function = rpcNum;
@@ -11231,18 +11429,6 @@ index 07fcd29..135c993 100644
 +                {
 +                    std::lock_guard<std::mutex> seenLock(s_rpcSeenMutex);
 +                    first = s_rpcSeen.size() < 80u && s_rpcSeen.insert(key).second;
-+                }
-+                static uint32_t s_streamCalls = 0u;
-+                if (sid == 0x65686577u && s_streamCalls++ < 600u)
-+                {
-+                    // Diagnostic: every call to Manhunt's streaming service, raw request words.
-+                    uint32_t words[4] = {};
-+                    for (uint32_t i = 0; i < 4u; ++i)
-+                        if (const uint8_t *b = getConstMemPtr(rdram, sendBuf + i * 4u))
-+                            std::memcpy(&words[i], b, 4u);
-+                    std::cerr << "[rpc:stream] fn=" << rpcNum << " ra=0x" << std::hex << getRegU32(ctx, 31)
-+                              << " send=" << words[0] << " " << words[1] << " " << words[2] << " " << words[3]
-+                              << " recvBuf=0x" << receiveBuffer << std::dec << " recv=" << receiveSize << std::endl;
 +                }
 +                if (first)
 +                {
